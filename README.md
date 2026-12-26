@@ -2,9 +2,6 @@
 
 Sanguine is a menu bar app for the Mac that tints, grays and dims the whole screen, so it looks more like paper. It is written in [Blood](https://github.com/anomalyco/blood) and has no Swift, Objective-C or C of its own.
 
-> [!WARNING]
-> The Mac used to test this restarted by itself twice during display tests. The second time was a kernel panic in macOS's graphics code, about a minute after a test changed the colors on a waking display. The cause is not known. Save your work before you turn Sanguine on for the first time.
-
 ## Modes
 
 | Mode | White becomes (red, green, blue) | Gray | Default time |
@@ -59,6 +56,6 @@ tools/blood.sh test core        # tests, which never touch the screen
 tools/prove.sh ~/Applications/Sanguine.app
 ```
 
-`tools/prove.sh` changes the colors of the real screen and ends the app in several ways to check that your settings come back. Read the warning above first.
+`tools/prove.sh` changes the colors of the real screen and ends the app in several ways to check that your settings come back.
 
 `pkg/objc` is an unchanged copy from Blood 0.0.23 with its own MIT license. Sanguine is under the MIT license in `LICENSE`.
