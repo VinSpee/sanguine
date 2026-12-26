@@ -53,19 +53,21 @@ priv fn label(row: Obj, words: str, x: f64, w: f64, live: bool) -> Obj needs { S
     l
 }
 
-priv fn slider_row(menu: Obj, dial: sanguine.Dial, tag: i64, value: u8, live: bool) needs { Sys, objc.Runtime } {
+/// macOS moves the words of every item right by 14 points while any item has a check mark, so a row of
+/// ours moves by `shift` to stay in line with them.
+priv fn slider_row(menu: Obj, dial: sanguine.Dial, tag: i64, value: u8, live: bool, shift: f64) needs { Sys, objc.Runtime } {
     let .Some(me) = shelf("self") else { return }
-    let row = Sys.autorelease(Sys.view(Sys.alloc(Sys.view_class()), objc.CgRect.new(0.0, 0.0, 290.0, 26.0)))
-    let _ = label(row, dial.name(), 22.0, 84.0, live)
+    let row = Sys.autorelease(Sys.view(Sys.alloc(Sys.view_class()), objc.CgRect.new(0.0, 0.0, 290.0 + shift, 26.0)))
+    let _ = label(row, dial.name(), 14.0 + shift, 84.0, live)
     let s = Sys.slider(Sys.slider_class(), value.to_f64(), 0.0, dial.top().to_f64(), me, sel(c"slide:"))
     let small: u64 = 1
     Sys.set_size(s, small)
-    Sys.set_frame(s, objc.CgRect.new(108.0, 3.0, 130.0, 20.0))
+    Sys.set_frame(s, objc.CgRect.new(108.0 + shift, 3.0, 130.0, 20.0))
     Sys.set_tag(s, tag)
     Sys.set_spoken(s, text(dial.name()))
     Sys.set_enabled(s, live)
     Sys.add_view(row, s)
-    let n = label(row, "$value", 242.0, 32.0, live)
+    let n = label(row, "$value", 242.0 + shift, 32.0, live)
     Sys.set_align(n, RIGHT)
     Sys.set_tag(n, tag + LABEL)
     let i = made(Sys.item_class())
@@ -140,9 +142,10 @@ pub fn fill_menu(menu: Obj) needs { sanguine.World, Sys, objc.Runtime, std.sys.E
 
     let live = shown is .Some(m) && m != .TrueColor
     let dials = s.dials[picked.index()]
+    let checked = s.on || s.follow || login_on()
     for i in 0..sanguine.DIALS.len() {
         let d = sanguine.DIALS[i]
-        slider_row(menu, d, i.to_i64() + 1, dials.get(d), live)
+        slider_row(menu, d, i.to_i64() + 1, dials.get(d), live, if checked { 14.0 } else { 0.0 })
     }
     line(menu)
 
