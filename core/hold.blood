@@ -81,12 +81,22 @@ pub service World {
 /// turns over meanwhile. Past that, macOS is refusing a change.
 priv const MOST_STEPS: u64 = 8
 
-/// Takes steps until nothing is left to do. `false` means macOS refused a change or has not saved it
-/// yet; the note stays, so a later try can still put things back.
-pub fn settle(gray: Option<u8>) -> bool needs { World } {
+/// How far `settle` got. `Unsaved` means the Mac is back as you had it and only the note is left,
+/// until macOS has saved the filter setting. `Refused` means macOS did not take a change.
+@derive(Copy, Eq, Show)
+pub enum Settled { Done, Unsaved, Refused }
+
+/// Takes steps until nothing is left to do. In both other cases the note stays, so a later try can
+/// finish. It asks macOS to save only once a call, because saving can take seconds and the menu waits.
+pub fn settle(gray: Option<u8>) -> Settled needs { World } {
+    let asked = false
     for _ in 0..MOST_STEPS {
-        let .Some(step) = next(gray, World.note(), World.mac()) else { return true }
+        let .Some(step) = next(gray, World.note(), World.mac()) else { return .Done }
+        if step is .Save {
+            if asked { return .Unsaved }
+            asked = true
+        }
         World.take(step)
     }
-    next(gray, World.note(), World.mac()) is .None
+    if next(gray, World.note(), World.mac()) is .None { .Done } else { .Refused }
 }

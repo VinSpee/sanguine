@@ -9,8 +9,8 @@ pub fn front_app() -> (str, str) needs { Sys } {
 }
 
 /// Brings the Mac into line with the settings on disk. Safe to call at any time and as often as you
-/// like: it changes only what differs. `false` means macOS refused a change.
-pub fn sync() -> bool needs { Sys, objc.Runtime, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Stdio } {
+/// like: it changes only what differs. `Refused` means macOS did not take a change.
+pub fn sync() -> sanguine.Settled needs { Sys, objc.Runtime, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Stdio } {
     let s = load_settings()
     let (front, _) = front_app()
     let shown = s.shown(now_minute(), front)
@@ -128,7 +128,7 @@ priv fn watch() needs { Sys, objc.Runtime, objc.AutoreleasePool, std.sys.Env, st
     // Half a minute covers macOS taking its time to save a setting. The next launch covers the rest.
     for _ in 0..30 {
         let back = objc.with_autorelease_pool() { hold(.None) }
-        if back { break }
+        if back == .Done { break }
         std.sys.Clock.sleep(std.time.seconds(1))
     }
     held.release()

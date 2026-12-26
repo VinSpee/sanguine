@@ -106,8 +106,7 @@ pub layer LiveWorld: sanguine.World needs { Sys, objc.Runtime, std.sys.Env, std.
     }
 }
 
-/// `false` means macOS refused a change or has not saved it, or the note could not be written and so
-/// nothing was tried.
-pub fn hold(gray: Option<u8>) -> bool needs { Sys, objc.Runtime, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Stdio } {
+/// `Refused` also covers a note that could not be written, after which nothing is tried.
+pub fn hold(gray: Option<u8>) -> sanguine.Settled needs { Sys, objc.Runtime, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Stdio } {
     provide { LiveWorld } { sanguine.settle(gray) }
 }

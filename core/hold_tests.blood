@@ -195,3 +195,25 @@ test "Night Shift's schedule turns twice a day, across midnight" {
     assert sanguine.night_turn(1320, 1319, day + 1440 + 5) == evening
     assert sanguine.night_turn(1320, 1319, day + 1440 + 1319) == sanguine.Turn { count: evening.count + 1, on: false }
 }
+
+priv const LEFT: sanguine.Note = sanguine.Note { filter: sanguine.Filter { on: false, kind: 1, amount: 1_000_000 }, night: true, turn: .None }
+
+priv layer SlowToSave: sanguine.World {
+    fn mac() -> sanguine.Mac { sanguine.Mac { filter: LEFT.filter, saved: false, night: true, turn: .None } }
+    fn note() -> Option<sanguine.Note> { .Some(LEFT) }
+    fn take(step: sanguine.Step) {}
+}
+
+priv layer KeepsGray: sanguine.World {
+    fn mac() -> sanguine.Mac { sanguine.Mac { filter: sanguine.Filter { on: true, kind: 1, amount: 1_000_000 }, saved: false, night: true, turn: .None } }
+    fn note() -> Option<sanguine.Note> { .Some(LEFT) }
+    fn take(step: sanguine.Step) {}
+}
+
+// Source: a live test in which the menu said macOS had refused a change that it had only not saved yet.
+test "a setting macOS has not saved yet is not called refused" {
+    let slow = provide { SlowToSave } { sanguine.settle(.None) }
+    assert slow == .Unsaved
+    let stuck = provide { KeepsGray } { sanguine.settle(.None) }
+    assert stuck == .Refused
+}

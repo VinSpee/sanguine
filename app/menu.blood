@@ -125,7 +125,7 @@ pub fn fill_menu(menu: Obj) needs { Sys, objc.Runtime, std.sys.Env, std.sys.Fs, 
     Sys.clear(menu)
 
     let _ = item(menu, sanguine.NAME, .Power, 0, 0, s.on)
-    note(menu, if held { s.words(now, front, front_name) } else { "macOS refused a change. Your settings are kept." })
+    note(menu, if held != .Refused { s.words(now, front, front_name) } else { "macOS refused a change. Your settings are kept." })
     line(menu)
 
     let picked = s.mode(now)
