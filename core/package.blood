@@ -1,0 +1,7 @@
+/// Everything Sanguine decides, with no access to the Mac: the modes, the schedule, and the put-back rule.
+Package {
+    name: "sanguine"
+    caps: []
+    test_caps: [.Clock, .Env, .Scheduler, .Stdio]
+    test_deps: [Dep { name: "verify", source: .Blood }]
+}

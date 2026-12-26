@@ -1,0 +1,62 @@
+/// The schedule. Every time here is in local minutes, so it follows the clock on the wall. `now` is
+/// counted from the start of 1970 and is past its first day, so `/` and `%` never see a negative number.
+namespace sanguine
+
+pub const DAY: i64 = 1440
+
+/// From `minute` past midnight, show `mode`, until the next slot starts.
+@derive(Copy, Eq, Show, std.Json)
+pub struct Slot { pub minute: u16, pub mode: Mode }
+
+/// A mode picked by hand at local minute `at`, counted from the start of 1970.
+@derive(Copy, Eq, Show, std.Json)
+pub struct Pick { pub mode: Mode, pub at: i64 }
+
+pub fn start_slots() -> Vec<Slot> {
+    [
+        Slot { minute: 420, mode: .Newsprint }
+        Slot { minute: 1140, mode: .Lamp }
+        Slot { minute: 1320, mode: .Candle }
+    ]
+}
+
+/// How many minutes ago, 0 to 1439, `slot` last started.
+priv fn since(slot: Slot, now: i64) -> i64 { (now - slot.minute.to_i64()) % DAY }
+
+/// The slot that runs at `now`: the one that started most recently, yesterday's last one included.
+pub fn slot_at(slots: [Slot], now: i64) -> Option<Slot> {
+    let best: Option<Slot> = .None
+    for s in slots {
+        let nearer = match best { .Some(b) => since(s, now) < since(b, now), .None => true }
+        if nearer { best = .Some(s) }
+    }
+    best
+}
+
+/// When the next slot starts, in minutes past midnight.
+pub fn next_start(slots: [Slot], now: i64) -> Option<u16> {
+    let best: Option<Slot> = .None
+    for s in slots {
+        let sooner = match best { .Some(b) => since(s, now) > since(b, now), .None => true }
+        if sooner { best = .Some(s) }
+    }
+    match best { .Some(s) => .Some(s.minute), .None => .None }
+}
+
+/// Whether a slot has started after `at`, up to and including `now`.
+pub fn slot_started(slots: [Slot], at: i64, now: i64) -> bool {
+    for s in slots {
+        if since(s, now) < now - at { return true }
+    }
+    false
+}
+
+/// "7:05 PM" for 1145.
+pub fn clock(minute: u16) -> str {
+    let h = minute / 60 % 24
+    let m = minute % 60
+    let h12 = if h % 12 == 0 { 12u16 } else { h % 12 }
+    let zero = if m < 10 { "0" } else { "" }
+    let half = if h < 12 { "AM" } else { "PM" }
+    "$h12:$zero$m $half"
+}

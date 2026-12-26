@@ -1,0 +1,93 @@
+/// The live Mac and disk behind the put-back rule in `sanguine.next`.
+namespace sanguine.mac
+
+/// `MADisplayFilterCategory` for the Color Filters pane.
+priv const COLOR_FILTERS: i32 = 1
+
+priv fn filter_now() -> sanguine.Filter needs { Sys } {
+    sanguine.Filter {
+        on: Sys.filter_on(COLOR_FILTERS) != 0
+        kind: Sys.filter_kind(COLOR_FILTERS)
+        amount: std.f64.round(Sys.filter_gray() * 1_000_000.0).to_u32()
+    }
+}
+
+/// The class exists only once its private framework is loaded, so it is looked up by name. A macOS
+/// without it leaves Night Shift alone.
+priv fn private_object(shelf_name: str, class: std.ffi.CStr) -> Option<Obj> needs { Sys, objc.Runtime } {
+    if shelf(shelf_name) is .Some(o) { return .Some(o) }
+    let lazy: i32 = 1
+    let _ = Sys.open_library(c"/System/Library/PrivateFrameworks/CoreBrightness.framework/CoreBrightness", lazy)
+    let .Some(c) = objc.Runtime.get_class(class) else { return .None }
+    let o = made(c)
+    keep(shelf_name, o)
+    .Some(o)
+}
+
+priv fn night_shift() -> Option<Obj> needs { Sys, objc.Runtime } { private_object("night", c"CBBlueLightClient") }
+
+/// Tonight's sunset and sunrise, in minutes past midnight, for Night Shift's "Sunset to Sunrise".
+priv fn sun_times() -> Option<(i64, i64)> needs { Sys, objc.Runtime, std.sys.Clock } {
+    let .Some(client) = private_object("sun", c"BrightnessSystemClient") else { return .None }
+    let .Some(owned) = Sys.brightness(client, text("BlueLightSunSchedule")) else { return .None }
+    let times = Sys.autorelease(owned)
+    let .Some(down) = Sys.get(times, text("sunset")) else { return .None }
+    let .Some(up) = Sys.get(times, text("sunrise")) else { return .None }
+    .Some((local_minute(Sys.seconds(down).to_i64()) % sanguine.DAY, local_minute(Sys.seconds(up).to_i64()) % sanguine.DAY))
+}
+
+priv fn night_now() -> (bool, Option<sanguine.Turn>) needs { Sys, objc.Runtime, std.sys.Clock } {
+    let s = NightStatus { active: false, enabled: false, sun: false, mode: 0, from_h: 0, from_m: 0, to_h: 0, to_m: 0, flags: 0, available: false }
+    let .Some(client) = night_shift() else { return (false, .None) }
+    if !Sys.night_status(client, mut s) { return (false, .None) }
+    let times: Option<(i64, i64)> = match s.mode {
+        1 => sun_times()
+        2 => .Some(((s.from_h * 60 + s.from_m).to_i64(), (s.to_h * 60 + s.to_m).to_i64()))
+        _ => .None
+    }
+    let turn: Option<sanguine.Turn> = match times {
+        .Some((from, to)) => .Some(sanguine.night_turn(from, to, now_minute()))
+        .None => .None
+    }
+    (s.enabled, turn)
+}
+
+pub layer LiveWorld: sanguine.World needs { Sys, objc.Runtime, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Stdio } {
+    fn mac() -> sanguine.Mac {
+        let (night, turn) = night_now()
+        sanguine.Mac { filter: filter_now(), night, turn }
+    }
+    fn note() -> Option<sanguine.Note> {
+        match load_note() {
+            .None => .None
+            .Some(.Some(n)) => .Some(n)
+            // The file says the settings are ours but not what they were: assume no filter, and
+            // Night Shift as its schedule has it.
+            .Some(.None) => {
+                let (night, turn) = night_now()
+                .Some(sanguine.Note {
+                    filter: sanguine.Filter { on: false, ..filter_now() }
+                    night: match turn { .Some(t) => t.on, .None => night }
+                    turn
+                })
+            }
+        }
+    }
+    fn take(step: sanguine.Step) {
+        match step {
+            .Write(n) => save_note(n) catch { e => std.sys.Stdio.eprintln("${sanguine.NAME} could not write its note: $e") }
+            .Filter(f) => {
+                Sys.set_filter_kind(COLOR_FILTERS, f.kind)
+                Sys.set_filter_gray(f.amount.to_f64() / 1_000_000.0)
+                Sys.set_filter_on(COLOR_FILTERS, if f.on { 1 } else { 0 })
+            }
+            .Night(on) => { if night_shift() is .Some(client) { let _ = Sys.set_night(client, on) } }
+            .Erase => std.sys.Fs.remove(note_path()) catch { e => std.sys.Stdio.eprintln("${sanguine.NAME} could not remove its note: $e") }
+        }
+    }
+}
+
+/// `false` means macOS refused a change, or the note could not be written and so nothing was tried.
+pub fn hold(gray: Option<u8>) -> bool needs { Sys, objc.Runtime, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Stdio } {
+    provide { LiveWorld } { sanguine.settle(gray) }
+}

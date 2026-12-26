@@ -1,0 +1,101 @@
+/// What you chose, and how each press in the menu changes it.
+namespace sanguine
+
+@derive(Eq, Show, std.Json)
+pub struct Settings {
+    pub on: bool
+    /// Set by the shortcut: show true color until it is pressed again.
+    pub peek: bool
+    pub follow: bool
+    pub pick: Option<Pick>
+    pub slots: Vec<Slot>
+    /// One set of sliders for each mode, in `Mode.index` order.
+    pub dials: Vec<Dials>
+    /// Bundle identifiers of the apps to show in true color while they are in front.
+    pub leave: Vec<str>
+}
+
+/// Off until you turn it on, so the first launch leaves the screen as it is.
+pub fn Settings.start() -> Settings {
+    Settings { on: false, peek: false, follow: true, pick: .None, slots: start_slots(), dials: [m.start() for m in MODES], leave: [] }
+}
+
+/// The settings saved as `text`, or the starting ones when it was damaged or edited into a shape
+/// the menu cannot show.
+pub fn Settings.from_text(text: str) -> Settings {
+    let s = try { std.json.decode<Settings>(text)? } catch { std.json.Bad { .. } => return Settings.start() }
+    if s.dials.len() != MODES.len() || s.slots.len() == 0 { return Settings.start() }
+    for slot in mut s.slots { slot.minute = slot.minute % 1440 }
+    s
+}
+
+pub enum Press {
+    Power
+    Choose(Mode)
+    Peek
+    Follow
+    Turn { dial: Dial, to: u8 }
+    SlotMode { slot: u64, mode: Mode }
+    SlotHour { slot: u64, hour: u16 }
+    SlotMinute { slot: u64, minute: u16 }
+    Leave(str)
+}
+
+/// The mode you or the schedule chose, before the shortcut and the apps left alone.
+pub fn Settings.mode(s: Settings, now: i64) -> Mode {
+    let scheduled = if s.follow { slot_at(s.slots, now) } else { Option<Slot>.None }
+    match (s.pick, scheduled) {
+        (.Some(p), .Some(slot)) => if slot_started(s.slots, p.at, now) { slot.mode } else { p.mode }
+        (.Some(p), .None) => p.mode
+        (.None, .Some(slot)) => slot.mode
+        (.None, .None) => .Newsprint
+    }
+}
+
+pub fn Settings.leaves(s: Settings, app: str) -> bool { app != "" && s.leave.contains(app) }
+
+/// The mode to show now, or `None` while Sanguine is off.
+pub fn Settings.shown(s: Settings, now: i64, front: str) -> Option<Mode> {
+    if !s.on { return .None }
+    if s.peek || s.leaves(front) { return .Some(.TrueColor) }
+    .Some(s.mode(now))
+}
+
+pub fn Settings.press(mut s: Settings, move press: Press, now: i64) {
+    match press {
+        .Power => { s.on = !s.on; s.peek = false }
+        .Choose(m) => { s.on = true; s.peek = false; s.pick = .Some(Pick { mode: m, at: now }) }
+        .Peek => { if s.on { s.peek = !s.peek } }
+        .Follow => {
+            // Turning the schedule off keeps the mode that is showing.
+            let m = s.mode(now)
+            s.follow = !s.follow
+            s.pick = if s.follow { .None } else { .Some(Pick { mode: m, at: now }) }
+        }
+        .Turn { dial, to } => {
+            let i = s.mode(now).index()
+            s.dials[i] = s.dials[i].with(dial, to)
+        }
+        .SlotMode { slot, mode } => { if slot < s.slots.len() { s.slots[slot].mode = mode } }
+        .SlotHour { slot, hour } => {
+            if slot < s.slots.len() { s.slots[slot].minute = hour % 24 * 60 + s.slots[slot].minute % 60 }
+        }
+        .SlotMinute { slot, minute } => {
+            if slot < s.slots.len() { s.slots[slot].minute = s.slots[slot].minute / 60 * 60 + minute % 60 }
+        }
+        .Leave(app) => {
+            if s.leave.contains(app) { s.leave.retain { a => a != app } } else { s.leave.push(move app) }
+        }
+    }
+}
+
+/// The line under the switch that says why the screen looks as it does. `app` is the name of the
+/// app in front.
+pub fn Settings.words(s: Settings, now: i64, front: str, app: str) -> str {
+    if !s.on { return "Off" }
+    if s.leaves(front) { return "True color while $app is in front" }
+    if s.peek { return "True color until you press the shortcut again" }
+    let name = s.mode(now).name()
+    if s.follow && next_start(s.slots, now) is .Some(m) { return "$name until ${clock(m)}" }
+    "$name until you change it"
+}

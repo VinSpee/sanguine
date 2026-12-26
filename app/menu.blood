@@ -1,0 +1,220 @@
+/// The menu bar icon and its menu.
+namespace sanguine.mac
+
+/// What a menu item does when it is chosen. Its number travels in the item's tag, with the slot and
+/// the value it sets.
+@derive(Copy, Eq)
+priv enum Act { Power, Choose, Peek, Follow, SlotMode, SlotHour, SlotMinute, Leave, Login, Quit }
+
+priv const ACTS: [Act; 10] = [.Power, .Choose, .Peek, .Follow, .SlotMode, .SlotHour, .SlotMinute, .Leave, .Login, .Quit]
+
+priv fn tag_of(act: Act, slot: u64, value: u64) -> i64 {
+    let n: u64 = 0
+    for i in 0..ACTS.len() { if ACTS[i] == act { n = i } }
+    (n * 1_000_000 + slot * 1_000 + value).to_i64()
+}
+
+/// Added to a slider's tag to make its number label's tag.
+priv const LABEL: i64 = 100
+
+/// `NSTextAlignmentRight` on Apple silicon; Intel Macs swap it with centered.
+priv const RIGHT: i64 = 2
+
+/// `press:` and `slide:` go to the object that holds every callback.
+priv fn sel(name: std.ffi.CStr) -> objc.ObjcSel needs { objc.Runtime } { objc.Runtime.sel_register(name) }
+
+priv fn item(menu: Obj, title: str, act: Act, slot: u64, value: u64, checked: bool) -> Obj needs { Sys, objc.Runtime } {
+    let i = Sys.add_titled(menu, text(title), .Some(sel(c"press:")), text(""))
+    if shelf("self") is .Some(me) { Sys.set_target(i, me) }
+    Sys.set_tag(i, tag_of(act, slot, value))
+    Sys.set_state(i, if checked { 1 } else { 0 })
+    i
+}
+
+priv fn note(menu: Obj, words: str) needs { Sys } {
+    Sys.set_enabled(Sys.add_titled(menu, text(words), .None, text("")), false)
+}
+
+priv fn line(menu: Obj) needs { Sys } { Sys.add_item(menu, Sys.separator(Sys.item_class())) }
+
+priv fn submenu(menu: Obj, title: str) -> Obj needs { Sys } {
+    let inner = made(Sys.menu_class())
+    Sys.set_autoenable(inner, false)
+    Sys.set_submenu(Sys.add_titled(menu, text(title), .None, text("")), inner)
+    inner
+}
+
+priv fn label(row: Obj, words: str, x: f64, w: f64, live: bool) -> Obj needs { Sys } {
+    let l = Sys.label(Sys.field_class(), text(words))
+    Sys.set_font(l, Sys.menu_font(Sys.font_class(), 0.0))
+    Sys.set_ink(l, if live { Sys.ink(Sys.color_class()) } else { Sys.faint_ink(Sys.color_class()) })
+    Sys.set_frame(l, objc.CgRect.new(x, 3.0, w, 18.0))
+    Sys.add_view(row, l)
+    l
+}
+
+priv fn slider_row(menu: Obj, dial: sanguine.Dial, tag: i64, value: u8, live: bool) needs { Sys, objc.Runtime } {
+    let .Some(me) = shelf("self") else { return }
+    let row = Sys.autorelease(Sys.view(Sys.alloc(Sys.view_class()), objc.CgRect.new(0.0, 0.0, 290.0, 26.0)))
+    let _ = label(row, dial.name(), 22.0, 84.0, live)
+    let s = Sys.slider(Sys.slider_class(), value.to_f64(), 0.0, dial.top().to_f64(), me, sel(c"slide:"))
+    let small: u64 = 1
+    Sys.set_size(s, small)
+    Sys.set_frame(s, objc.CgRect.new(108.0, 3.0, 130.0, 20.0))
+    Sys.set_tag(s, tag)
+    Sys.set_spoken(s, text(dial.name()))
+    Sys.set_enabled(s, live)
+    Sys.add_view(row, s)
+    let n = label(row, "$value", 242.0, 32.0, live)
+    Sys.set_align(n, RIGHT)
+    Sys.set_tag(n, tag + LABEL)
+    let i = made(Sys.item_class())
+    Sys.set_view(i, row)
+    Sys.add_item(menu, i)
+}
+
+priv fn slot_menus(menu: Obj, s: sanguine.Settings) needs { Sys, objc.Runtime } {
+    for i in 0..s.slots.len() {
+        let slot = s.slots[i]
+        let m = submenu(menu, "${sanguine.clock(slot.minute)}: ${slot.mode.name()}")
+        for mode in sanguine.MODES { let _ = item(m, mode.name(), .SlotMode, i, mode.index(), mode == slot.mode) }
+        line(m)
+        let hours = submenu(m, "Hour")
+        for h in 0u16..24u16 { let _ = item(hours, sanguine.clock(h * 60 + slot.minute % 60), .SlotHour, i, h.to_u64(), slot.minute / 60 == h) }
+        let minutes = submenu(m, "Minutes")
+        for q in 0u16..4u16 {
+            let _ = item(minutes, sanguine.clock(slot.minute / 60 * 60 + q * 15), .SlotMinute, i, (q * 15).to_u64(), slot.minute % 60 == q * 15)
+        }
+    }
+}
+
+priv fn app_title(id: str) -> str needs { Sys } {
+    match Sys.app_url(Sys.workspace(Sys.workspace_class()), text(id)) {
+        .Some(url) => words(.Some(Sys.stem(Sys.last_part(url))))
+        .None => id.clone()
+    }
+}
+
+/// The apps already on the list first, then the others that are open and have a window menu.
+priv fn leave_menu(menu: Obj, s: sanguine.Settings) needs { Sys, objc.Runtime } {
+    let m = submenu(menu, "Leave these apps alone")
+    for id in s.leave {
+        let i = item(m, app_title(id), .Leave, 0, 0, true)
+        Sys.set_carried(i, text(id))
+    }
+    if s.leave.len() > 0 { line(m) }
+    let apps = Sys.running(Sys.workspace(Sys.workspace_class()))
+    for n in 0..Sys.count(apps) {
+        let app = Sys.at(apps, n)
+        let id = words(Sys.bundle_id(app))
+        if Sys.policy(app) != 0 || id == "" || s.leave.contains(id) { continue }
+        let i = item(m, words(Sys.app_name(app)), .Leave, 0, 0, false)
+        Sys.set_carried(i, text(id))
+    }
+}
+
+/// `SMAppServiceStatus`: 1 is on, 2 waits for you in System Settings.
+priv fn login_on() -> bool needs { Sys } { Sys.login_status(Sys.login(Sys.login_class())) == 1 }
+
+pub fn fill_menu(menu: Obj) needs { Sys, objc.Runtime, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Stdio } {
+    let held = sync()
+    let s = load_settings()
+    let now = now_minute()
+    let (front, front_name) = front_app()
+    let shown = s.shown(now, front)
+    Sys.clear(menu)
+
+    let _ = item(menu, sanguine.NAME, .Power, 0, 0, s.on)
+    note(menu, if held { s.words(now, front, front_name) } else { "macOS refused a change. Your settings are kept." })
+    line(menu)
+
+    let picked = s.mode(now)
+    for m in sanguine.MODES { let _ = item(menu, m.name(), .Choose, 0, m.index(), s.on && m == picked) }
+    let peek = Sys.add_titled(menu, text("Show true color"), .Some(sel(c"press:")), text("0"))
+    Sys.set_key_mods(peek, 1 << 18 | 1 << 19 | 1 << 20)
+    if shelf("self") is .Some(me) { Sys.set_target(peek, me) }
+    Sys.set_tag(peek, tag_of(.Peek, 0, 0))
+    Sys.set_state(peek, if s.peek { 1 } else { 0 })
+    Sys.set_enabled(peek, s.on)
+    line(menu)
+
+    let live = shown is .Some(m) && m != .TrueColor
+    let dials = s.dials[picked.index()]
+    for i in 0..sanguine.DIALS.len() {
+        let d = sanguine.DIALS[i]
+        slider_row(menu, d, i.to_i64() + 1, dials.get(d), live)
+    }
+    line(menu)
+
+    let _ = item(menu, "Follow the schedule", .Follow, 0, 0, s.follow)
+    slot_menus(menu, s)
+    line(menu)
+    leave_menu(menu, s)
+    let _ = item(menu, "Open at login", .Login, 0, 0, login_on())
+    line(menu)
+    let _ = item(menu, "Quit and put your screen back", .Quit, 0, 0, false)
+}
+
+priv fn toggle_login() needs { Sys } {
+    let service = Sys.login(Sys.login_class())
+    match Sys.login_status(service) {
+        1 => { let _ = Sys.login_remove(service, 0) }
+        2 => Sys.login_settings(Sys.login_class())
+        _ => {
+            // macOS may ask you to allow it first; its own settings page is where you do.
+            if !Sys.login_add(service, 0) || Sys.login_status(service) == 2 { Sys.login_settings(Sys.login_class()) }
+        }
+    }
+}
+
+pub fn pressed(sender: Obj) needs { Sys, objc.Runtime, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Stdio } {
+    let tag = Sys.tag(sender).to_u64()
+    let slot = tag / 1_000 % 1_000
+    let value = tag % 1_000
+    let press: sanguine.Press = match ACTS[tag / 1_000_000 % ACTS.len()] {
+        .Power => .Power
+        .Choose => .Choose(sanguine.MODES[value % sanguine.MODES.len()])
+        .Peek => .Peek
+        .Follow => .Follow
+        .SlotMode => .SlotMode { slot, mode: sanguine.MODES[value % sanguine.MODES.len()] }
+        .SlotHour => .SlotHour { slot, hour: value.to_u16() }
+        .SlotMinute => .SlotMinute { slot, minute: value.to_u16() }
+        .Leave => .Leave(words(Sys.carried(sender)))
+        .Login => return toggle_login()
+        .Quit => return Sys.terminate(Sys.app(Sys.app_class()), .None)
+    }
+    press_now(move press)
+}
+
+pub fn slid(sender: Obj) needs { Sys, objc.Runtime, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Stdio } {
+    let tag = Sys.tag(sender)
+    let to = Sys.value(sender).to_u8()
+    if Sys.superview(sender) is .Some(row) && Sys.tagged(row, tag + LABEL) is .Some(l) { Sys.set_text(l, text("$to")) }
+    press_now(.Turn { dial: sanguine.DIALS[(tag - 1).to_u64() % sanguine.DIALS.len()], to })
+}
+
+/// Changes the settings, saves them, and brings the screen into line.
+pub fn press_now(move press: sanguine.Press) needs { Sys, objc.Runtime, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Stdio } {
+    let s = load_settings()
+    s.press(move press, now_minute())
+    save_settings(s)
+    let _ = sync()
+}
+
+pub fn put_icon(menu: Obj) needs { Sys } {
+    let square: f64 = -2.0
+    let i = Sys.status_item(Sys.bar(Sys.bar_class()), square)
+    Sys.set_menu(i, menu)
+    keep("icon", i)
+}
+
+pub fn draw_icon(shown: Option<sanguine.Mode>) needs { Sys } {
+    let .Some(i) = shelf("icon") else { return }
+    let (symbol, state) = match shown {
+        .None => ("drop", "off")
+        .Some(.TrueColor) => ("drop.halffull", "true color")
+        .Some(m) => ("drop.fill", m.name())
+    }
+    if Sys.symbol(Sys.image_class(), text(symbol), .None) is .Some(image) { Sys.set_image(Sys.button(i), image) }
+    Sys.set_spoken(Sys.button(i), text("${sanguine.NAME}, $state"))
+}

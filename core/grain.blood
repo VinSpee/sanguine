@@ -1,0 +1,37 @@
+/// The paper: one square tile of still grain that repeats across the screen.
+namespace sanguine
+
+/// Pixels along one side of the tile, drawn at two pixels to the point.
+pub const TILE: u64 = 512
+
+/// The darkest or lightest a speck gets at full strength, out of 255.
+priv const DEEPEST: i64 = 96
+
+@overflow(wrap)
+priv fn stir(x: u64) -> u64 {
+    let a = (x ^ (x >> 30)) * 0xbf58476d1ce4e5b9
+    let b = (a ^ (a >> 27)) * 0x94d049bb133111eb
+    b ^ (b >> 31)
+}
+
+/// Fixed noise at one pixel, -255 to 255. Wrapping both ways is what lets the tile repeat unseen.
+priv fn speck(x: u64, y: u64) -> i64 { (stir((y % TILE) * TILE + x % TILE + 1) % 511).to_i64() - 255 }
+
+/// The tile as premultiplied RGBA: dark specks are black and light ones white, each see-through, so
+/// the page keeps its average brightness.
+pub fn grain() -> Vec<u8> {
+    let out: Vec<u8> = Vec.with_capacity(TILE * TILE * 4)
+    for y in 0..TILE {
+        for x in 0..TILE {
+            let near = speck(x + 1, y) + speck(x + TILE - 1, y) + speck(x, y + 1) + speck(x, y + TILE - 1)
+            let v = (speck(x, y) * 3 + near) * DEEPEST / (5 * 255)
+            let a = std.num.min(if v < 0 { -v } else { v }, DEEPEST).to_u8()
+            let c = if v < 0 { 0u8 } else { a }
+            out.push(c)
+            out.push(c)
+            out.push(c)
+            out.push(a)
+        }
+    }
+    out
+}

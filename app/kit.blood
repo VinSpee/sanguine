@@ -1,0 +1,218 @@
+/// The parts of macOS that Sanguine calls, and small helpers over them.
+namespace sanguine.mac
+
+/// A borrowed Objective-C object. Every object here belongs to the main thread and is either
+/// autoreleased or on the shelf, so nothing counts references by hand.
+@derive(Copy)
+@repr(transparent)
+pub struct Obj { priv raw: u64 }
+
+@derive(Copy)
+@repr(C)
+pub struct EventKind { class: u32, kind: u32 }
+
+@derive(Copy)
+@repr(C)
+pub struct KeyId { owner: u32, number: u32 }
+
+/// Night Shift's state as CoreBrightness fills it in.
+@derive(Copy)
+@repr(C)
+pub struct NightStatus {
+    active: bool
+    enabled: bool
+    sun: bool
+    mode: i32
+    from_h: i32
+    from_m: i32
+    to_h: i32
+    to_m: i32
+    flags: u64
+    available: bool
+}
+
+pub extern service Sys {
+    fn open_library(path: std.ffi.CStr, mode: i32) -> u64 = "dlopen"
+    fn copy_out(to: u64, @ptr from: [u8], len: u64) -> u64 = "memcpy"
+
+    fn filter_on(category: i32) -> u8 = "MADisplayFilterPrefGetCategoryEnabled"
+    fn set_filter_on(category: i32, on: u8) = "MADisplayFilterPrefSetCategoryEnabled"
+    fn filter_kind(category: i32) -> i32 = "MADisplayFilterPrefGetType"
+    fn set_filter_kind(category: i32, kind: i32) = "MADisplayFilterPrefSetType"
+    fn filter_gray() -> f64 = "MADisplayFilterPrefGetGrayscaleCorrectionIntensity"
+    fn set_filter_gray(x: f64) = "MADisplayFilterPrefSetGrayscaleCorrectionIntensity"
+
+    fn displays(room: u32, @ptr mut ids: [u32], @ptr mut count: [u32]) -> i32 = "CGGetActiveDisplayList"
+    fn read_curve(display: u32, room: u32, @ptr mut r: [f32], @ptr mut g: [f32], @ptr mut b: [f32], @ptr mut n: [u32]) -> i32 = "CGGetDisplayTransferByTable"
+    fn write_curve(display: u32, n: u32, @ptr r: [f32], @ptr g: [f32], @ptr b: [f32]) -> i32 = "CGSetDisplayTransferByTable"
+    fn restore_curves() = "CGDisplayRestoreColorSyncSettings"
+
+    fn event_target() -> u64 = "GetApplicationEventTarget"
+    fn on_event(target: u64, f: std.ffi.CFn<fn(u64, u64, u64) -> i32>, n: u64, kinds: EventKind, user: u64, out: u64) -> i32 = "InstallEventHandler"
+    fn hot_key(code: u32, mods: u32, move id: KeyId, target: u64, options: u32, @ptr mut out: [u64]) -> i32 = "RegisterEventHotKey"
+
+    @objc_class("NSObject") fn object_class() -> objc.ObjcClass
+    @objc_class("NSString") fn string_class() -> objc.ObjcClass
+    @objc_class("NSData") fn data_class() -> objc.ObjcClass
+    @objc_class("NSMutableArray") fn array_class() -> objc.ObjcClass
+    @objc_class("NSMutableDictionary") fn dictionary_class() -> objc.ObjcClass
+    @objc_class("NSThread") fn thread_class() -> objc.ObjcClass
+    @objc_class("NSTimer") fn timer_class() -> objc.ObjcClass
+    @objc_class("NSNotificationCenter") fn center_class() -> objc.ObjcClass
+    @objc_class("NSApplication") fn app_class() -> objc.ObjcClass
+    @objc_class("NSWorkspace") fn workspace_class() -> objc.ObjcClass
+    @objc_class("NSStatusBar") fn bar_class() -> objc.ObjcClass
+    @objc_class("NSImage") fn image_class() -> objc.ObjcClass
+    @objc_class("NSBitmapImageRep") fn bitmap_class() -> objc.ObjcClass
+    @objc_class("NSMenu") fn menu_class() -> objc.ObjcClass
+    @objc_class("NSMenuItem") fn item_class() -> objc.ObjcClass
+    @objc_class("NSView") fn view_class() -> objc.ObjcClass
+    @objc_class("NSTextField") fn field_class() -> objc.ObjcClass
+    @objc_class("NSSlider") fn slider_class() -> objc.ObjcClass
+    @objc_class("NSFont") fn font_class() -> objc.ObjcClass
+    @objc_class("NSColor") fn color_class() -> objc.ObjcClass
+    @objc_class("NSScreen") fn screen_class() -> objc.ObjcClass
+    @objc_class("NSPanel") fn panel_class() -> objc.ObjcClass
+    @objc_class("SMAppService") fn login_class() -> objc.ObjcClass
+
+    @objc("alloc") fn alloc(c: objc.ObjcClass) -> Obj
+    @objc("new") fn new(c: objc.ObjcClass) -> Obj
+    @objc("autorelease") fn autorelease(o: Obj) -> Obj
+    @objc("count") fn count(o: Obj) -> u64
+    @objc("objectAtIndex:") fn at(o: Obj, i: u64) -> Obj
+    @objc("addObject:") fn add(o: Obj, x: Obj)
+    @objc("objectForKey:") fn get(o: Obj, key: Obj) -> Option<Obj>
+    @objc("setObject:forKey:") fn put(o: Obj, x: Obj, key: Obj)
+    @objc("removeObjectForKey:") fn drop(o: Obj, key: Obj)
+
+    @objc("initWithBytes:length:encoding:") fn string(o: Obj, @ptr s: [u8], len: u64, encoding: u64) -> Obj
+    @objc("UTF8String") fn utf8(o: Obj) -> Option<std.ffi.CStr>
+    @objc("dataWithBytes:length:") fn data(c: objc.ObjcClass, @ptr x: [f32], bytes: u64) -> Obj
+    @objc("getBytes:length:") fn data_out(o: Obj, @ptr mut x: [f32], bytes: u64)
+    @objc("length") fn len(o: Obj) -> u64
+    @objc("timeIntervalSince1970") fn seconds(o: Obj) -> f64
+    @objc("mainThread") fn main_thread(c: objc.ObjcClass) -> Obj
+    @objc("threadDictionary") fn dictionary(o: Obj) -> Obj
+
+    @objc("copyPropertyForKey:") fn brightness(o: Obj, key: Obj) -> Option<Obj>
+    @objc("getBlueLightStatus:") fn night_status(o: Obj, mut s: NightStatus) -> bool
+    @objc("setEnabled:") fn set_night(o: Obj, on: bool) -> bool
+
+    @objc("sharedApplication") fn app(c: objc.ObjcClass) -> Obj
+    @objc("setActivationPolicy:") fn set_policy(o: Obj, p: i64) -> bool
+    @objc("setDelegate:") fn set_delegate(o: Obj, d: Obj)
+    @objc("run") fn run(o: Obj)
+    @objc("terminate:") fn terminate(o: Obj, sender: Option<Obj>)
+    @objc("sharedWorkspace") fn workspace(c: objc.ObjcClass) -> Obj
+    @objc("frontmostApplication") fn front(o: Obj) -> Option<Obj>
+    @objc("runningApplications") fn running(o: Obj) -> Obj
+    @objc("activationPolicy") fn policy(o: Obj) -> i64
+    @objc("bundleIdentifier") fn bundle_id(o: Obj) -> Option<Obj>
+    @objc("localizedName") fn app_name(o: Obj) -> Option<Obj>
+    @objc("URLForApplicationWithBundleIdentifier:") fn app_url(o: Obj, id: Obj) -> Option<Obj>
+    @objc("lastPathComponent") fn last_part(o: Obj) -> Obj
+    @objc("stringByDeletingPathExtension") fn stem(o: Obj) -> Obj
+
+    @objc("notificationCenter") fn workspace_center(o: Obj) -> Obj
+    @objc("defaultCenter") fn default_center(c: objc.ObjcClass) -> Obj
+    @objc("addObserver:selector:name:object:") fn observe(o: Obj, who: Obj, what: objc.ObjcSel, name: Obj, from: Option<Obj>)
+    @objc("scheduledTimerWithTimeInterval:target:selector:userInfo:repeats:") fn timer(c: objc.ObjcClass, every: f64, who: Obj, what: objc.ObjcSel, info: Option<Obj>, repeats: bool) -> Obj
+    @objc("setTolerance:") fn set_tolerance(o: Obj, s: f64)
+
+    @objc("systemStatusBar") fn bar(c: objc.ObjcClass) -> Obj
+    @objc("statusItemWithLength:") fn status_item(o: Obj, w: f64) -> Obj
+    @objc("button") fn button(o: Obj) -> Obj
+    @objc("imageWithSystemSymbolName:accessibilityDescription:") fn symbol(c: objc.ObjcClass, name: Obj, words: Option<Obj>) -> Option<Obj>
+    @objc("setImage:") fn set_image(o: Obj, i: Obj)
+    @objc("setAccessibilityLabel:") fn set_spoken(o: Obj, s: Obj)
+
+    @objc("setMenu:") fn set_menu(o: Obj, m: Obj)
+    @objc("setAutoenablesItems:") fn set_autoenable(o: Obj, on: bool)
+    @objc("removeAllItems") fn clear(o: Obj)
+    @objc("addItem:") fn add_item(o: Obj, i: Obj)
+    @objc("addItemWithTitle:action:keyEquivalent:") fn add_titled(o: Obj, title: Obj, action: Option<objc.ObjcSel>, key: Obj) -> Obj
+    @objc("separatorItem") fn separator(c: objc.ObjcClass) -> Obj
+    @objc("setTarget:") fn set_target(o: Obj, t: Obj)
+    @objc("setTag:") fn set_tag(o: Obj, t: i64)
+    @objc("tag") fn tag(o: Obj) -> i64
+    @objc("setState:") fn set_state(o: Obj, s: i64)
+    @objc("setEnabled:") fn set_enabled(o: Obj, on: bool)
+    @objc("setSubmenu:") fn set_submenu(o: Obj, m: Obj)
+    @objc("setView:") fn set_view(o: Obj, v: Obj)
+    @objc("setRepresentedObject:") fn set_carried(o: Obj, x: Obj)
+    @objc("representedObject") fn carried(o: Obj) -> Option<Obj>
+    @objc("setKeyEquivalentModifierMask:") fn set_key_mods(o: Obj, m: u64)
+
+    @objc("initWithFrame:") fn view(o: Obj, move r: objc.CgRect) -> Obj
+    @objc("setFrame:") fn set_frame(o: Obj, move r: objc.CgRect)
+    @objc("addSubview:") fn add_view(o: Obj, v: Obj)
+    @objc("superview") fn superview(o: Obj) -> Option<Obj>
+    @objc("viewWithTag:") fn tagged(o: Obj, t: i64) -> Option<Obj>
+    @objc("labelWithString:") fn label(c: objc.ObjcClass, s: Obj) -> Obj
+    @objc("setStringValue:") fn set_text(o: Obj, s: Obj)
+    @objc("setTextColor:") fn set_ink(o: Obj, c: Obj)
+    @objc("setAlignment:") fn set_align(o: Obj, a: i64)
+    @objc("setFont:") fn set_font(o: Obj, f: Obj)
+    @objc("menuFontOfSize:") fn menu_font(c: objc.ObjcClass, s: f64) -> Obj
+    @objc("labelColor") fn ink(c: objc.ObjcClass) -> Obj
+    @objc("disabledControlTextColor") fn faint_ink(c: objc.ObjcClass) -> Obj
+    @objc("sliderWithValue:minValue:maxValue:target:action:") fn slider(c: objc.ObjcClass, v: f64, low: f64, high: f64, who: Obj, what: objc.ObjcSel) -> Obj
+    @objc("setControlSize:") fn set_size(o: Obj, s: u64)
+    @objc("integerValue") fn value(o: Obj) -> i64
+
+    @objc("screens") fn screens(c: objc.ObjcClass) -> Obj
+    @objc("frame") fn frame(o: Obj) -> objc.CgRect
+    @objc("initWithContentRect:styleMask:backing:defer:") fn panel(o: Obj, move r: objc.CgRect, style: u64, backing: u64, later: bool) -> Obj
+    @objc("setReleasedWhenClosed:") fn set_freed_on_close(o: Obj, on: bool)
+    @objc("setHidesOnDeactivate:") fn set_hides(o: Obj, on: bool)
+    @objc("setIgnoresMouseEvents:") fn set_click_through(o: Obj, on: bool)
+    @objc("setLevel:") fn set_level(o: Obj, l: i64)
+    @objc("setCollectionBehavior:") fn set_spaces(o: Obj, b: u64)
+    @objc("setSharingType:") fn set_sharing(o: Obj, s: u64)
+    @objc("setOpaque:") fn set_opaque(o: Obj, on: bool)
+    @objc("setHasShadow:") fn set_shadow(o: Obj, on: bool)
+    @objc("setBackgroundColor:") fn set_back(o: Obj, c: Obj)
+    @objc("setAlphaValue:") fn set_alpha(o: Obj, a: f64)
+    @objc("orderFrontRegardless") fn show(o: Obj)
+    @objc("orderOut:") fn hide(o: Obj, sender: Option<Obj>)
+    @objc("initWithBitmapDataPlanes:pixelsWide:pixelsHigh:bitsPerSample:samplesPerPixel:hasAlpha:isPlanar:colorSpaceName:bytesPerRow:bitsPerPixel:")
+    fn bitmap(o: Obj, planes: u64, w: i64, h: i64, bits: i64, samples: i64, alpha: bool, planar: bool, space: Obj, row: i64, pixel: i64) -> Obj
+    @objc("bitmapData") fn pixels(o: Obj) -> u64
+    @objc("initWithSize:") fn image(o: Obj, move s: objc.CgSize) -> Obj
+    @objc("addRepresentation:") fn add_bitmap(o: Obj, r: Obj)
+    @objc("colorWithPatternImage:") fn pattern(c: objc.ObjcClass, i: Obj) -> Obj
+
+    @objc("mainAppService") fn login(c: objc.ObjcClass) -> Obj
+    @objc("status") fn login_status(o: Obj) -> i64
+    @objc("registerAndReturnError:") fn login_add(o: Obj, error: u64) -> bool
+    @objc("unregisterAndReturnError:") fn login_remove(o: Obj, error: u64) -> bool
+    @objc("openSystemSettingsLoginItems") fn login_settings(c: objc.ObjcClass)
+}
+
+/// An `NSString`.
+pub fn text(s: str) -> Obj needs { Sys } {
+    let utf8: u64 = 4
+    Sys.autorelease(Sys.string(Sys.alloc(Sys.string_class()), s, s.len(), utf8))
+}
+
+pub fn words(o: Option<Obj>) -> str needs { Sys } {
+    let .Some(s) = o else { return "" }
+    let .Some(c) = Sys.utf8(s) else { return "" }
+    (c.to_str() ?? "").clone()
+}
+
+pub fn made(c: objc.ObjcClass) -> Obj needs { Sys } { Sys.autorelease(Sys.new(c)) }
+
+/// Objects that must outlive a callback sit in the main thread's dictionary, because a callback from
+/// AppKit brings no state of its own.
+pub fn shelf(name: str) -> Option<Obj> needs { Sys } {
+    Sys.get(Sys.dictionary(Sys.main_thread(Sys.thread_class())), text("sanguine.$name"))
+}
+
+pub fn keep(name: str, x: Obj) needs { Sys } {
+    Sys.put(Sys.dictionary(Sys.main_thread(Sys.thread_class())), x, text("sanguine.$name"))
+}
+
+pub fn forget(name: str) needs { Sys } {
+    Sys.drop(Sys.dictionary(Sys.main_thread(Sys.thread_class())), text("sanguine.$name"))
+}

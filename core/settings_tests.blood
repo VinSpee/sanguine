@@ -1,0 +1,105 @@
+namespace sanguine.tests
+
+/// Saturday, December 26, 2026, as days since 1970.
+priv const TODAY: i64 = 20813
+
+priv fn at(hour: i64, minute: i64) -> i64 { TODAY * 1440 + hour * 60 + minute }
+
+priv fn running() -> sanguine.Settings {
+    let s = sanguine.Settings.start()
+    s.press(.Power, at(12, 0))
+    s
+}
+
+// Source: the plan, "Your screen stays as it is until you turn a mode on".
+test "the first launch shows nothing" {
+    assert sanguine.Settings.start().shown(at(20, 0), "") is .None
+}
+
+// Source: the ask, "Newsprint 7 AM, Lamp 7 PM, Candle 10 PM".
+test "the starting schedule changes at 7 AM, 7 PM and 10 PM" {
+    let s = running()
+    let want: [(i64, i64, sanguine.Mode); 7] = [(0, 0, .Candle), (6, 59, .Candle), (7, 0, .Newsprint), (18, 59, .Newsprint), (19, 0, .Lamp), (21, 59, .Lamp), (22, 0, .Candle)]
+    for w in want { match w { (h, m, mode) => { assert s.shown(at(h, m), "") == Option.Some(mode) } } }
+}
+
+// Source: the plan's schedule. A mode picked by hand must not stop the evening change.
+test "a mode picked by hand lasts until the next slot" {
+    let s = running()
+    s.press(.Choose(.Darkroom), at(15, 0))
+    assert s.shown(at(18, 59), "") == Option.Some(sanguine.Mode.Darkroom)
+    assert s.shown(at(19, 0), "") == Option.Some(sanguine.Mode.Lamp)
+    s.press(.Choose(.Dusk), at(19, 0))
+    assert s.shown(at(19, 1), "") == Option.Some(sanguine.Mode.Dusk)
+    s.press(.Choose(.Dusk), at(21, 59))
+    assert s.shown(at(22, 0), "") == Option.Some(sanguine.Mode.Candle)
+    s.press(.Choose(.Dusk), at(22, 1))
+    s.press(.Follow, at(22, 2))
+    assert s.shown(at(23, 0) + 1440, "") == Option.Some(sanguine.Mode.Dusk)
+}
+
+// Source: the ask, "a true color shortcut", and the plan, "One shortcut shows true color until you
+// press it again".
+test "the shortcut shows true color until it is pressed again" {
+    let s = running()
+    s.press(.Peek, at(18, 0))
+    assert s.shown(at(23, 0), "") == Option.Some(sanguine.Mode.TrueColor)
+    s.press(.Peek, at(23, 1))
+    assert s.shown(at(23, 1), "") == Option.Some(sanguine.Mode.Candle)
+}
+
+// Source: the ask, "apps to leave alone".
+test "an app left alone is in true color only while it is in front" {
+    let s = running()
+    s.press(.Leave("com.apple.Photos"), at(12, 0))
+    assert s.shown(at(20, 0), "com.apple.Photos") == Option.Some(sanguine.Mode.TrueColor)
+    assert s.shown(at(20, 0), "com.apple.Safari") == Option.Some(sanguine.Mode.Lamp)
+    s.press(.Leave("com.apple.Photos"), at(20, 1))
+    assert s.shown(at(20, 1), "com.apple.Photos") == Option.Some(sanguine.Mode.Lamp)
+}
+
+// Source: the plan, "Each mode remembers your slider settings".
+test "a slider changes only the mode it was moved in" {
+    let s = running()
+    s.press(.Turn { dial: .Grain, to: 70 }, at(20, 0))
+    assert s.dials[sanguine.Mode.Lamp.index()].grain == 70
+    assert s.dials[sanguine.Mode.Newsprint.index()].grain == 44
+}
+
+// Source: the plan, "You can change the times and the modes".
+test "a slot's hour, minutes and mode change on their own" {
+    let s = running()
+    s.press(.SlotHour { slot: 1, hour: 17 }, at(12, 0))
+    s.press(.SlotMinute { slot: 1, minute: 45 }, at(12, 0))
+    s.press(.SlotMode { slot: 1, mode: .Dusk }, at(12, 0))
+    assert s.shown(at(17, 44), "") == Option.Some(sanguine.Mode.Newsprint)
+    assert s.shown(at(17, 45), "") == Option.Some(sanguine.Mode.Dusk)
+    s.press(.SlotHour { slot: 1, hour: 18 }, at(12, 0))
+    assert sanguine.clock(s.slots[1].minute) == "6:45 PM"
+}
+
+// Source: the plan, "Each mode remembers your slider settings", across a relaunch.
+test "settings read back as they were saved, and a damaged file starts over" {
+    let s = running()
+    s.press(.Leave("com.apple.Photos"), at(12, 0))
+    s.press(.Turn { dial: .Dim, to: 100 }, at(20, 0))
+    s.press(.Choose(.Candle), at(20, 0))
+    let text = std.json.encode<sanguine.Settings>(s)
+    assert sanguine.Settings.from_text(text) == s
+    assert s.dials[sanguine.Mode.Lamp.index()].dim == 90
+    assert sanguine.Settings.from_text(text[0..text.len() - 9]) == sanguine.Settings.start()
+}
+
+// Source: the ask, "a true color shortcut", "apps to leave alone" and the schedule: whichever one is
+// at work, the menu says so and says when it ends.
+test "the menu says why the screen looks as it does" {
+    let s = running()
+    s.press(.Leave("com.apple.Photos"), at(12, 0))
+    assert s.words(at(20, 0), "com.apple.Safari", "Safari") == "Lamp until 10:00 PM"
+    assert s.words(at(23, 0), "com.apple.Safari", "Safari") == "Candle until 7:00 AM"
+    assert s.words(at(20, 0), "com.apple.Photos", "Photos") == "True color while Photos is in front"
+    s.press(.Peek, at(20, 0))
+    assert s.words(at(20, 0), "com.apple.Safari", "Safari") == "True color until you press the shortcut again"
+    s.press(.Power, at(20, 0))
+    assert s.words(at(20, 0), "com.apple.Safari", "Safari") == "Off"
+}

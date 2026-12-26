@@ -1,0 +1,6 @@
+/// The app's name and identity, kept here only.
+namespace sanguine
+
+pub const NAME: str = "Sanguine"
+pub const BUNDLE_ID: str = "local.sanguine.menu"
+pub const VERSION: str = "0.1.0"

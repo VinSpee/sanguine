@@ -1,0 +1,6 @@
+/// `pkg/objc` is Blood's own package at the v0.0.23 tag. It is a workspace member because the
+/// compiler refuses its `std.Unsafe` calls when it is fetched as an outside dependency.
+Workspace {
+    members: ["core", "app", "pkg/objc"]
+    toolchain: "0.0.23"
+}

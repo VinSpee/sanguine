@@ -1,0 +1,32 @@
+namespace sanguine.tests
+
+// Source: the plan's paper window: still grain over the page, without a tint of its own and without
+// changing how bright the page is.
+test "the grain has no color, repeats without a seam and keeps the page's brightness" {
+    let g = sanguine.grain()
+    let side = sanguine.TILE
+    assert g.len() == side * side * 4
+    let dark: i64 = 0
+    let light: i64 = 0
+    let inside: i64 = 0
+    let seam: i64 = 0
+    for y in 0..side {
+        for x in 0..side {
+            let i = (y * side + x) * 4
+            assert g[i] == g[i + 1] && g[i] == g[i + 2] && g[i] <= g[i + 3]
+            if g[i] == 0 { dark = dark + g[i + 3].to_i64() } else { light = light + g[i + 3].to_i64() }
+        }
+        let left = signed(g, y * side)
+        inside = inside + (left - signed(g, y * side + 1)).abs()
+        seam = seam + (left - signed(g, y * side + side - 1)).abs()
+    }
+    assert (dark - light).abs() * 100 < dark + light
+    assert dark + light > 10 * (side * side).to_i64()
+    // The step across the edge is no larger than an ordinary step between neighbours.
+    assert seam * 4 < inside * 5
+}
+
+priv fn signed(g: [u8], pixel: u64) -> i64 {
+    let a = g[pixel * 4 + 3].to_i64()
+    if g[pixel * 4] == 0 { -a } else { a }
+}

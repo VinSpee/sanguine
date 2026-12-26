@@ -1,0 +1,100 @@
+/// The six modes and what each one does to a pixel.
+namespace sanguine
+
+@derive(Copy, Eq, Hash, Ord, Show, std.Json)
+pub enum Mode { TrueColor, Newsprint, Dusk, Lamp, Candle, Darkroom }
+
+pub const MODES: [Mode; 6] = [.TrueColor, .Newsprint, .Dusk, .Lamp, .Candle, .Darkroom]
+
+pub fn Mode.name(m: Mode) -> str {
+    match m {
+        .TrueColor => "True color"
+        .Newsprint => "Newsprint"
+        .Dusk => "Dusk"
+        .Lamp => "Lamp"
+        .Candle => "Candle"
+        .Darkroom => "Darkroom"
+    }
+}
+
+pub fn Mode.index(m: Mode) -> u64 {
+    match m { .TrueColor => 0, .Newsprint => 1, .Dusk => 2, .Lamp => 3, .Candle => 4, .Darkroom => 5 }
+}
+
+/// The four sliders, in percent. `Dial.top` is how far each one goes.
+@derive(Copy, Eq, Show, std.Json)
+pub struct Dials { pub gray: u8, pub soft: u8, pub grain: u8, pub dim: u8 }
+
+/// Red, green and blue on a white page, 0 to 1.
+@derive(Copy, Eq, Show)
+pub struct Rgb { pub r: f64, pub g: f64, pub b: f64 }
+
+/// What the mode shows for white with its own starting sliders. The warm ones are the colors of a
+/// glowing body at 5000, 3400, 2700 and 1900 kelvin.
+pub fn Mode.white(m: Mode) -> Rgb {
+    match m {
+        .TrueColor => Rgb { r: 1.0, g: 1.0, b: 1.0 }
+        .Newsprint => Rgb { r: 0.96, g: 0.89, b: 0.79 }
+        .Dusk => Rgb { r: 1.0, g: 0.79, b: 0.53 }
+        .Lamp => Rgb { r: 1.0, g: 0.70, b: 0.35 }
+        .Candle => Rgb { r: 0.70, g: 0.38, b: 0.0 }
+        .Darkroom => Rgb { r: 0.80, g: 0.0, b: 0.0 }
+    }
+}
+
+/// The starting sliders. `soft` and `dim` account for how far each mode's brightest channel in
+/// `Mode.white` sits below 1, so moving them to 0 shows the tint at full brightness.
+pub fn Mode.start(m: Mode) -> Dials {
+    match m {
+        .TrueColor => Dials { gray: 0, soft: 0, grain: 0, dim: 0 }
+        .Newsprint => Dials { gray: 100, soft: 16, grain: 44, dim: 0 }
+        .Dusk => Dials { gray: 50, soft: 0, grain: 0, dim: 0 }
+        .Lamp => Dials { gray: 100, soft: 0, grain: 0, dim: 0 }
+        .Candle => Dials { gray: 100, soft: 0, grain: 0, dim: 30 }
+        .Darkroom => Dials { gray: 100, soft: 0, grain: 0, dim: 20 }
+    }
+}
+
+/// How bright a gray of `x` comes out, before the tint. The cube takes `soft` mostly from near-white,
+/// so text and shadows keep their contrast. It still rises everywhere at 100.
+priv fn level(d: Dials, x: f64) -> f64 {
+    let soft = d.soft.to_f64() / 100.0
+    let dim = d.dim.to_f64() / 100.0
+    (1.0 - dim) * (x - 0.25 * soft * x * x * x)
+}
+
+/// What the screen shows for a gray of `x` (0 to 1) in mode `m` with sliders `d`.
+pub fn Mode.shade(m: Mode, d: Dials, x: f64) -> Rgb {
+    let w = m.white()
+    let k = level(d, x) / level(m.start(), 1.0)
+    Rgb { r: cap(w.r * k), g: cap(w.g * k), b: cap(w.b * k) }
+}
+
+priv fn cap(x: f64) -> f64 { if x > 1.0 { 1.0 } else { x } }
+
+/// One of the four sliders.
+@derive(Copy, Eq, Show)
+pub enum Dial { Gray, Soft, Grain, Dim }
+
+pub const DIALS: [Dial; 4] = [.Gray, .Soft, .Grain, .Dim]
+
+pub fn Dial.name(d: Dial) -> str {
+    match d { .Gray => "Gray", .Soft => "Soft white", .Grain => "Paper grain", .Dim => "Dimming" }
+}
+
+/// Dimming stops at 90, so the menu that undoes it stays readable.
+pub fn Dial.top(d: Dial) -> u8 { if d is .Dim { 90 } else { 100 } }
+
+pub fn Dials.get(ds: Dials, d: Dial) -> u8 {
+    match d { .Gray => ds.gray, .Soft => ds.soft, .Grain => ds.grain, .Dim => ds.dim }
+}
+
+pub fn Dials.with(ds: Dials, d: Dial, value: u8) -> Dials {
+    let v = std.num.min(value, d.top())
+    match d {
+        .Gray => Dials { gray: v, ..ds }
+        .Soft => Dials { soft: v, ..ds }
+        .Grain => Dials { grain: v, ..ds }
+        .Dim => Dials { dim: v, ..ds }
+    }
+}

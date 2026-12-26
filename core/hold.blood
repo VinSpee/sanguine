@@ -1,0 +1,89 @@
+/// The put-back rule for the two settings that outlive the app: the Color Filters and Night Shift.
+///
+/// `next` looks at the Mac and at the note on disk and names the one next step. It keeps nothing in
+/// memory, so a crash between any two steps loses nothing: the watcher or the next launch asks
+/// `next` again and carries on from what is there. `hold_tests.blood` runs every order of steps.
+namespace sanguine
+
+/// The Color Filters setting. `amount` is the gray strength in millionths, which reads back exactly
+/// where a float compared after a round trip might not.
+@derive(Copy, Eq, Hash, Ord, Show, std.Json)
+pub struct Filter { pub on: bool, pub kind: i32, pub amount: u32 }
+
+/// `MADisplayFilterType` for the gray filter.
+pub const GRAY: i32 = 1
+
+/// Where Night Shift's own schedule stands: how many times it has turned over, on or off, and what
+/// it last asked for. The count tells a day spent asleep or crashed from no time at all.
+@derive(Copy, Eq, Hash, Ord, Show, std.Json)
+pub struct Turn { pub count: i64, pub on: bool }
+
+/// `from` and `to` are minutes past midnight; `now` is the local minute counted from 1970.
+pub fn night_turn(from: i64, to: i64, now: i64) -> Turn {
+    Turn {
+        count: (now - from) / DAY + (now - to) / DAY
+        on: (now - from) % DAY < (now - to) % DAY
+    }
+}
+
+/// What the Mac says now. `turn` is `None` when Night Shift has no schedule.
+@derive(Copy, Eq, Hash, Ord, Show)
+pub struct Mac { pub filter: Filter, pub night: bool, pub turn: Option<Turn> }
+
+/// The note on disk: how to leave the Mac. It exists exactly while the two settings are ours.
+@derive(Copy, Eq, Hash, Ord, Show, std.Json)
+pub struct Note { pub filter: Filter, pub night: bool, pub turn: Option<Turn> }
+
+@derive(Copy, Eq, Hash, Ord, Show)
+pub enum Step { Write(Note), Filter(Filter), Night(bool), Erase }
+
+/// The filter a mode wants for a gray slider at `percent`. With no gray, it keeps your own filter's
+/// kind and strength and only turns it off.
+pub fn gray_filter(percent: u8, theirs: Filter) -> Filter {
+    if percent == 0 { Filter { on: false, ..theirs } } else { Filter { on: true, kind: GRAY, amount: percent.to_u32() * 10_000 } }
+}
+
+/// The note brought up to date with what happened to Night Shift while it was paused. If its
+/// schedule turned over, your setting is now what the schedule says. If it is on although Sanguine
+/// turned it off, macOS or you turned it on.
+priv fn refresh(n: Note, mac: Mac) -> Note {
+    let kept = if mac.turn is .Some(t) && mac.turn != n.turn { t.on } else { n.night }
+    Note { filter: n.filter, night: kept || mac.night, turn: mac.turn }
+}
+
+/// The next step towards holding the Mac at `gray` percent, or towards putting it back when `gray`
+/// is `None`. `None` means there is nothing left to do.
+pub fn next(gray: Option<u8>, note: Option<Note>, mac: Mac) -> Option<Step> {
+    let .Some(old) = note else {
+        // The note is written before the first change, never after.
+        return if gray is .None { .None } else { .Some(.Write(Note { filter: mac.filter, night: mac.night, turn: mac.turn })) }
+    }
+    let n = refresh(old, mac)
+    if n != old { return .Some(.Write(n)) }
+    let filter = match gray { .Some(p) => gray_filter(p, n.filter), .None => n.filter }
+    let night = if gray is .None { n.night } else { false }
+    if mac.filter != filter { return .Some(.Filter(filter)) }
+    if mac.night != night { return .Some(.Night(night)) }
+    if gray is .None { .Some(.Erase) } else { .None }
+}
+
+/// The Mac and the disk, as `settle` needs them.
+pub service World {
+    fn mac() -> Mac
+    fn note() -> Option<Note>
+    fn take(step: Step)
+}
+
+/// The longest honest path is refresh, filter, Night Shift, erase, with room for a schedule that
+/// turns over meanwhile. Past that, macOS is refusing a change.
+priv const MOST_STEPS: u64 = 8
+
+/// Takes steps until nothing is left to do. `false` means macOS refused a change; the note stays,
+/// so a later try can still put things back.
+pub fn settle(gray: Option<u8>) -> bool needs { World } {
+    for _ in 0..MOST_STEPS {
+        let .Some(step) = next(gray, World.note(), World.mac()) else { return true }
+        World.take(step)
+    }
+    next(gray, World.note(), World.mac()) is .None
+}

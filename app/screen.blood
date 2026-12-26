@@ -1,0 +1,177 @@
+/// What goes over the picture: a color curve for each display and the paper window.
+namespace sanguine.mac
+
+/// The most points macOS takes for one curve.
+priv const POINTS: u64 = 1024
+
+/// Red, green and blue curves of equal length, one after another.
+priv fn read_curves(display: u32) -> Vec<f32> needs { Sys } {
+    let r: [f32; 1024] = [0.0f32; 1024]
+    let g: [f32; 1024] = [0.0f32; 1024]
+    let b: [f32; 1024] = [0.0f32; 1024]
+    let n: [u32; 1] = [0u32]
+    if Sys.read_curve(display, POINTS.to_u32(), mut r, mut g, mut b, mut n) != 0 { return [] }
+    let count = std.num.min(n[0].to_u64(), POINTS)
+    let out: Vec<f32> = Vec.with_capacity(count * 3)
+    for x in r[0..count] { out.push(x) }
+    for x in g[0..count] { out.push(x) }
+    for x in b[0..count] { out.push(x) }
+    out
+}
+
+/// The display's own curve at `x`, 0 to 1, between its two nearest points.
+priv fn along(curve: [f32], x: f64) -> f32 {
+    let at = x * (curve.len() - 1).to_f64()
+    let i = std.num.min(at.to_u64(), curve.len() - 2)
+    let part = at - i.to_f64()
+    (curve[i].to_f64() * (1.0 - part) + curve[i + 1].to_f64() * part).to_f32()
+}
+
+/// The mode's curve, sent through the display's own `base` so its calibration still holds.
+priv fn tinted(base: [f32], mode: sanguine.Mode, d: sanguine.Dials) -> Vec<f32> {
+    let n = base.len() / 3
+    let r: Vec<f32> = Vec.with_capacity(base.len())
+    let g: Vec<f32> = Vec.with_capacity(n)
+    let b: Vec<f32> = Vec.with_capacity(n)
+    for i in 0..n {
+        let c = mode.shade(d, i.to_f64() / (n - 1).to_f64())
+        r.push(along(base[0..n], c.r))
+        g.push(along(base[n..2 * n], c.g))
+        b.push(along(base[2 * n..3 * n], c.b))
+    }
+    r.append_move(move g)
+    r.append_move(move b)
+    r
+}
+
+/// macOS rounds a curve it stores, so equal means within one step of an 8-bit display.
+priv fn alike(a: [f32], b: [f32]) -> bool {
+    if a.len() != b.len() { return false }
+    for i in 0..a.len() { if (a[i] - b[i]).abs() > 0.004 { return false } }
+    true
+}
+
+priv fn curve_from(held: Obj, name: str) -> Vec<f32> needs { Sys } {
+    let .Some(data) = Sys.get(held, text(name)) else { return [] }
+    let bytes = Sys.len(data)
+    let out = Vec.filled(bytes / 4, 0.0f32)
+    Sys.data_out(data, mut out, bytes)
+    out
+}
+
+priv fn curve_to(held: Obj, name: str, x: [f32]) needs { Sys } {
+    Sys.put(held, Sys.data(Sys.data_class(), x, x.len() * 4), text(name))
+}
+
+priv fn display_ids() -> Vec<u32> needs { Sys } {
+    let ids: [u32; 32] = [0u32; 32]
+    let n: [u32; 1] = [0u32]
+    if Sys.displays(32, mut ids, mut n) != 0 { return [] }
+    [id for id in ids[0..std.num.min(n[0].to_u64(), 32)]]
+}
+
+/// Tints every display, or gives each its own curve back when `look` is `None`.
+///
+/// The shelf remembers three curves for a display: its own (`base`), the one asked for (`asked`),
+/// and what macOS then reported (`shown`). A display that no longer reports `shown` was reset by
+/// macOS or another app, so everything starts again from the displays' own curves.
+pub fn tint(look: Option<(sanguine.Mode, sanguine.Dials)>) needs { Sys } {
+    let .Some((mode, dials)) = look else {
+        if shelf("curves") is .Some(_) {
+            Sys.restore_curves()
+            forget("curves")
+        }
+        return
+    }
+    let ids = display_ids()
+    let ours = match shelf("curves") {
+        .None => false
+        .Some(held) => {
+            let same = true
+            for id in ids { if !alike(curve_from(held, "shown $id"), read_curves(id)) { same = false } }
+            same
+        }
+    }
+    if !ours {
+        Sys.restore_curves()
+        keep("curves", made(Sys.dictionary_class()))
+    }
+    let .Some(held) = shelf("curves") else { return }
+    for id in ids {
+        if !ours { curve_to(held, "base $id", read_curves(id)) }
+        let base = curve_from(held, "base $id")
+        let n = base.len() / 3
+        if n < 2 { continue }
+        let want = tinted(base, mode, dials)
+        if want == curve_from(held, "asked $id") { continue }
+        let _ = Sys.write_curve(id, n.to_u32(), want[0..n], want[n..2 * n], want[2 * n..3 * n])
+        curve_to(held, "asked $id", want)
+        curve_to(held, "shown $id", read_curves(id))
+    }
+}
+
+priv fn paper_color() -> Obj needs { Sys } {
+    let side = sanguine.TILE.to_i64()
+    let tile = Sys.autorelease(Sys.bitmap(Sys.alloc(Sys.bitmap_class()), 0, side, side, 8, 4, true, false, text("NSDeviceRGBColorSpace"), side * 4, 32))
+    let grain = sanguine.grain()
+    let _ = Sys.copy_out(Sys.pixels(tile), grain, grain.len())
+    // Two pixels to the point, so a speck is one pixel on a Retina display.
+    let points = sanguine.TILE.to_f64() / 2.0
+    let image = Sys.autorelease(Sys.image(Sys.alloc(Sys.image_class()), objc.CgSize.new(points, points)))
+    Sys.add_bitmap(image, tile)
+    Sys.pattern(Sys.color_class(), image)
+}
+
+priv fn paper_sheet(screen: Obj, color: Obj) -> Obj needs { Sys } {
+    let borderless_and_nonactivating: u64 = 128
+    let buffered: u64 = 2
+    let p = Sys.autorelease(Sys.panel(Sys.alloc(Sys.panel_class()), Sys.frame(screen), borderless_and_nonactivating, buffered, false))
+    Sys.set_freed_on_close(p, false)
+    Sys.set_hides(p, false)
+    Sys.set_click_through(p, true)
+    // Above menus and the Dock, as the screen saver is.
+    Sys.set_level(p, 1000)
+    // On every Space, still while Spaces slide, out of window cycling, and over full-screen apps.
+    Sys.set_spaces(p, 1 + 16 + 64 + 256)
+    // Left out of screenshots and screen sharing.
+    Sys.set_sharing(p, 0)
+    Sys.set_opaque(p, false)
+    Sys.set_shadow(p, false)
+    Sys.set_back(p, color)
+    p
+}
+
+/// Takes the paper away. The next `lay_paper` cuts new sheets, which is how a changed set of
+/// screens is followed.
+pub fn lift_paper() needs { Sys } {
+    let .Some(sheets) = shelf("paper") else { return }
+    for i in 0..Sys.count(sheets) { Sys.hide(Sys.at(sheets, i), .None) }
+    forget("paper")
+}
+
+pub fn lay_paper(grain: u8) needs { Sys } {
+    if grain == 0 { return lift_paper() }
+    if shelf("paper") is .None {
+        let sheets = made(Sys.array_class())
+        let screens = Sys.screens(Sys.screen_class())
+        let color = paper_color()
+        for i in 0..Sys.count(screens) { Sys.add(sheets, paper_sheet(Sys.at(screens, i), color)) }
+        keep("paper", sheets)
+    }
+    let .Some(sheets) = shelf("paper") else { return }
+    for i in 0..Sys.count(sheets) {
+        Sys.set_alpha(Sys.at(sheets, i), grain.to_f64() / 100.0)
+        Sys.show(Sys.at(sheets, i))
+    }
+}
+
+/// The brightest red, green and blue each display is set to show now.
+pub fn whites() -> Vec<Vec<f32>> needs { Sys } {
+    let out: Vec<Vec<f32>> = []
+    for id in display_ids() {
+        let c = read_curves(id)
+        let n = c.len() / 3
+        if n > 0 { out.push([c[n - 1], c[2 * n - 1], c[3 * n - 1]]) }
+    }
+    out
+}
