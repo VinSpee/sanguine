@@ -1,4 +1,4 @@
-/// Sanguine: a menu bar app that makes the screen look more like paper.
+/// Sanguine: a menu bar app that tints, grays and dims the screen.
 namespace sanguine.mac
 
 bundle Mac = { Sys, objc.Runtime, objc.DarwinAutoreleasePool, objc.ClassRuntime, std.sys.Host }
@@ -16,7 +16,6 @@ pub fn sync() -> bool needs { Sys, objc.Runtime, std.sys.Env, std.sys.Fs, std.sy
     let shown = s.shown(now_minute(), front)
     draw_icon(shown)
     let .Some(mode) = shown else {
-        lay_paper(0)
         tint(.None)
         return hold(.None)
     }
@@ -24,12 +23,10 @@ pub fn sync() -> bool needs { Sys, objc.Runtime, std.sys.Env, std.sys.Fs, std.sy
     let dials = if mode is .TrueColor { mode.start() } else { s.dials[mode.index()] }
     let held = hold(.Some(dials.gray))
     tint(if mode is .TrueColor { .None } else { .Some((mode, dials)) })
-    lay_paper(dials.grain)
     held
 }
 
 priv fn put_back() needs { Sys, objc.Runtime, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Stdio } {
-    lay_paper(0)
     tint(.None)
     let _ = hold(.None)
 }
@@ -43,17 +40,9 @@ pub fn on_slide(me: Obj, cmd: objc.ObjcSel, sender: Obj) { provide { Mac } { sli
 @c_fn("sanguine_menu")
 pub fn on_menu(me: Obj, cmd: objc.ObjcSel, menu: Obj) { provide { Mac } { fill_menu(menu) } }
 
-/// The timer, another app coming to the front, and waking up.
+/// The timer, another app coming to the front, waking up, and a changed set of screens.
 @c_fn("sanguine_look")
 pub fn on_look(me: Obj, cmd: objc.ObjcSel, from: Obj) { provide { Mac } { let _ = sync() } }
-
-@c_fn("sanguine_screens")
-pub fn on_screens(me: Obj, cmd: objc.ObjcSel, from: Obj) {
-    provide { Mac } {
-        lift_paper()
-        let _ = sync()
-    }
-}
 
 @c_fn("sanguine_quit")
 pub fn on_quit(me: Obj, cmd: objc.ObjcSel, from: Obj) { provide { Mac } { put_back() } }
@@ -69,7 +58,6 @@ pub extern service Callbacks {
     @c_symbol("sanguine_slide") fn slide() -> std.ffi.CFn<fn(Obj, objc.ObjcSel, Obj) -> ()>
     @c_symbol("sanguine_menu") fn menu() -> std.ffi.CFn<fn(Obj, objc.ObjcSel, Obj) -> ()>
     @c_symbol("sanguine_look") fn look() -> std.ffi.CFn<fn(Obj, objc.ObjcSel, Obj) -> ()>
-    @c_symbol("sanguine_screens") fn screens() -> std.ffi.CFn<fn(Obj, objc.ObjcSel, Obj) -> ()>
     @c_symbol("sanguine_quit") fn quit() -> std.ffi.CFn<fn(Obj, objc.ObjcSel, Obj) -> ()>
     @c_symbol("sanguine_key") fn key() -> std.ffi.CFn<fn(u64, u64, u64) -> i32>
 }
@@ -82,7 +70,6 @@ priv fn receiver() -> Option<Obj> needs { Sys, Callbacks, objc.Runtime, objc.Cla
         (c"slide:", Callbacks.slide())
         (c"menuNeedsUpdate:", Callbacks.menu())
         (c"look:", Callbacks.look())
-        (c"screens:", Callbacks.screens())
         (c"applicationWillTerminate:", Callbacks.quit())
     ]
     for m in methods {
@@ -101,7 +88,7 @@ priv fn listen(me: Obj) needs { Sys, Callbacks, objc.Runtime } {
     for name in ["NSWorkspaceDidActivateApplicationNotification", "NSWorkspaceDidWakeNotification", "NSWorkspaceScreensDidWakeNotification"] {
         Sys.observe(workspace, me, look, text(name), .None)
     }
-    Sys.observe(Sys.default_center(Sys.center_class()), me, objc.Runtime.sel_register(c"screens:"), text("NSApplicationDidChangeScreenParametersNotification"), .None)
+    Sys.observe(Sys.default_center(Sys.center_class()), me, look, text("NSApplicationDidChangeScreenParametersNotification"), .None)
     // For the schedule, and for changes macOS does not announce.
     Sys.set_tolerance(Sys.timer(Sys.timer_class(), 5.0, me, look, .None, true), 2.0)
 

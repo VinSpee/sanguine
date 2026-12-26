@@ -1,4 +1,4 @@
-/// What goes over the picture: a color curve for each display and the paper window.
+/// The color curve of each display.
 namespace sanguine.mac
 
 /// The most points macOS takes for one curve.
@@ -107,61 +107,6 @@ pub fn tint(look: Option<(sanguine.Mode, sanguine.Dials)>) needs { Sys } {
         let _ = Sys.write_curve(id, n.to_u32(), want[0..n], want[n..2 * n], want[2 * n..3 * n])
         curve_to(held, "asked $id", want)
         curve_to(held, "shown $id", read_curves(id))
-    }
-}
-
-priv fn paper_color() -> Obj needs { Sys } {
-    let side = sanguine.TILE.to_i64()
-    let tile = Sys.autorelease(Sys.bitmap(Sys.alloc(Sys.bitmap_class()), 0, side, side, 8, 4, true, false, text("NSDeviceRGBColorSpace"), side * 4, 32))
-    let grain = sanguine.grain()
-    let _ = Sys.copy_out(Sys.pixels(tile), grain, grain.len())
-    // Two pixels to the point, so a speck is one pixel on a Retina display.
-    let points = sanguine.TILE.to_f64() / 2.0
-    let image = Sys.autorelease(Sys.image(Sys.alloc(Sys.image_class()), objc.CgSize.new(points, points)))
-    Sys.add_bitmap(image, tile)
-    Sys.pattern(Sys.color_class(), image)
-}
-
-priv fn paper_sheet(screen: Obj, color: Obj) -> Obj needs { Sys } {
-    let borderless_and_nonactivating: u64 = 128
-    let buffered: u64 = 2
-    let p = Sys.autorelease(Sys.panel(Sys.alloc(Sys.panel_class()), Sys.frame(screen), borderless_and_nonactivating, buffered, false))
-    Sys.set_freed_on_close(p, false)
-    Sys.set_hides(p, false)
-    Sys.set_click_through(p, true)
-    // Above menus and the Dock, as the screen saver is.
-    Sys.set_level(p, 1000)
-    // On every Space, still while Spaces slide, out of window cycling, and over full-screen apps.
-    Sys.set_spaces(p, 1 + 16 + 64 + 256)
-    // Left out of screenshots and screen sharing.
-    Sys.set_sharing(p, 0)
-    Sys.set_opaque(p, false)
-    Sys.set_shadow(p, false)
-    Sys.set_back(p, color)
-    p
-}
-
-/// Takes the paper away. The next `lay_paper` cuts new sheets, which is how a changed set of
-/// screens is followed.
-pub fn lift_paper() needs { Sys } {
-    let .Some(sheets) = shelf("paper") else { return }
-    for i in 0..Sys.count(sheets) { Sys.hide(Sys.at(sheets, i), .None) }
-    forget("paper")
-}
-
-pub fn lay_paper(grain: u8) needs { Sys } {
-    if grain == 0 { return lift_paper() }
-    if shelf("paper") is .None {
-        let sheets = made(Sys.array_class())
-        let screens = Sys.screens(Sys.screen_class())
-        let color = paper_color()
-        for i in 0..Sys.count(screens) { Sys.add(sheets, paper_sheet(Sys.at(screens, i), color)) }
-        keep("paper", sheets)
-    }
-    let .Some(sheets) = shelf("paper") else { return }
-    for i in 0..Sys.count(sheets) {
-        Sys.set_alpha(Sys.at(sheets, i), grain.to_f64() / 100.0)
-        Sys.show(Sys.at(sheets, i))
     }
 }
 

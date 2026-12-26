@@ -21,9 +21,9 @@ pub fn Mode.index(m: Mode) -> u64 {
     match m { .TrueColor => 0, .Newsprint => 1, .Dusk => 2, .Lamp => 3, .Candle => 4, .Darkroom => 5 }
 }
 
-/// The four sliders, in percent. `Dial.top` is how far each one goes.
+/// The three sliders, in percent. `Dial.top` is how far each one goes.
 @derive(Copy, Eq, Show, std.Json)
-pub struct Dials { pub gray: u8, pub soft: u8, pub grain: u8, pub dim: u8 }
+pub struct Dials { pub gray: u8, pub soft: u8, pub dim: u8 }
 
 /// Red, green and blue on a white page, 0 to 1.
 @derive(Copy, Eq, Show)
@@ -46,12 +46,12 @@ pub fn Mode.white(m: Mode) -> Rgb {
 /// `Mode.white` sits below 1, so moving them to 0 shows the tint at full brightness.
 pub fn Mode.start(m: Mode) -> Dials {
     match m {
-        .TrueColor => Dials { gray: 0, soft: 0, grain: 0, dim: 0 }
-        .Newsprint => Dials { gray: 100, soft: 16, grain: 44, dim: 0 }
-        .Dusk => Dials { gray: 50, soft: 0, grain: 0, dim: 0 }
-        .Lamp => Dials { gray: 100, soft: 0, grain: 0, dim: 0 }
-        .Candle => Dials { gray: 100, soft: 0, grain: 0, dim: 30 }
-        .Darkroom => Dials { gray: 100, soft: 0, grain: 0, dim: 20 }
+        .TrueColor => Dials { gray: 0, soft: 0, dim: 0 }
+        .Newsprint => Dials { gray: 100, soft: 16, dim: 0 }
+        .Dusk => Dials { gray: 50, soft: 0, dim: 0 }
+        .Lamp => Dials { gray: 100, soft: 0, dim: 0 }
+        .Candle => Dials { gray: 100, soft: 0, dim: 30 }
+        .Darkroom => Dials { gray: 100, soft: 0, dim: 20 }
     }
 }
 
@@ -72,21 +72,21 @@ pub fn Mode.shade(m: Mode, d: Dials, x: f64) -> Rgb {
 
 priv fn cap(x: f64) -> f64 { if x > 1.0 { 1.0 } else { x } }
 
-/// One of the four sliders.
+/// One of the three sliders.
 @derive(Copy, Eq, Show)
-pub enum Dial { Gray, Soft, Grain, Dim }
+pub enum Dial { Gray, Soft, Dim }
 
-pub const DIALS: [Dial; 4] = [.Gray, .Soft, .Grain, .Dim]
+pub const DIALS: [Dial; 3] = [.Gray, .Soft, .Dim]
 
 pub fn Dial.name(d: Dial) -> str {
-    match d { .Gray => "Gray", .Soft => "Soft white", .Grain => "Paper grain", .Dim => "Dimming" }
+    match d { .Gray => "Gray", .Soft => "Soft white", .Dim => "Dimming" }
 }
 
 /// Dimming stops at 90, so the menu that undoes it stays readable.
 pub fn Dial.top(d: Dial) -> u8 { if d is .Dim { 90 } else { 100 } }
 
 pub fn Dials.get(ds: Dials, d: Dial) -> u8 {
-    match d { .Gray => ds.gray, .Soft => ds.soft, .Grain => ds.grain, .Dim => ds.dim }
+    match d { .Gray => ds.gray, .Soft => ds.soft, .Dim => ds.dim }
 }
 
 pub fn Dials.with(ds: Dials, d: Dial, value: u8) -> Dials {
@@ -94,7 +94,6 @@ pub fn Dials.with(ds: Dials, d: Dial, value: u8) -> Dials {
     match d {
         .Gray => Dials { gray: v, ..ds }
         .Soft => Dials { soft: v, ..ds }
-        .Grain => Dials { grain: v, ..ds }
         .Dim => Dials { dim: v, ..ds }
     }
 }

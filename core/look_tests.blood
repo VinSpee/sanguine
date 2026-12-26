@@ -34,7 +34,7 @@ test "a lighter gray never comes out darker, at any slider setting" {
     for m in sanguine.MODES {
         for soft: u8 in 0..=20 {
             for dim: u8 in 0..=9 {
-                let d = sanguine.Dials { gray: 100, soft: soft * 5, grain: 0, dim: dim * 10 }
+                let d = sanguine.Dials { gray: 100, soft: soft * 5, dim: dim * 10 }
                 let last = -1.0
                 for i in 0..=255 {
                     let x = m.shade(d, i.to_f64() / 255.0).r

@@ -33,7 +33,6 @@ pub struct NightStatus {
 
 pub extern service Sys {
     fn open_library(path: std.ffi.CStr, mode: i32) -> u64 = "dlopen"
-    fn copy_out(to: u64, @ptr from: [u8], len: u64) -> u64 = "memcpy"
 
     fn filter_on(category: i32) -> u8 = "MADisplayFilterPrefGetCategoryEnabled"
     fn set_filter_on(category: i32, on: u8) = "MADisplayFilterPrefSetCategoryEnabled"
@@ -56,7 +55,6 @@ pub extern service Sys {
     @objc_class("NSObject") fn object_class() -> objc.ObjcClass
     @objc_class("NSString") fn string_class() -> objc.ObjcClass
     @objc_class("NSData") fn data_class() -> objc.ObjcClass
-    @objc_class("NSMutableArray") fn array_class() -> objc.ObjcClass
     @objc_class("NSMutableDictionary") fn dictionary_class() -> objc.ObjcClass
     @objc_class("NSThread") fn thread_class() -> objc.ObjcClass
     @objc_class("NSTimer") fn timer_class() -> objc.ObjcClass
@@ -65,7 +63,6 @@ pub extern service Sys {
     @objc_class("NSWorkspace") fn workspace_class() -> objc.ObjcClass
     @objc_class("NSStatusBar") fn bar_class() -> objc.ObjcClass
     @objc_class("NSImage") fn image_class() -> objc.ObjcClass
-    @objc_class("NSBitmapImageRep") fn bitmap_class() -> objc.ObjcClass
     @objc_class("NSMenu") fn menu_class() -> objc.ObjcClass
     @objc_class("NSMenuItem") fn item_class() -> objc.ObjcClass
     @objc_class("NSView") fn view_class() -> objc.ObjcClass
@@ -73,8 +70,6 @@ pub extern service Sys {
     @objc_class("NSSlider") fn slider_class() -> objc.ObjcClass
     @objc_class("NSFont") fn font_class() -> objc.ObjcClass
     @objc_class("NSColor") fn color_class() -> objc.ObjcClass
-    @objc_class("NSScreen") fn screen_class() -> objc.ObjcClass
-    @objc_class("NSPanel") fn panel_class() -> objc.ObjcClass
     @objc_class("SMAppService") fn login_class() -> objc.ObjcClass
 
     @objc("alloc") fn alloc(c: objc.ObjcClass) -> Obj
@@ -82,7 +77,6 @@ pub extern service Sys {
     @objc("autorelease") fn autorelease(o: Obj) -> Obj
     @objc("count") fn count(o: Obj) -> u64
     @objc("objectAtIndex:") fn at(o: Obj, i: u64) -> Obj
-    @objc("addObject:") fn add(o: Obj, x: Obj)
     @objc("objectForKey:") fn get(o: Obj, key: Obj) -> Option<Obj>
     @objc("setObject:forKey:") fn put(o: Obj, x: Obj, key: Obj)
     @objc("removeObjectForKey:") fn drop(o: Obj, key: Obj)
@@ -163,28 +157,6 @@ pub extern service Sys {
     @objc("integerValue") fn value(o: Obj) -> i64
     @objc("doubleValue") fn fraction(o: Obj) -> f64
     @objc("dictionaryWithContentsOfFile:") fn dictionary_file(c: objc.ObjcClass, path: Obj) -> Option<Obj>
-
-    @objc("screens") fn screens(c: objc.ObjcClass) -> Obj
-    @objc("frame") fn frame(o: Obj) -> objc.CgRect
-    @objc("initWithContentRect:styleMask:backing:defer:") fn panel(o: Obj, move r: objc.CgRect, style: u64, backing: u64, later: bool) -> Obj
-    @objc("setReleasedWhenClosed:") fn set_freed_on_close(o: Obj, on: bool)
-    @objc("setHidesOnDeactivate:") fn set_hides(o: Obj, on: bool)
-    @objc("setIgnoresMouseEvents:") fn set_click_through(o: Obj, on: bool)
-    @objc("setLevel:") fn set_level(o: Obj, l: i64)
-    @objc("setCollectionBehavior:") fn set_spaces(o: Obj, b: u64)
-    @objc("setSharingType:") fn set_sharing(o: Obj, s: u64)
-    @objc("setOpaque:") fn set_opaque(o: Obj, on: bool)
-    @objc("setHasShadow:") fn set_shadow(o: Obj, on: bool)
-    @objc("setBackgroundColor:") fn set_back(o: Obj, c: Obj)
-    @objc("setAlphaValue:") fn set_alpha(o: Obj, a: f64)
-    @objc("orderFrontRegardless") fn show(o: Obj)
-    @objc("orderOut:") fn hide(o: Obj, sender: Option<Obj>)
-    @objc("initWithBitmapDataPlanes:pixelsWide:pixelsHigh:bitsPerSample:samplesPerPixel:hasAlpha:isPlanar:colorSpaceName:bytesPerRow:bitsPerPixel:")
-    fn bitmap(o: Obj, planes: u64, w: i64, h: i64, bits: i64, samples: i64, alpha: bool, planar: bool, space: Obj, row: i64, pixel: i64) -> Obj
-    @objc("bitmapData") fn pixels(o: Obj) -> u64
-    @objc("initWithSize:") fn image(o: Obj, move s: objc.CgSize) -> Obj
-    @objc("addRepresentation:") fn add_bitmap(o: Obj, r: Obj)
-    @objc("colorWithPatternImage:") fn pattern(c: objc.ObjcClass, i: Obj) -> Obj
 
     @objc("mainAppService") fn login(c: objc.ObjcClass) -> Obj
     @objc("status") fn login_status(o: Obj) -> i64

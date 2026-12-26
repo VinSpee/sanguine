@@ -1,19 +1,19 @@
 # Sanguine
 
-Sanguine is a menu bar app for the Mac that tints, grays and dims the whole screen, so it looks more like paper. It is written in [Blood](https://github.com/anomalyco/blood) and has no Swift, Objective-C or C of its own.
+Sanguine is a menu bar app for the Mac that tints, grays and dims the whole screen. It is written in [Blood](https://github.com/anomalyco/blood) and has no Swift, Objective-C or C of its own.
 
 ## Modes
 
 | Mode | White becomes (red, green, blue) | Gray | Default time |
 | --- | --- | --- | --- |
 | True color | 100, 100, 100 percent | 0 | |
-| Newsprint | 96, 89, 79 percent, with paper grain | 100 | 7:00 AM |
+| Newsprint | 96, 89, 79 percent | 100 | 7:00 AM |
 | Dusk | 100, 79, 53 percent | 50 | |
 | Lamp | 100, 70, 35 percent | 100 | 7:00 PM |
 | Candle | 70, 38, 0 percent | 100 | 10:00 PM |
 | Darkroom | 80, 0, 0 percent | 100 | |
 
-Each mode except True color has its own sliders for gray, soft white, paper grain and dimming. A mode you pick by hand lasts until the next scheduled time. Control-Option-Command-0 shows true color and brings the mode back. The menu also holds the schedule, a list of apps to leave alone, and Open at login.
+Each mode except True color has its own sliders for gray, soft white and dimming. A mode you pick by hand lasts until the next scheduled time. Control-Option-Command-0 shows true color and brings the mode back. The menu also holds the schedule, a list of apps to leave alone, and Open at login.
 
 ## Install
 
@@ -31,7 +31,6 @@ To uninstall, turn off Open at login, quit from the menu, and delete the app and
 
 - **Tint, soft white and dimming.** `CGSetDisplayTransferByTable` changes how bright each display shows red, green and blue. macOS drops the change when the app ends. Screenshots do not show it.
 - **Gray.** macOS's own Color Filters setting does it, through `MADisplayFilterPref` calls that Apple does not document.
-- **Paper grain.** One transparent window per display draws it. Clicks pass through.
 - **Night Shift.** A mode pauses it, so the two do not tint the screen twice. This uses Apple's private CoreBrightness framework.
 
 A macOS update can break the calls Apple does not document.
