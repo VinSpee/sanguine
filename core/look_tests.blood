@@ -1,13 +1,13 @@
 namespace sanguine.tests
 
-/// How much of the screen's blue light is left, from the sRGB curve that turns a value into light.
-priv fn light(v: f64) -> f64 {
-    if v <= 0.04045 { v / 12.92 } else { std.f64.pow((v + 0.055) / 1.055, 2.4) }
-}
-
 priv fn near(a: f64, b: f64) -> bool { a - b < 0.0005 && b - a < 0.0005 }
 
-/// What a drawn color comes out as.
+/// The color value that gives off `x` of the display's light, by the sRGB standard.
+priv fn value(x: f64) -> f64 {
+    if x <= 0.0031308 { x * 12.92 } else { 1.055 * std.f64.pow(x, 1.0 / 2.4) - 0.055 }
+}
+
+/// The light that `r`, `g` and `b` of light come out as.
 priv fn shown(m: sanguine.Mode, r: f64, g: f64, b: f64) -> [f64; 3] {
     let n = m.blend(m.start())
     let out: [f64; 3] = [0.0; 3]
@@ -20,7 +20,7 @@ test "each mode shows the planned white with its starting sliders" {
     let want: [[f64; 3]; 6] = [[1.0, 1.0, 1.0], [0.96, 0.89, 0.79], [1.0, 0.79, 0.53], [1.0, 0.70, 0.35], [0.70, 0.38, 0.0], [0.80, 0.0, 0.0]]
     for i in 0..6 {
         let got = shown(sanguine.MODES[i], 1.0, 1.0, 1.0)
-        for c in 0..3 { assert near(got[c], want[i][c]) }
+        for c in 0..3 { assert near(value(got[c]), want[i][c]) }
     }
 }
 
@@ -32,8 +32,9 @@ test "Lamp shows pure red, green and blue as shades of one amber" {
         match one {
             (r, g, b) => {
                 let got = shown(.Lamp, r, g, b)
+                let white = shown(.Lamp, 1.0, 1.0, 1.0)
                 assert got[0] > 0.05
-                assert near(got[1], got[0] * 0.70) && near(got[2], got[0] * 0.35)
+                for c in 0..3 { assert near(got[c], got[0] * white[c]) }
             }
         }
     }
@@ -44,20 +45,7 @@ test "Lamp shows pure red, green and blue as shades of one amber" {
 test "each mode leaves the planned share of blue light" {
     let want: [f64; 6] = [100.0, 58.7, 24.3, 10.1, 0.0, 0.0]
     for i in 0..6 {
-        let left = light(shown(sanguine.MODES[i], 1.0, 1.0, 1.0)[2]) * 100.0
+        let left = shown(sanguine.MODES[i], 1.0, 1.0, 1.0)[2] * 100.0
         assert left - want[i] < 0.1 && want[i] - left < 0.1
-    }
-}
-
-// Source: the plan's soft white slider. A curve that fell anywhere would show a lighter gray as darker.
-test "a lighter gray never comes out darker, at any soft white" {
-    for soft: u8 in 0..=100 {
-        let d = sanguine.Dials { gray: 100, soft, dim: 0 }
-        let last = -1.0
-        for i in 0..=255 {
-            let x = d.soften(i.to_f64() / 255.0)
-            assert x > last
-            last = x
-        }
     }
 }

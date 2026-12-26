@@ -21,9 +21,9 @@ choose() { # on, mode
     cat > "$SANGUINE_FOLDER/new.json" <<JSON
 {"on":$1,"peek":false,"follow":false,"pick":{"mode":"$2","at":0},
  "slots":[{"minute":420,"mode":"Newsprint"}],"leave":[],
- "dials":[{"gray":0,"soft":0,"dim":0},{"gray":100,"soft":0,"dim":4},
-          {"gray":50,"soft":0,"dim":0},{"gray":100,"soft":0,"dim":0},
-          {"gray":100,"soft":0,"dim":30},{"gray":100,"soft":0,"dim":20}]}
+ "dials":[{"gray":0,"dim":0},{"gray":100,"dim":4},
+          {"gray":50,"dim":0},{"gray":100,"dim":0},
+          {"gray":100,"dim":30},{"gray":100,"dim":20}]}
 JSON
     mv "$SANGUINE_FOLDER/new.json" "$SANGUINE_FOLDER/settings.json"
 }

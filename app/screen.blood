@@ -1,67 +1,5 @@
-/// The colors every display shows, and the curve that softens white.
+/// The colors every display shows.
 namespace sanguine.mac
-
-/// The most points macOS takes for one curve.
-priv const POINTS: u64 = 1024
-
-/// Red, green and blue curves of equal length, one after another.
-priv fn read_curves(display: u32) -> Vec<f32> needs { Sys } {
-    let r: [f32; 1024] = [0.0f32; 1024]
-    let g: [f32; 1024] = [0.0f32; 1024]
-    let b: [f32; 1024] = [0.0f32; 1024]
-    let n: [u32; 1] = [0u32]
-    if Sys.read_curve(display, POINTS.to_u32(), mut r, mut g, mut b, mut n) != 0 { return [] }
-    let count = std.num.min(n[0].to_u64(), POINTS)
-    let out: Vec<f32> = Vec.with_capacity(count * 3)
-    for x in r[0..count] { out.push(x) }
-    for x in g[0..count] { out.push(x) }
-    for x in b[0..count] { out.push(x) }
-    out
-}
-
-/// The display's own curve at `x`, 0 to 1, between its two nearest points.
-priv fn along(curve: [f32], x: f64) -> f32 {
-    let at = x * (curve.len() - 1).to_f64()
-    let i = std.num.min(at.to_u64(), curve.len() - 2)
-    let part = at - i.to_f64()
-    (curve[i].to_f64() * (1.0 - part) + curve[i + 1].to_f64() * part).to_f32()
-}
-
-/// The soft white curve, sent through the display's own `base` so its calibration still holds.
-priv fn softened(base: [f32], d: sanguine.Dials) -> Vec<f32> {
-    let n = base.len() / 3
-    let out: Vec<f32> = Vec.with_capacity(base.len())
-    for c in 0..3 {
-        for i in 0..n { out.push(along(base[c * n..(c + 1) * n], d.soften(i.to_f64() / (n - 1).to_f64()))) }
-    }
-    out
-}
-
-/// macOS rounds a curve it stores, so equal means within one step of an 8-bit display.
-priv fn alike(a: [f32], b: [f32]) -> bool {
-    if a.len() != b.len() { return false }
-    for i in 0..a.len() { if (a[i] - b[i]).abs() > 0.004 { return false } }
-    true
-}
-
-priv fn curve_from(held: Obj, name: str) -> Vec<f32> needs { Sys } {
-    let .Some(data) = Sys.get(held, text(name)) else { return [] }
-    let bytes = Sys.len(data)
-    let out = Vec.filled(bytes / 4, 0.0f32)
-    Sys.data_out(data, mut out, bytes)
-    out
-}
-
-priv fn curve_to(held: Obj, name: str, x: [f32]) needs { Sys } {
-    Sys.put(held, Sys.data(Sys.data_class(), x, x.len() * 4), text(name))
-}
-
-priv fn display_ids() -> Vec<u32> needs { Sys } {
-    let ids: [u32; 32] = [0u32; 32]
-    let n: [u32; 1] = [0u32]
-    if Sys.displays(32, mut ids, mut n) != 0 { return [] }
-    [id for id in ids[0..std.num.min(n[0].to_u64(), 32)]]
-}
 
 /// macOS's call for the colors of every display at once. Apple does not document it, and `None` means
 /// this macOS does not have it. What it sets outlives the app and ends when the Mac restarts.
@@ -79,10 +17,12 @@ priv fn own_blend() -> [f64; 9] needs { Sys } {
     Sys.filter_blend(f).rows
 }
 
+priv fn as_data(x: [f32]) -> Obj needs { Sys } { Sys.data(Sys.data_class(), x, x.len() * 4) }
+
 priv fn send(call: u64, blend: [f64; 9]) -> bool needs { Sys } {
     let small = [x.to_f32() for x in blend]
     let wanted = made(Sys.dictionary_class())
-    curve_to(wanted, "com.apple.SkyLight.kSLSAccessibilityAdjustmentMatrix", small)
+    Sys.put(wanted, as_data(small), text("com.apple.SkyLight.kSLSAccessibilityAdjustmentMatrix"))
     Sys.set_colors(call, wanted) == 0
 }
 
@@ -94,14 +34,10 @@ pub fn paint(mode: sanguine.Mode, dials: sanguine.Dials) -> bool needs { Sys } {
     let now: Vec<f32> = []
     for x in blend { now.push(x.to_f32()) }
     for x in own_blend() { now.push(x.to_f32()) }
-    let last = match shelf("painted") { .Some(held) => curve_from(held, "now"), .None => [] }
-    if now != last {
-        if !send(call, blend) { return false }
-        let held = made(Sys.dictionary_class())
-        curve_to(held, "now", now)
-        keep("painted", held)
-    }
-    soften(if dials.soft == 0 { .None } else { .Some(dials) })
+    let seen = as_data(now)
+    if shelf("painted") is .Some(last) && Sys.same(last, seen) { return true }
+    if !send(call, blend) { return false }
+    keep("painted", seen)
     true
 }
 
@@ -110,48 +46,7 @@ pub fn repaint_soon() needs { Sys } { forget("painted") }
 
 /// Gives every display its own colors back.
 pub fn unpaint() -> bool needs { Sys } {
-    soften(.None)
     forget("painted")
     let .Some(call) = color_call() else { return true }
     send(call, own_blend())
-}
-
-/// Softens white on every display, or gives each its own curve back when `look` is `None`.
-///
-/// The shelf remembers three curves for a display: its own (`base`), the one asked for (`asked`),
-/// and what macOS then reported (`shown`). A display that no longer reports `shown` was reset by
-/// macOS or another app, so everything starts again from the displays' own curves.
-priv fn soften(look: Option<sanguine.Dials>) needs { Sys } {
-    let .Some(dials) = look else {
-        if shelf("curves") is .Some(_) {
-            Sys.restore_curves()
-            forget("curves")
-        }
-        return
-    }
-    let ids = display_ids()
-    let ours = match shelf("curves") {
-        .None => false
-        .Some(held) => {
-            let same = true
-            for id in ids { if !alike(curve_from(held, "shown $id"), read_curves(id)) { same = false } }
-            same
-        }
-    }
-    if !ours {
-        Sys.restore_curves()
-        keep("curves", made(Sys.dictionary_class()))
-    }
-    let .Some(held) = shelf("curves") else { return }
-    for id in ids {
-        if !ours { curve_to(held, "base $id", read_curves(id)) }
-        let base = curve_from(held, "base $id")
-        let n = base.len() / 3
-        if n < 2 { continue }
-        let want = softened(base, dials)
-        if want == curve_from(held, "asked $id") { continue }
-        let _ = Sys.write_curve(id, n.to_u32(), want[0..n], want[n..2 * n], want[2 * n..3 * n])
-        curve_to(held, "asked $id", want)
-        curve_to(held, "shown $id", read_curves(id))
-    }
 }

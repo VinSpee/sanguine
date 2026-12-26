@@ -61,8 +61,8 @@ test "an app left alone is in true color only while it is in front" {
 // Source: the plan, "Each mode remembers your slider settings".
 test "a slider changes only the mode it was moved in" {
     let s = running()
-    s.press(.Turn { dial: .Soft, to: 70 }, at(20, 0))
-    assert s.dials[sanguine.Mode.Lamp.index()].soft == 70
+    s.press(.Turn { dial: .Dim, to: 70 }, at(20, 0))
+    assert s.dials[sanguine.Mode.Lamp.index()].dim == 70
     assert s.dials[sanguine.Mode.Newsprint.index()] == sanguine.Mode.Newsprint.start()
 }
 

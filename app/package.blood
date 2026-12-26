@@ -9,8 +9,7 @@ Package {
     ]
     ffi: Ffi {
         symbols: [
-            "sanguine_*", "CGDisplayRestoreColorSyncSettings", "CGGetActiveDisplayList", 
-            "CGGetDisplayTransferByTable", "CGSetDisplayTransferByTable", "GetApplicationEventTarget",
+            "sanguine_*", "GetApplicationEventTarget",
             "InstallEventHandler", "MADisplayFilterCopySystemFilter", "MADisplayFilterGetMatrix",
             "dlsym", "@indirect", "NSApplication", "NSColor", "NSData", "NSFont",
             "NSImage", "NSMenu", "NSMenuItem", "NSMutableDictionary", "NSNotificationCenter",
@@ -21,9 +20,9 @@ Package {
             "addSubview:", "alloc", "autorelease", "bundleIdentifier", "button",
             "copyPropertyForKey:", "count", "dataWithBytes:length:", "defaultCenter",
             "disabledControlTextColor", "dlopen", "frontmostApplication", "getBlueLightStatus:",
-            "getBytes:length:", "imageWithSystemSymbolName:accessibilityDescription:",
+            "imageWithSystemSymbolName:accessibilityDescription:",
             "initWithBytes:length:encoding:", "initWithFrame:",
-            "integerValue", "labelColor", "labelWithString:", "lastPathComponent", "length",
+            "integerValue", "isEqualToData:", "labelColor", "labelWithString:", "lastPathComponent",
             "localizedName", "mainAppService", "mainThread", "menuFontOfSize:", "new", "notificationCenter",
             "objectAtIndex:", "objectForKey:", "openSystemSettingsLoginItems",
             "registerAndReturnError:", "removeAllItems", "removeObjectForKey:", "representedObject", "run",
@@ -38,6 +37,6 @@ Package {
             "status", "statusItemWithLength:", "stringByDeletingPathExtension", "superview", "systemStatusBar", "tag",
             "terminate:", "threadDictionary", "timeIntervalSince1970", "unregisterAndReturnError:", "viewWithTag:",
         ]
-        macos: Link { frameworks: ["AppKit", "Carbon", "CoreGraphics", "MediaAccessibility", "ServiceManagement"] }
+        macos: Link { frameworks: ["AppKit", "Carbon", "MediaAccessibility", "ServiceManagement"] }
     }
 }

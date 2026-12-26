@@ -13,7 +13,7 @@ Sanguine is a menu bar app for the Mac that tints, grays and dims the whole scre
 | Candle | 70, 38, 0 percent | 100 | 10:00 PM |
 | Darkroom | 80, 0, 0 percent | 100 | |
 
-Each mode except True color has its own sliders for gray, soft white and dimming. A mode you pick by hand lasts until the next scheduled time. Control-Option-Command-0 shows true color and brings the mode back. The menu also holds the schedule, a list of apps to leave alone, and Open at login.
+Each mode except True color has its own sliders for gray and dimming. A mode you pick by hand lasts until the next scheduled time. Control-Option-Command-0 shows true color and brings the mode back. The menu also holds the schedule, a list of apps to leave alone, and Open at login.
 
 ## Install
 
@@ -29,21 +29,21 @@ To uninstall, turn off Open at login, quit from the menu, and delete the app and
 
 ## How it works
 
-- **Tint, soft white and dimming.** `CGSetDisplayTransferByTable` changes how bright each display shows red, green and blue. macOS drops the change when the app ends. Screenshots do not show it.
-- **Gray.** macOS's own Color Filters setting does it, through `MADisplayFilterPref` calls that Apple does not document.
+- **Gray, tint and dimming.** `SLSSetAccessibilityAdjustments`, a SkyLight call that Apple does not document, takes nine numbers that mix the red, green and blue of every display. macOS keeps them until it restarts, and screenshots do not show them. The simpler `CGSetDisplayTransferByTable` tints too, but on the Mac this was written on it had no effect while a gray filter was on.
 - **Night Shift.** A mode pauses it, so the two do not tint the screen twice. This uses Apple's private CoreBrightness framework.
 
 A macOS update can break the calls Apple does not document.
 
 ## Putting your settings back
 
-Color Filters and Night Shift stay changed after an app ends. Before Sanguine changes either one, it saves how you had them in a note. Turning it off or quitting restores both. If the app crashes, a second process that was waiting for it to end restores them. If both processes die or the Mac loses power, the note stays, and the next launch restores your settings or carries on with the mode. Sanguine deletes the note only after macOS has written your filter setting to its file.
+The screen's colors and Night Shift stay changed after an app ends. Before Sanguine changes either one, it saves how you had Night Shift in a note. Turning it off or quitting puts both back, and your own Color Filter too if you use one. If the app crashes, a second process that was waiting for it to end does the same. If both processes die or the Mac loses power, the note stays, and the next launch restores your settings or carries on with the mode.
 
 `core/hold.blood` holds this rule. `core/hold_tests.blood` runs it through every order of steps, crashes and power cuts within the limits written in that file.
 
 ## Limits
 
-- While a mode is on, Sanguine reverses changes you make to Color Filters in System Settings.
+- A mode replaces your own Color Filter while it is on.
+- macOS does not report the colors it shows, so no check here can see them. The mode table is worked out from the numbers sent, not measured on a screen.
 - Other apps that change the display's colors, such as f.lux, will conflict with it.
 - If Night Shift's schedule turns on or off in the same second that Sanguine restores it, Night Shift can end up in the earlier state until its next change.
 
@@ -55,6 +55,6 @@ tools/blood.sh test core        # tests, which never touch the screen
 tools/prove.sh ~/Applications/Sanguine.app
 ```
 
-`tools/prove.sh` changes the colors of the real screen and ends the app in several ways to check that your settings come back.
+`tools/prove.sh` changes the colors of the real screen and ends the app in several ways. It checks Night Shift and the note itself; watch the screen for the colors.
 
 `pkg/objc` is an unchanged copy from Blood 0.0.23 with its own MIT license. Sanguine is under the MIT license in `LICENSE`.

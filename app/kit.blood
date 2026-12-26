@@ -45,11 +45,6 @@ pub extern service Sys {
     fn own_filter(invert: u8, gray: u8, night: u8) -> Obj = "MADisplayFilterCopySystemFilter"
     fn filter_blend(f: Obj) -> Nine = "MADisplayFilterGetMatrix"
 
-    fn displays(room: u32, @ptr mut ids: [u32], @ptr mut count: [u32]) -> i32 = "CGGetActiveDisplayList"
-    fn read_curve(display: u32, room: u32, @ptr mut r: [f32], @ptr mut g: [f32], @ptr mut b: [f32], @ptr mut n: [u32]) -> i32 = "CGGetDisplayTransferByTable"
-    fn write_curve(display: u32, n: u32, @ptr r: [f32], @ptr g: [f32], @ptr b: [f32]) -> i32 = "CGSetDisplayTransferByTable"
-    fn restore_curves() = "CGDisplayRestoreColorSyncSettings"
-
     fn event_target() -> u64 = "GetApplicationEventTarget"
     fn on_event(target: u64, f: std.ffi.CFn<fn(u64, u64, u64) -> i32>, n: u64, kinds: EventKind, user: u64, out: u64) -> i32 = "InstallEventHandler"
     fn hot_key(code: u32, mods: u32, move id: KeyId, target: u64, options: u32, @ptr mut out: [u64]) -> i32 = "RegisterEventHotKey"
@@ -86,8 +81,7 @@ pub extern service Sys {
     @objc("initWithBytes:length:encoding:") fn string(o: Obj, @ptr s: [u8], len: u64, encoding: u64) -> Obj
     @objc("UTF8String") fn utf8(o: Obj) -> Option<std.ffi.CStr>
     @objc("dataWithBytes:length:") fn data(c: objc.ObjcClass, @ptr x: [f32], bytes: u64) -> Obj
-    @objc("getBytes:length:") fn data_out(o: Obj, @ptr mut x: [f32], bytes: u64)
-    @objc("length") fn len(o: Obj) -> u64
+    @objc("isEqualToData:") fn same(o: Obj, other: Obj) -> bool
     @objc("timeIntervalSince1970") fn seconds(o: Obj) -> f64
     @objc("mainThread") fn main_thread(c: objc.ObjcClass) -> Obj
     @objc("threadDictionary") fn dictionary(o: Obj) -> Obj
