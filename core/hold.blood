@@ -26,16 +26,17 @@ pub fn night_turn(from: i64, to: i64, now: i64) -> Turn {
     }
 }
 
-/// What the Mac says now. `turn` is `None` when Night Shift has no schedule.
+/// What the Mac says now. `saved` is whether macOS has written `filter` to its settings file, which
+/// it does some time after a change. `turn` is `None` when Night Shift has no schedule.
 @derive(Copy, Eq, Hash, Ord, Show)
-pub struct Mac { pub filter: Filter, pub night: bool, pub turn: Option<Turn> }
+pub struct Mac { pub filter: Filter, pub saved: bool, pub night: bool, pub turn: Option<Turn> }
 
 /// The note on disk: how to leave the Mac. It exists exactly while the two settings are ours.
 @derive(Copy, Eq, Hash, Ord, Show, std.Json)
 pub struct Note { pub filter: Filter, pub night: bool, pub turn: Option<Turn> }
 
 @derive(Copy, Eq, Hash, Ord, Show)
-pub enum Step { Write(Note), Filter(Filter), Night(bool), Erase }
+pub enum Step { Write(Note), Filter(Filter), Night(bool), Save, Erase }
 
 /// The filter a mode wants for a gray slider at `percent`. With no gray, it keeps your own filter's
 /// kind and strength and only turns it off.
@@ -64,7 +65,9 @@ pub fn next(gray: Option<u8>, note: Option<Note>, mac: Mac) -> Option<Step> {
     let night = if gray is .None { n.night } else { false }
     if mac.filter != filter { return .Some(.Filter(filter)) }
     if mac.night != night { return .Some(.Night(night)) }
-    if gray is .None { .Some(.Erase) } else { .None }
+    if gray is .Some(_) { return .None }
+    // Losing power brings back the filter setting macOS last saved, so the note must outlast it.
+    if mac.saved { .Some(.Erase) } else { .Some(.Save) }
 }
 
 /// The Mac and the disk, as `settle` needs them.
@@ -74,12 +77,12 @@ pub service World {
     fn take(step: Step)
 }
 
-/// The longest honest path is refresh, filter, Night Shift, erase, with room for a schedule that
+/// The longest honest path is refresh, filter, Night Shift, save, erase, with room for a schedule that
 /// turns over meanwhile. Past that, macOS is refusing a change.
 priv const MOST_STEPS: u64 = 8
 
-/// Takes steps until nothing is left to do. `false` means macOS refused a change; the note stays,
-/// so a later try can still put things back.
+/// Takes steps until nothing is left to do. `false` means macOS refused a change or has not saved it
+/// yet; the note stays, so a later try can still put things back.
 pub fn settle(gray: Option<u8>) -> bool needs { World } {
     for _ in 0..MOST_STEPS {
         let .Some(step) = next(gray, World.note(), World.mac()) else { return true }

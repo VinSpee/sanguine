@@ -1,7 +1,8 @@
 /// Every order of mode changes, off, quit, crash and relaunch, run against the real `sanguine.next`.
 ///
 /// Source: the ask, "the put-back of the gray filter and Night Shift after off, quit, crash and
-/// relaunch, checked by machine with Blood's pkg/verify". The rule: whatever happens, putting back
+/// relaunch, checked by machine with Blood's pkg/verify". Losing power is here because a Mac that
+/// restarted during a test kept the gray filter with no note of it. The rule: whatever happens, putting back
 /// leaves the gray filter and Night Shift as they would be if Sanguine had never run.
 namespace sanguine.tests
 
@@ -24,10 +25,12 @@ priv struct Case {
     /// The two settings as they would be if Sanguine had never run.
     filter: sanguine.Filter
     night: bool
+    /// The filter setting in macOS's settings file.
+    disk: sanguine.Filter
 }
 
 @derive(Copy, Eq, Hash, Ord, Show)
-priv enum Event { Want(Option<u8>), AppStep, WatcherStep, Quit, Crash, KillWatcher, Launch, NightTurns, NightOn, NightOff, OwnFilter }
+priv enum Event { MacSaves, PowerCut, Want(Option<u8>), AppStep, WatcherStep, Quit, Crash, KillWatcher, Launch, NightTurns, NightOn, NightOff, OwnFilter }
 
 /// Real readings: the filter as this Mac had it, a color filter for red-green sight, and part gray.
 priv const FILTERS: [sanguine.Filter; 3] = [
@@ -42,11 +45,20 @@ priv const TURNS: i64 = 3
 @derive(Copy)
 priv struct PutBack {}
 
+priv fn save(mut c: Case) {
+    c.disk = c.mac.filter
+    c.mac.saved = true
+}
+
 priv fn take(mut c: Case, step: sanguine.Step) {
     match step {
         .Write(n) => { c.note = .Some(n) }
-        .Filter(f) => { c.mac.filter = f }
+        .Filter(f) => {
+            c.mac.filter = f
+            c.mac.saved = c.disk == f
+        }
         .Night(on) => { c.mac.night = on }
+        .Save => save(mut c)
         .Erase => { c.note = .None }
     }
 }
@@ -60,7 +72,7 @@ impl verify.Model<Case, Event> for PutBack {
         for filter in FILTERS {
             for night in [false, true] {
                 for turn in [Option<sanguine.Turn>.None, .Some(sanguine.Turn { count: 0, on: false }), .Some(sanguine.Turn { count: 0, on: true })] {
-                    out.push(Case { mac: sanguine.Mac { filter, night, turn }, note: .None, app: .Down, watcher: .Done, launching: false, gray: .None, filter, night })
+                    out.push(Case { mac: sanguine.Mac { filter, saved: true, night, turn }, note: .None, app: .Down, watcher: .Done, launching: false, gray: .None, filter, night, disk: filter })
                 }
             }
         }
@@ -70,7 +82,7 @@ impl verify.Model<Case, Event> for PutBack {
         out.push(.Want(.None))
         out.push(.Want(.Some(0)))
         out.push(.Want(.Some(100)))
-        for e in [Event.AppStep, .WatcherStep, .Quit, .Crash, .KillWatcher, .Launch, .NightTurns, .NightOn, .NightOff, .OwnFilter] { out.push(e) }
+        for e in [Event.AppStep, .WatcherStep, .Quit, .Crash, .KillWatcher, .Launch, .NightTurns, .NightOn, .NightOff, .OwnFilter, .MacSaves, .PowerCut] { out.push(e) }
     }
 
     fn step(_m: Self, c0: Case, a: Event) -> Option<Case> {
@@ -128,13 +140,25 @@ impl verify.Model<Case, Event> for PutBack {
                 if !(c.note is .None) { return .None }
                 c.mac.filter = if c.mac.filter == FILTERS[0] { FILTERS[1] } else { FILTERS[0] }
                 c.filter = c.mac.filter
+                save(mut c)
+            }
+            .MacSaves => {
+                if c.mac.saved { return .None }
+                save(mut c)
+            }
+            .PowerCut => {
+                c.mac.filter = c.disk
+                c.mac.saved = true
+                c.app = .Down
+                c.launching = false
+                if c.watcher is .Waiting | .Working { c.watcher = .Killed }
             }
         }
         .Some(c)
     }
 
     fn check(_m: Self, c: Case, mut out: Vec<verify.FailureId>) {
-        if c.note is .None && (c.mac.filter != c.filter || c.mac.night != c.night) {
+        if c.note is .None && (c.mac.filter != c.filter || c.disk != c.filter || c.mac.night != c.night) {
             out.push(verify.FailureId.invariant("put back", .Custom("changed with no note")))
         }
         if c.app is .Down && c.watcher is .Done && !(c.note is .None) {

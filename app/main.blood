@@ -138,15 +138,20 @@ priv fn start_watcher() needs { std.sys.Process, std.sys.Stdio } {
 
 priv fn watch() needs { Sys, objc.Runtime, objc.AutoreleasePool, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError } {
     let held = std.sys.Fs.lock_path(life())?
-    objc.with_autorelease_pool() { let _ = hold(.None) }
+    // Half a minute covers macOS taking its time to save a setting. The next launch covers the rest.
+    for _ in 0..30 {
+        let back = objc.with_autorelease_pool() { hold(.None) }
+        if back { break }
+        std.sys.Clock.sleep(std.time.seconds(1))
+    }
     held.release()
 }
 
 priv fn run_app() needs { Sys, Callbacks, objc.Runtime, objc.ClassRuntime, objc.AutoreleasePool, std.Unsafe, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.sys.Process } fails { std.sys.IoError } {
     std.sys.Fs.make_dir_all(folder())?
-    // Long enough for the watcher of a copy that just ended to finish its work. A copy that is still
-    // running keeps the lock, and then this one leaves.
-    let held = std.sys.Fs.lock_path_within(life(), std.time.seconds(3)) catch {
+    // Longer than the watcher of a copy that just ended may take. A copy that is still running keeps
+    // the lock, and then this one leaves.
+    let held = std.sys.Fs.lock_path_within(life(), std.time.seconds(35)) catch {
         std.sys.IoError { kind: .TimedOut, .. } => return
         _ => ?
     }

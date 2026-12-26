@@ -9,7 +9,7 @@ Package {
     ]
     ffi: Ffi {
         symbols: [
-            "sanguine_*", "CGDisplayRestoreColorSyncSettings", "CGGetActiveDisplayList",
+            "sanguine_*", "CGDisplayRestoreColorSyncSettings", "CFPreferencesAppSynchronize", "CGGetActiveDisplayList", "doubleValue", "dictionaryWithContentsOfFile:",
             "CGGetDisplayTransferByTable", "CGSetDisplayTransferByTable", "GetApplicationEventTarget",
             "InstallEventHandler", "MADisplayFilterPrefGetCategoryEnabled",
             "MADisplayFilterPrefGetGrayscaleCorrectionIntensity", "MADisplayFilterPrefGetType",

@@ -12,7 +12,10 @@ SANGUINE_FOLDER=$(mktemp -d)
 export SANGUINE_FOLDER
 pid=0 watcher=0 failed=0
 
-field() { "$bin" state | plutil -extract "$1" raw - 2>/dev/null || true; }
+# Every look starts the app once, and each start is a new client of the window server. So a check
+# looks once and reads all its fields from that, and looks are a second apart.
+look() { "$bin" state > "$SANGUINE_FOLDER/state.json"; }
+field() { plutil -extract "$1" raw - < "$SANGUINE_FOLDER/state.json" 2>/dev/null || true; }
 mac() { echo "gray $(field filter.on) kind $(field filter.kind) strength $(field filter.amount) night $(field night)"; }
 whites() { echo "$(field white.0.0) $(field white.0.1) $(field white.0.2)"; }
 curves_are() { # red, green and blue, as parts of the display's own white
@@ -46,9 +49,10 @@ stop() { kill "-$1" "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true;
 lamp_is_on() { [ "$(field filter.on) $(field filter.kind) $(field filter.amount) $(field night) $(field noted)" = "true 1 1000000 false true" ] && curves_are 1 0.70 0.35; }
 all_is_back() { [ "$(mac) $(field noted)" = "$before false" ] && curves_are 1 1 1; }
 expect() { # words, check. The app looks at its settings every 5 to 7 seconds.
-    for _ in $(seq 40); do
+    for _ in $(seq 12); do
+        look
         if "$2"; then echo "ok   $1"; return 0; fi
-        sleep 0.25
+        sleep 1
     done
     echo "FAIL $1: $(mac), white $(whites), note $(field noted)"
     failed=1
@@ -56,12 +60,14 @@ expect() { # words, check. The app looks at its settings every 5 to 7 seconds.
 cleanup() {
     stop KILL
     choose false Lamp
+    look
     if [ "$(field noted)" = true ]; then start; expect "a last put-back" all_is_back; stop TERM; fi
     for _ in $(seq 20); do [ -n "$watcher" ] && kill -0 "$watcher" 2>/dev/null || break; sleep 0.1; done
     rm -rf "$SANGUINE_FOLDER"
 }
 trap cleanup EXIT
 
+look
 before=$(mac)
 own=$(whites)
 echo "Before: $before, white ${own:-none}"
@@ -84,6 +90,7 @@ expect "Lamp comes on once more" lamp_is_on
 kill -KILL "$watcher"
 stop KILL
 sleep 1
+look
 if lamp_left=$(field noted) && [ "$lamp_left" = true ]; then echo "ok   with the watcher killed too, the note stays"; else echo "FAIL the note is gone"; failed=1; fi
 choose false Lamp; start
 expect "the next launch puts everything back" all_is_back
