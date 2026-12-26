@@ -35,8 +35,8 @@ pub fn load_note() -> Option<Option<sanguine.Note>> needs { std.sys.Env, std.sys
     .Some(try { .Some(std.json.decode<sanguine.Note>(text)?) } catch { std.json.Bad { .. } => .None })
 }
 
-/// Written through to the disk before it returns, because the filter setting survives a power cut
-/// and the note must too.
+/// Written through to the disk before it returns, because Night Shift's setting survives a power
+/// cut and the note must too.
 pub fn save_note(n: sanguine.Note) needs { std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
     let f = std.sys.AtomicFile.create(note_path(), 0o600)?
     f.write_all(std.json.encode<sanguine.Note>(n)) catch {

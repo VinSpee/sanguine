@@ -1,7 +1,7 @@
 /// Sanguine: a menu bar app that tints, grays and dims the screen.
 namespace sanguine.mac
 
-bundle Mac = { Sys, objc.Runtime, objc.DarwinAutoreleasePool, objc.ClassRuntime, std.sys.Host }
+bundle Mac = { Sys, objc.Runtime, objc.DarwinAutoreleasePool, objc.ClassRuntime, std.sys.Host, LiveWorld }
 
 pub fn front_app() -> (str, str) needs { Sys } {
     let .Some(app) = Sys.front(Sys.workspace(Sys.workspace_class())) else { return ("", "") }
@@ -9,47 +9,51 @@ pub fn front_app() -> (str, str) needs { Sys } {
 }
 
 /// Brings the Mac into line with the settings on disk. Safe to call at any time and as often as you
-/// like: it changes only what differs. `Refused` means macOS did not take a change.
-pub fn sync() -> sanguine.Settled needs { Sys, objc.Runtime, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Stdio } {
+/// like: it changes only what differs. False means macOS did not take a change.
+pub fn sync() -> bool needs { sanguine.World, Sys, objc.Runtime, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Stdio } {
     let s = load_settings()
     let (front, _) = front_app()
     let shown = s.shown(now_minute(), front)
     draw_icon(shown)
-    let .Some(mode) = shown else {
-        tint(.None)
-        return hold(.None)
-    }
+    let .Some(mode) = shown else { return sanguine.settle(false) }
+    let held = sanguine.settle(true)
+    let note = sanguine.World.note()
+    if !sanguine.may_tint(note) { return false }
     // True color has no sliders, whatever a settings file says.
     let dials = if mode is .TrueColor { mode.start() } else { s.dials[mode.index()] }
-    let held = hold(.Some(dials.gray))
-    tint(if mode is .TrueColor { .None } else { .Some((mode, dials)) })
-    held
-}
-
-priv fn put_back() needs { Sys, objc.Runtime, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Stdio } {
-    tint(.None)
-    let _ = hold(.None)
+    paint(mode, dials) && held
 }
 
 @c_fn("sanguine_press")
-pub fn on_press(me: Obj, cmd: objc.ObjcSel, sender: Obj) { provide { Mac } { pressed(sender) } }
+pub fn on_press(me: Obj, cmd: objc.ObjcSel, sender: Obj) { provide { std.Unsafe } { provide { Mac } { pressed(sender) } } }
 
 @c_fn("sanguine_slide")
-pub fn on_slide(me: Obj, cmd: objc.ObjcSel, sender: Obj) { provide { Mac } { slid(sender) } }
+pub fn on_slide(me: Obj, cmd: objc.ObjcSel, sender: Obj) { provide { std.Unsafe } { provide { Mac } { slid(sender) } } }
 
 @c_fn("sanguine_menu")
-pub fn on_menu(me: Obj, cmd: objc.ObjcSel, menu: Obj) { provide { Mac } { fill_menu(menu) } }
+pub fn on_menu(me: Obj, cmd: objc.ObjcSel, menu: Obj) { provide { std.Unsafe } { provide { Mac } { fill_menu(menu) } } }
 
-/// The timer, another app coming to the front, waking up, and a changed set of screens.
+/// Waking up, and a changed set of screens.
+@c_fn("sanguine_wake")
+pub fn on_wake(me: Obj, cmd: objc.ObjcSel, from: Obj) {
+    provide { std.Unsafe } {
+        provide { Mac } {
+            repaint_soon()
+            let _ = sync()
+        }
+    }
+}
+
+/// The timer, and another app coming to the front.
 @c_fn("sanguine_look")
-pub fn on_look(me: Obj, cmd: objc.ObjcSel, from: Obj) { provide { Mac } { let _ = sync() } }
+pub fn on_look(me: Obj, cmd: objc.ObjcSel, from: Obj) { provide { std.Unsafe } { provide { Mac } { let _ = sync() } } }
 
 @c_fn("sanguine_quit")
-pub fn on_quit(me: Obj, cmd: objc.ObjcSel, from: Obj) { provide { Mac } { put_back() } }
+pub fn on_quit(me: Obj, cmd: objc.ObjcSel, from: Obj) { provide { std.Unsafe } { provide { Mac } { let _ = sanguine.settle(false) } } }
 
 @c_fn("sanguine_key")
 pub fn on_key(call: u64, event: u64, user: u64) -> i32 {
-    provide { Mac } { objc.with_autorelease_pool() { press_now(.Peek) } }
+    provide { std.Unsafe } { provide { std.Unsafe } { provide { Mac } { objc.with_autorelease_pool() { press_now(.Peek) } } } }
     0
 }
 
@@ -58,6 +62,7 @@ pub extern service Callbacks {
     @c_symbol("sanguine_slide") fn slide() -> std.ffi.CFn<fn(Obj, objc.ObjcSel, Obj) -> ()>
     @c_symbol("sanguine_menu") fn menu() -> std.ffi.CFn<fn(Obj, objc.ObjcSel, Obj) -> ()>
     @c_symbol("sanguine_look") fn look() -> std.ffi.CFn<fn(Obj, objc.ObjcSel, Obj) -> ()>
+    @c_symbol("sanguine_wake") fn wake() -> std.ffi.CFn<fn(Obj, objc.ObjcSel, Obj) -> ()>
     @c_symbol("sanguine_quit") fn quit() -> std.ffi.CFn<fn(Obj, objc.ObjcSel, Obj) -> ()>
     @c_symbol("sanguine_key") fn key() -> std.ffi.CFn<fn(u64, u64, u64) -> i32>
 }
@@ -70,6 +75,7 @@ priv fn receiver() -> Option<Obj> needs { Sys, Callbacks, objc.Runtime, objc.Cla
         (c"slide:", Callbacks.slide())
         (c"menuNeedsUpdate:", Callbacks.menu())
         (c"look:", Callbacks.look())
+        (c"wake:", Callbacks.wake())
         (c"applicationWillTerminate:", Callbacks.quit())
     ]
     for m in methods {
@@ -85,10 +91,12 @@ priv fn receiver() -> Option<Obj> needs { Sys, Callbacks, objc.Runtime, objc.Cla
 priv fn listen(me: Obj) needs { Sys, Callbacks, objc.Runtime } {
     let look = objc.Runtime.sel_register(c"look:")
     let workspace = Sys.workspace_center(Sys.workspace(Sys.workspace_class()))
-    for name in ["NSWorkspaceDidActivateApplicationNotification", "NSWorkspaceDidWakeNotification", "NSWorkspaceScreensDidWakeNotification"] {
-        Sys.observe(workspace, me, look, text(name), .None)
+    let wake = objc.Runtime.sel_register(c"wake:")
+    Sys.observe(workspace, me, look, text("NSWorkspaceDidActivateApplicationNotification"), .None)
+    for name in ["NSWorkspaceDidWakeNotification", "NSWorkspaceScreensDidWakeNotification"] {
+        Sys.observe(workspace, me, wake, text(name), .None)
     }
-    Sys.observe(Sys.default_center(Sys.center_class()), me, look, text("NSApplicationDidChangeScreenParametersNotification"), .None)
+    Sys.observe(Sys.default_center(Sys.center_class()), me, wake, text("NSApplicationDidChangeScreenParametersNotification"), .None)
     // For the schedule, and for changes macOS does not announce.
     Sys.set_tolerance(Sys.timer(Sys.timer_class(), 5.0, me, look, .None, true), 2.0)
 
@@ -123,18 +131,18 @@ priv fn start_watcher() needs { std.sys.Process, std.sys.Stdio } {
     }
 }
 
-priv fn watch() needs { Sys, objc.Runtime, objc.AutoreleasePool, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError } {
+priv fn watch() needs { sanguine.World, Sys, objc.Runtime, objc.AutoreleasePool, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError } {
     let held = std.sys.Fs.lock_path(life())?
-    // Half a minute covers macOS taking its time to save a setting. The next launch covers the rest.
+    // Half a minute for a macOS that is slow to take a change. The next launch covers the rest.
     for _ in 0..30 {
-        let back = objc.with_autorelease_pool() { hold(.None) }
-        if back == .Done { break }
+        let back = objc.with_autorelease_pool() { sanguine.settle(false) }
+        if back { break }
         std.sys.Clock.sleep(std.time.seconds(1))
     }
     held.release()
 }
 
-priv fn run_app() needs { Sys, Callbacks, objc.Runtime, objc.ClassRuntime, objc.AutoreleasePool, std.Unsafe, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.sys.Process } fails { std.sys.IoError } {
+priv fn run_app() needs { sanguine.World, Sys, Callbacks, objc.Runtime, objc.ClassRuntime, objc.AutoreleasePool, std.Unsafe, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.sys.Process } fails { std.sys.IoError } {
     std.sys.Fs.make_dir_all(folder())?
     // Longer than the watcher of a copy that just ended may take. A copy that is still running keeps
     // the lock, and then this one leaves.
@@ -161,13 +169,14 @@ priv fn run_app() needs { Sys, Callbacks, objc.Runtime, objc.ClassRuntime, objc.
     held.release()
 }
 
-/// What macOS reports now, for `tools/prove.sh` and for bug reports.
+/// What macOS reports now, for `tools/prove.sh` and for bug reports. macOS does not report the colors
+/// it shows; `tinted` is what the note says of them.
 @derive(std.Json)
-priv struct Report { filter: sanguine.Filter, night: bool, turn: Option<sanguine.Turn>, noted: bool, white: Vec<Vec<f32>> }
+priv struct Report { night: bool, turn: Option<sanguine.Turn>, noted: bool, tinted: bool }
 
-priv fn report() -> str needs { Sys, objc.Runtime, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Stdio } {
-    let mac = provide { LiveWorld } { sanguine.World.mac() }
-    std.json.encode<Report>(Report { filter: mac.filter, night: mac.night, turn: mac.turn, noted: load_note() is .Some(_), white: whites() })
+priv fn report() -> str needs { sanguine.World, Sys, objc.Runtime, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Stdio } {
+    let (mac, note) = (sanguine.World.mac(), sanguine.World.note())
+    std.json.encode<Report>(Report { night: mac.night, turn: mac.turn, noted: note is .Some(_), tinted: sanguine.may_tint(note) })
 }
 
 /// The bundle's `Info.plist`, made here so that the name and version have one home.
@@ -185,18 +194,20 @@ priv fn plist() -> str {
 priv fn say(line: str) needs { std.sys.Stdio } fails { std.sys.IoError } { std.sys.Stdio.write_out("$line\n")? }
 
 pub fn main() needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Process } {
-    provide { Sys, Callbacks, objc.Runtime, objc.ClassRuntime, objc.DarwinAutoreleasePool, std.Unsafe } {
-        try {
-            match std.sys.Env.arg(0) ?? "" {
-                "" => run_app()?
-                "watch" => watch()?
-                "name" => say(sanguine.NAME)?
-                "plist" => say(plist())?
-                "state" => say(objc.with_autorelease_pool() { report() })?
-                other => std.sys.Stdio.eprintln("${sanguine.NAME} does not know \"$other\". Use no word at all, or one of: name, plist, state.")
+    provide { std.Unsafe } {
+        provide { Sys, Callbacks, objc.Runtime, objc.ClassRuntime, objc.DarwinAutoreleasePool, LiveWorld } {
+            try {
+                match std.sys.Env.arg(0) ?? "" {
+                    "" => run_app()?
+                    "watch" => watch()?
+                    "name" => say(sanguine.NAME)?
+                    "plist" => say(plist())?
+                    "state" => say(objc.with_autorelease_pool() { report() })?
+                    other => std.sys.Stdio.eprintln("${sanguine.NAME} does not know \"$other\". Use no word at all, or one of: name, plist, state.")
+                }
+            } catch {
+                e => std.sys.Stdio.eprintln("${sanguine.NAME} stopped: $e")
             }
-        } catch {
-            e => std.sys.Stdio.eprintln("${sanguine.NAME} stopped: $e")
         }
     }
 }

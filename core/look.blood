@@ -42,12 +42,12 @@ pub fn Mode.white(m: Mode) -> Rgb {
     }
 }
 
-/// The starting sliders. `soft` and `dim` account for how far each mode's brightest channel in
-/// `Mode.white` sits below 1, so moving them to 0 shows the tint at full brightness.
+/// The starting sliders. `dim` accounts for how far each mode's brightest channel in `Mode.white` sits
+/// below 1, so moving it to 0 shows the tint at full brightness.
 pub fn Mode.start(m: Mode) -> Dials {
     match m {
         .TrueColor => Dials { gray: 0, soft: 0, dim: 0 }
-        .Newsprint => Dials { gray: 100, soft: 16, dim: 0 }
+        .Newsprint => Dials { gray: 100, soft: 0, dim: 4 }
         .Dusk => Dials { gray: 50, soft: 0, dim: 0 }
         .Lamp => Dials { gray: 100, soft: 0, dim: 0 }
         .Candle => Dials { gray: 100, soft: 0, dim: 30 }
@@ -55,22 +55,29 @@ pub fn Mode.start(m: Mode) -> Dials {
     }
 }
 
-/// How bright a gray of `x` comes out, before the tint. The cube takes `soft` mostly from near-white,
-/// so text and shadows keep their contrast. It still rises everywhere at 100.
-priv fn level(d: Dials, x: f64) -> f64 {
-    let soft = d.soft.to_f64() / 100.0
-    let dim = d.dim.to_f64() / 100.0
-    (1.0 - dim) * (x - 0.25 * soft * x * x * x)
-}
+/// How bright red, green and blue look, for the gray made from them.
+priv const LUMA: [f64; 3] = [0.2126, 0.7152, 0.0722]
 
-/// What the screen shows for a gray of `x` (0 to 1) in mode `m` with sliders `d`.
-pub fn Mode.shade(m: Mode, d: Dials, x: f64) -> Rgb {
+/// Gray, tint and dimming in one step: three numbers for each of red, green and blue as shown, for
+/// how much of the red, green and blue that was drawn goes into it.
+pub fn Mode.blend(m: Mode, d: Dials) -> [f64; 9] {
     let w = m.white()
-    let k = level(d, x) / level(m.start(), 1.0)
-    Rgb { r: cap(w.r * k), g: cap(w.g * k), b: cap(w.b * k) }
+    let white = [w.r, w.g, w.b]
+    let gray = d.gray.to_f64() / 100.0
+    let bright = (100 - d.dim).to_f64() / (100 - m.start().dim).to_f64()
+    let out: [f64; 9] = [0.0; 9]
+    for to in 0..3 {
+        for from in 0..3 {
+            let own = if to == from { 1.0 } else { 0.0 }
+            out[to * 3 + from] = white[to] * bright * (gray * LUMA[from] + (1.0 - gray) * own)
+        }
+    }
+    out
 }
 
-priv fn cap(x: f64) -> f64 { if x > 1.0 { 1.0 } else { x } }
+/// Soft white, for a brightness of `x`, 0 to 1. The cube takes it mostly from near-white, so text and
+/// shadows keep their contrast. It still rises everywhere at 100.
+pub fn Dials.soften(d: Dials, x: f64) -> f64 { x - 0.25 * (d.soft.to_f64() / 100.0) * x * x * x }
 
 /// One of the three sliders.
 @derive(Copy, Eq, Show)

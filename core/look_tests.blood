@@ -7,13 +7,35 @@ priv fn light(v: f64) -> f64 {
 
 priv fn near(a: f64, b: f64) -> bool { a - b < 0.0005 && b - a < 0.0005 }
 
+/// What a drawn color comes out as.
+priv fn shown(m: sanguine.Mode, r: f64, g: f64, b: f64) -> [f64; 3] {
+    let n = m.blend(m.start())
+    let out: [f64; 3] = [0.0; 3]
+    for i in 0..3 { out[i] = n[i * 3] * r + n[i * 3 + 1] * g + n[i * 3 + 2] * b }
+    out
+}
+
 // Source: the approved plan's mode numbers, red, green and blue at white.
 test "each mode shows the planned white with its starting sliders" {
-    let want: [(f64, f64, f64); 6] = [(1.0, 1.0, 1.0), (0.96, 0.89, 0.79), (1.0, 0.79, 0.53), (1.0, 0.70, 0.35), (0.70, 0.38, 0.0), (0.80, 0.0, 0.0)]
+    let want: [[f64; 3]; 6] = [[1.0, 1.0, 1.0], [0.96, 0.89, 0.79], [1.0, 0.79, 0.53], [1.0, 0.70, 0.35], [0.70, 0.38, 0.0], [0.80, 0.0, 0.0]]
     for i in 0..6 {
-        let m = sanguine.MODES[i]
-        let got = m.shade(m.start(), 1.0)
-        match want[i] { (r, g, b) => { assert near(got.r, r) && near(got.g, g) && near(got.b, b) } }
+        let got = shown(sanguine.MODES[i], 1.0, 1.0, 1.0)
+        for c in 0..3 { assert near(got[c], want[i][c]) }
+    }
+}
+
+// Source: a live test in which Lamp's numbers went to macOS in the wrong order, and the screen kept
+// other colors beside amber.
+test "Lamp shows pure red, green and blue as shades of one amber" {
+    let drawn: [(f64, f64, f64); 3] = [(1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0)]
+    for one in drawn {
+        match one {
+            (r, g, b) => {
+                let got = shown(.Lamp, r, g, b)
+                assert got[0] > 0.05
+                assert near(got[1], got[0] * 0.70) && near(got[2], got[0] * 0.35)
+            }
+        }
     }
 }
 
@@ -22,26 +44,20 @@ test "each mode shows the planned white with its starting sliders" {
 test "each mode leaves the planned share of blue light" {
     let want: [f64; 6] = [100.0, 58.7, 24.3, 10.1, 0.0, 0.0]
     for i in 0..6 {
-        let m = sanguine.MODES[i]
-        let left = light(m.shade(m.start(), 1.0).b) * 100.0
+        let left = light(shown(sanguine.MODES[i], 1.0, 1.0, 1.0)[2]) * 100.0
         assert left - want[i] < 0.1 && want[i] - left < 0.1
     }
 }
 
-// Source: the plan's soft white and dimming sliders. A curve that fell anywhere would show a
-// lighter gray as darker.
-test "a lighter gray never comes out darker, at any slider setting" {
-    for m in sanguine.MODES {
-        for soft: u8 in 0..=20 {
-            for dim: u8 in 0..=9 {
-                let d = sanguine.Dials { gray: 100, soft: soft * 5, dim: dim * 10 }
-                let last = -1.0
-                for i in 0..=255 {
-                    let x = m.shade(d, i.to_f64() / 255.0).r
-                    assert x > last || (x == 1.0 && last == 1.0)
-                    last = x
-                }
-            }
+// Source: the plan's soft white slider. A curve that fell anywhere would show a lighter gray as darker.
+test "a lighter gray never comes out darker, at any soft white" {
+    for soft: u8 in 0..=100 {
+        let d = sanguine.Dials { gray: 100, soft, dim: 0 }
+        let last = -1.0
+        for i in 0..=255 {
+            let x = d.soften(i.to_f64() / 255.0)
+            assert x > last
+            last = x
         }
     }
 }

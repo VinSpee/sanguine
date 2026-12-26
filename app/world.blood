@@ -1,30 +1,5 @@
-/// The live Mac and disk behind the put-back rule in `sanguine.next`.
+/// Night Shift and the disk behind the put-back rule in `sanguine.next`.
 namespace sanguine.mac
-
-/// `MADisplayFilterCategory` for the Color Filters pane.
-priv const COLOR_FILTERS: i32 = 1
-
-priv fn filter_now() -> sanguine.Filter needs { Sys } {
-    sanguine.Filter {
-        on: Sys.filter_on(COLOR_FILTERS) != 0
-        kind: Sys.filter_kind(COLOR_FILTERS)
-        amount: std.f64.round(Sys.filter_gray() * 1_000_000.0).to_u32()
-    }
-}
-
-/// Whether the settings file already holds `f`. The file has no entry for a setting never changed,
-/// and then losing power cannot bring back an older one.
-priv fn filter_saved(f: sanguine.Filter) -> bool needs { Sys, std.sys.Env } {
-    let path = "${std.sys.Env.var("HOME") ?? ""}/Library/Preferences/com.apple.mediaaccessibility.plist"
-    let .Some(file) = Sys.dictionary_file(Sys.dictionary_class(), text(path)) else { return !f.on }
-    let on = Sys.get(file, text("__Color__-MADisplayFilterCategoryEnabled"))
-    let kind = Sys.get(file, text("__Color__-MADisplayFilterType"))
-    let gray = Sys.get(file, text("MADisplayFilterGrayscaleCorrectionIntensity"))
-    let same_on = match on { .Some(n) => (Sys.value(n) != 0) == f.on, .None => !f.on }
-    let same_kind = match kind { .Some(n) => Sys.value(n) == f.kind.to_i64(), .None => true }
-    let same_gray = match gray { .Some(n) => std.f64.round(Sys.fraction(n) * 1_000_000.0).to_u32() == f.amount, .None => true }
-    same_on && same_kind && same_gray
-}
 
 /// The class exists only once its private framework is loaded, so it is looked up by name. A macOS
 /// without it leaves Night Shift alone.
@@ -69,44 +44,32 @@ priv fn night_now() -> (bool, Option<sanguine.Turn>) needs { Sys, objc.Runtime, 
 pub layer LiveWorld: sanguine.World needs { Sys, objc.Runtime, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Stdio } {
     fn mac() -> sanguine.Mac {
         let (night, turn) = night_now()
-        let filter = filter_now()
-        sanguine.Mac { filter, saved: filter_saved(filter), night, turn }
+        sanguine.Mac { night, turn }
     }
     fn note() -> Option<sanguine.Note> {
         match load_note() {
             .None => .None
             .Some(.Some(n)) => .Some(n)
-            // The file says the settings are ours but not what they were: assume no filter, and
-            // Night Shift as its schedule has it.
+            // The file says the settings are ours but not what they were: Night Shift goes back to
+            // what its schedule has it do.
             .Some(.None) => {
                 let (night, turn) = night_now()
-                .Some(sanguine.Note {
-                    filter: sanguine.Filter { on: false, ..filter_now() }
-                    night: match turn { .Some(t) => t.on, .None => night }
-                    turn
-                })
+                .Some(sanguine.Note { night: match turn { .Some(t) => t.on, .None => night }, turn, tint: true })
             }
         }
     }
     fn take(step: sanguine.Step) {
         match step {
-            .Write(n) => save_note(n) catch { e => std.sys.Stdio.eprintln("${sanguine.NAME} could not write its note: $e") }
-            .Filter(f) => {
-                Sys.set_filter_kind(COLOR_FILTERS, f.kind)
-                Sys.set_filter_gray(f.amount.to_f64() / 1_000_000.0)
-                Sys.set_filter_on(COLOR_FILTERS, if f.on { 1 } else { 0 })
+            .Write(n) => write(n)
+            .Clear(n) => {
+                if unpaint() { write(n) }
             }
             .Night(on) => { if night_shift() is .Some(client) { let _ = Sys.set_night(client, on) } }
-            .Save => {
-                let _ = Sys.save_settings(text("com.apple.mediaaccessibility"))
-                std.sys.Clock.sleep(std.time.millis(100))
-            }
             .Erase => std.sys.Fs.remove(note_path()) catch { e => std.sys.Stdio.eprintln("${sanguine.NAME} could not remove its note: $e") }
         }
     }
 }
 
-/// `Refused` also covers a note that could not be written, after which nothing is tried.
-pub fn hold(gray: Option<u8>) -> sanguine.Settled needs { Sys, objc.Runtime, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Stdio } {
-    provide { LiveWorld } { sanguine.settle(gray) }
+priv fn write(n: sanguine.Note) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+    save_note(n) catch { e => std.sys.Stdio.eprintln("${sanguine.NAME} could not write its note: $e") }
 }

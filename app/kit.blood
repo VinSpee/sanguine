@@ -31,17 +31,19 @@ pub struct NightStatus {
     available: bool
 }
 
+/// A color filter as macOS keeps it, three numbers for each of red, green and blue as shown.
+@derive(Copy)
+@repr(C)
+pub struct Nine { rows: [f64; 9] }
+
 pub extern service Sys {
     fn open_library(path: std.ffi.CStr, mode: i32) -> u64 = "dlopen"
 
-    fn filter_on(category: i32) -> u8 = "MADisplayFilterPrefGetCategoryEnabled"
-    fn set_filter_on(category: i32, on: u8) = "MADisplayFilterPrefSetCategoryEnabled"
-    fn filter_kind(category: i32) -> i32 = "MADisplayFilterPrefGetType"
-    fn set_filter_kind(category: i32, kind: i32) = "MADisplayFilterPrefSetType"
-    fn filter_gray() -> f64 = "MADisplayFilterPrefGetGrayscaleCorrectionIntensity"
-    fn set_filter_gray(x: f64) = "MADisplayFilterPrefSetGrayscaleCorrectionIntensity"
+    fn find(library: u64, name: std.ffi.CStr) -> u64 = "dlsym"
+    @indirect fn set_colors(fp: u64, wanted: Obj) -> i32
 
-    fn save_settings(domain: Obj) -> u8 = "CFPreferencesAppSynchronize"
+    fn own_filter(invert: u8, gray: u8, night: u8) -> Obj = "MADisplayFilterCopySystemFilter"
+    fn filter_blend(f: Obj) -> Nine = "MADisplayFilterGetMatrix"
 
     fn displays(room: u32, @ptr mut ids: [u32], @ptr mut count: [u32]) -> i32 = "CGGetActiveDisplayList"
     fn read_curve(display: u32, room: u32, @ptr mut r: [f32], @ptr mut g: [f32], @ptr mut b: [f32], @ptr mut n: [u32]) -> i32 = "CGGetDisplayTransferByTable"
@@ -155,8 +157,6 @@ pub extern service Sys {
     @objc("sliderWithValue:minValue:maxValue:target:action:") fn slider(c: objc.ObjcClass, v: f64, low: f64, high: f64, who: Obj, what: objc.ObjcSel) -> Obj
     @objc("setControlSize:") fn set_size(o: Obj, s: u64)
     @objc("integerValue") fn value(o: Obj) -> i64
-    @objc("doubleValue") fn fraction(o: Obj) -> f64
-    @objc("dictionaryWithContentsOfFile:") fn dictionary_file(c: objc.ObjcClass, path: Obj) -> Option<Obj>
 
     @objc("mainAppService") fn login(c: objc.ObjcClass) -> Obj
     @objc("status") fn login_status(o: Obj) -> i64

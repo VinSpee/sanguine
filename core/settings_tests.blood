@@ -63,7 +63,7 @@ test "a slider changes only the mode it was moved in" {
     let s = running()
     s.press(.Turn { dial: .Soft, to: 70 }, at(20, 0))
     assert s.dials[sanguine.Mode.Lamp.index()].soft == 70
-    assert s.dials[sanguine.Mode.Newsprint.index()].soft == 16
+    assert s.dials[sanguine.Mode.Newsprint.index()] == sanguine.Mode.Newsprint.start()
 }
 
 // Source: the plan, "You can change the times and the modes".

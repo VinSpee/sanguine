@@ -9,12 +9,10 @@ Package {
     ]
     ffi: Ffi {
         symbols: [
-            "sanguine_*", "CGDisplayRestoreColorSyncSettings", "CFPreferencesAppSynchronize", "CGGetActiveDisplayList", "doubleValue", "dictionaryWithContentsOfFile:",
+            "sanguine_*", "CGDisplayRestoreColorSyncSettings", "CGGetActiveDisplayList", 
             "CGGetDisplayTransferByTable", "CGSetDisplayTransferByTable", "GetApplicationEventTarget",
-            "InstallEventHandler", "MADisplayFilterPrefGetCategoryEnabled",
-            "MADisplayFilterPrefGetGrayscaleCorrectionIntensity", "MADisplayFilterPrefGetType",
-            "MADisplayFilterPrefSetCategoryEnabled", "MADisplayFilterPrefSetGrayscaleCorrectionIntensity",
-            "MADisplayFilterPrefSetType", "NSApplication", "NSColor", "NSData", "NSFont",
+            "InstallEventHandler", "MADisplayFilterCopySystemFilter", "MADisplayFilterGetMatrix",
+            "dlsym", "@indirect", "NSApplication", "NSColor", "NSData", "NSFont",
             "NSImage", "NSMenu", "NSMenuItem", "NSMutableDictionary", "NSNotificationCenter",
             "NSObject", "NSSlider", "NSStatusBar", "NSString", "NSTextField", "NSThread",
             "NSTimer", "NSView", "NSWorkspace", "RegisterEventHotKey", "SMAppService",

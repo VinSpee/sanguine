@@ -1,17 +1,9 @@
-/// The put-back rule for the two settings that outlive the app: the Color Filters and Night Shift.
+/// The put-back rule for the two things that outlive the app: the screen's colors and Night Shift.
 ///
 /// `next` looks at the Mac and at the note on disk and names the one next step. It keeps nothing in
 /// memory, so a crash between any two steps loses nothing: the watcher or the next launch asks
 /// `next` again and carries on from what is there. `hold_tests.blood` runs every order of steps.
 namespace sanguine
-
-/// The Color Filters setting. `amount` is the gray strength in millionths, which reads back exactly
-/// where a float compared after a round trip might not.
-@derive(Copy, Eq, Hash, Ord, Show, std.Json)
-pub struct Filter { pub on: bool, pub kind: i32, pub amount: u32 }
-
-/// `MADisplayFilterType` for the gray filter.
-pub const GRAY: i32 = 1
 
 /// Where Night Shift's own schedule stands: how many times it has turned over, on or off, and what
 /// it last asked for. The count tells a day spent asleep or crashed from no time at all.
@@ -26,48 +18,49 @@ pub fn night_turn(from: i64, to: i64, now: i64) -> Turn {
     }
 }
 
-/// What the Mac says now. `saved` is whether macOS has written `filter` to its settings file, which
-/// it does some time after a change. `turn` is `None` when Night Shift has no schedule.
+/// What the Mac says now. macOS does not say what colors it shows, so only the note can tell.
+/// `turn` is `None` when Night Shift has no schedule.
 @derive(Copy, Eq, Hash, Ord, Show)
-pub struct Mac { pub filter: Filter, pub saved: bool, pub night: bool, pub turn: Option<Turn> }
+pub struct Mac { pub night: bool, pub turn: Option<Turn> }
 
-/// The note on disk: how to leave the Mac. It exists exactly while the two settings are ours.
+/// The note on disk: how to leave the Mac. It exists exactly while Night Shift is ours. `tint` is
+/// whether the colors may be ours too.
 @derive(Copy, Eq, Hash, Ord, Show, std.Json)
-pub struct Note { pub filter: Filter, pub night: bool, pub turn: Option<Turn> }
+pub struct Note { pub night: bool, pub turn: Option<Turn>, pub tint: bool }
 
+/// `Clear` gives the screen its own colors back and only then writes the note it carries.
 @derive(Copy, Eq, Hash, Ord, Show)
-pub enum Step { Write(Note), Filter(Filter), Night(bool), Save, Erase }
-
-/// The filter a mode wants for a gray slider at `percent`. With no gray, it keeps your own filter's
-/// kind and strength and only turns it off.
-pub fn gray_filter(percent: u8, theirs: Filter) -> Filter {
-    if percent == 0 { Filter { on: false, ..theirs } } else { Filter { on: true, kind: GRAY, amount: percent.to_u32() * 10_000 } }
-}
+pub enum Step { Write(Note), Clear(Note), Night(bool), Erase }
 
 /// The note brought up to date with what happened to Night Shift while it was paused. If its
 /// schedule turned over, your setting is now what the schedule says. If it is on although Sanguine
 /// turned it off, macOS or you turned it on.
 priv fn refresh(n: Note, mac: Mac) -> Note {
     let kept = if mac.turn is .Some(t) && mac.turn != n.turn { t.on } else { n.night }
-    Note { filter: n.filter, night: kept || mac.night, turn: mac.turn }
+    Note { night: kept || mac.night, turn: mac.turn, ..n }
 }
 
-/// The next step towards holding the Mac at `gray` percent, or towards putting it back when `gray`
-/// is `None`. `None` means there is nothing left to do.
-pub fn next(gray: Option<u8>, note: Option<Note>, mac: Mac) -> Option<Step> {
+/// Whether the screen's colors may be changed: only while a note on disk says that they are.
+pub fn may_tint(note: Option<Note>) -> bool { if note is .Some(n) { n.tint } else { false } }
+
+/// The next step towards holding the Mac for a mode, or towards putting it back when `on` is false.
+/// `None` means there is nothing left to do.
+pub fn next(on: bool, note: Option<Note>, mac: Mac) -> Option<Step> {
     let .Some(old) = note else {
         // The note is written before the first change, never after.
-        return if gray is .None { .None } else { .Some(.Write(Note { filter: mac.filter, night: mac.night, turn: mac.turn })) }
+        return if on { .Some(.Write(Note { night: mac.night, turn: mac.turn, tint: true })) } else { .None }
     }
     let n = refresh(old, mac)
+    if on {
+        let ours = Note { tint: true, ..n }
+        if ours != old { return .Some(.Write(ours)) }
+        return if mac.night { .Some(.Night(false)) } else { .None }
+    }
+    // The colors come first, so a Night Shift that macOS will not change cannot leave a tint behind.
+    if n.tint { return .Some(.Clear(Note { tint: false, ..n })) }
     if n != old { return .Some(.Write(n)) }
-    let filter = match gray { .Some(p) => gray_filter(p, n.filter), .None => n.filter }
-    let night = if gray is .None { n.night } else { false }
-    if mac.filter != filter { return .Some(.Filter(filter)) }
-    if mac.night != night { return .Some(.Night(night)) }
-    if gray is .Some(_) { return .None }
-    // Losing power brings back the filter setting macOS last saved, so the note must outlast it.
-    if mac.saved { .Some(.Erase) } else { .Some(.Save) }
+    if mac.night != n.night { return .Some(.Night(n.night)) }
+    .Some(.Erase)
 }
 
 /// The Mac and the disk, as `settle` needs them.
@@ -77,26 +70,16 @@ pub service World {
     fn take(step: Step)
 }
 
-/// The longest honest path is refresh, filter, Night Shift, save, erase, with room for a schedule that
-/// turns over meanwhile. Past that, macOS is refusing a change.
+/// The longest honest path is clear, refresh, Night Shift, erase, with room for a schedule that turns
+/// over meanwhile. Past that, macOS is refusing a change.
 priv const MOST_STEPS: u64 = 8
 
-/// How far `settle` got. `Unsaved` means the Mac is back as you had it and only the note is left,
-/// until macOS has saved the filter setting. `Refused` means macOS did not take a change.
-@derive(Copy, Eq, Show)
-pub enum Settled { Done, Unsaved, Refused }
-
-/// Takes steps until nothing is left to do. In both other cases the note stays, so a later try can
-/// finish. It asks macOS to save only once a call, because saving can take seconds and the menu waits.
-pub fn settle(gray: Option<u8>) -> Settled needs { World } {
-    let asked = false
+/// Takes steps until nothing is left to do. False means macOS did not take a change, or the note
+/// could not be written. The note then stays as it is, so a later try can finish.
+pub fn settle(on: bool) -> bool needs { World } {
     for _ in 0..MOST_STEPS {
-        let .Some(step) = next(gray, World.note(), World.mac()) else { return .Done }
-        if step is .Save {
-            if asked { return .Unsaved }
-            asked = true
-        }
+        let .Some(step) = next(on, World.note(), World.mac()) else { return true }
         World.take(step)
     }
-    if next(gray, World.note(), World.mac()) is .None { .Done } else { .Refused }
+    next(on, World.note(), World.mac()) is .None
 }

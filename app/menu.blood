@@ -116,7 +116,7 @@ priv fn leave_menu(menu: Obj, s: sanguine.Settings) needs { Sys, objc.Runtime } 
 /// `SMAppServiceStatus`: 1 is on, 2 waits for you in System Settings.
 priv fn login_on() -> bool needs { Sys } { Sys.login_status(Sys.login(Sys.login_class())) == 1 }
 
-pub fn fill_menu(menu: Obj) needs { Sys, objc.Runtime, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Stdio } {
+pub fn fill_menu(menu: Obj) needs { sanguine.World, Sys, objc.Runtime, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Stdio } {
     let held = sync()
     let s = load_settings()
     let now = now_minute()
@@ -125,7 +125,7 @@ pub fn fill_menu(menu: Obj) needs { Sys, objc.Runtime, std.sys.Env, std.sys.Fs, 
     Sys.clear(menu)
 
     let _ = item(menu, sanguine.NAME, .Power, 0, 0, s.on)
-    note(menu, if held != .Refused { s.words(now, front, front_name) } else { "macOS refused a change. Your settings are kept." })
+    note(menu, if held { s.words(now, front, front_name) } else { "macOS refused a change. Your settings are kept." })
     line(menu)
 
     let picked = s.mode(now)
@@ -167,7 +167,7 @@ priv fn toggle_login() needs { Sys } {
     }
 }
 
-pub fn pressed(sender: Obj) needs { Sys, objc.Runtime, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Stdio } {
+pub fn pressed(sender: Obj) needs { sanguine.World, Sys, objc.Runtime, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Stdio } {
     let tag = Sys.tag(sender).to_u64()
     let slot = tag / 1_000 % 1_000
     let value = tag % 1_000
@@ -186,7 +186,7 @@ pub fn pressed(sender: Obj) needs { Sys, objc.Runtime, std.sys.Env, std.sys.Fs, 
     press_now(move press)
 }
 
-pub fn slid(sender: Obj) needs { Sys, objc.Runtime, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Stdio } {
+pub fn slid(sender: Obj) needs { sanguine.World, Sys, objc.Runtime, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Stdio } {
     let tag = Sys.tag(sender)
     let to = Sys.value(sender).to_u8()
     if Sys.superview(sender) is .Some(row) && Sys.tagged(row, tag + LABEL) is .Some(l) { Sys.set_text(l, text("$to")) }
@@ -194,7 +194,7 @@ pub fn slid(sender: Obj) needs { Sys, objc.Runtime, std.sys.Env, std.sys.Fs, std
 }
 
 /// Changes the settings, saves them, and brings the screen into line.
-pub fn press_now(move press: sanguine.Press) needs { Sys, objc.Runtime, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Stdio } {
+pub fn press_now(move press: sanguine.Press) needs { sanguine.World, Sys, objc.Runtime, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Stdio } {
     let s = load_settings()
     s.press(move press, now_minute())
     save_settings(s)
