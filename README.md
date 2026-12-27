@@ -29,7 +29,7 @@ To uninstall, turn off Open at login, quit from the menu, and delete the app and
 
 ## How it works
 
-- **Gray, tint and dimming.** `SLSSetAccessibilityAdjustments`, a SkyLight call that Apple does not document, takes nine numbers that mix the red, green and blue of every display. macOS keeps them until it restarts, and screenshots do not show them. The simpler `CGSetDisplayTransferByTable` tints too, but on the Mac this was written on it had no effect while a gray filter was on.
+- **Gray, tint and dimming.** `SLSSetAccessibilityAdjustments`, a SkyLight call that Apple does not document, takes nine numbers that mix the red, green and blue of every display. macOS keeps them until it restarts. The simpler `CGSetDisplayTransferByTable` tints too, but on the Mac this was written on it had no effect while a gray filter was on.
 - **Night Shift.** A mode pauses it, so the two do not tint the screen twice. This uses Apple's private CoreBrightness framework.
 - **Dark theme.** `SLSSetAppearanceThemeLegacy`, another undocumented SkyLight call, sets it. The Auto setting stays as it is.
 

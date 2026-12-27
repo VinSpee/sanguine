@@ -84,8 +84,8 @@ pub service World {
     fn take(step: Step)
 }
 
-/// The longest honest path is clear, refresh, theme, Night Shift, erase, with room for a schedule that turns
-/// over meanwhile. Past that, macOS is refusing a change.
+/// Putting back takes at most clear, refresh, theme, Night Shift and erase. The rest is room for a
+/// schedule that turns over meanwhile. Past that, macOS is refusing a change.
 priv const MOST_STEPS: u64 = 8
 
 /// Takes steps until nothing is left to do. False means macOS did not take a change, or the note
