@@ -746,22 +746,26 @@ canvas {
   gap: 24px;
 }
 
-/* Limits list */
+/* Install steps and limits */
 
+.steps,
 .limits-list {
   margin: 0;
   padding: 0 0 0 1.25rem;
   max-width: 70ch;
 }
 
+.steps li,
 .limits-list li {
   margin-bottom: 10px;
 }
 
+.steps li:last-child,
 .limits-list li:last-child {
   margin-bottom: 0;
 }
 
+.steps + .prose,
 .limits-list + .prose {
   margin-top: 16px;
 }
