@@ -1,4 +1,10 @@
+<p>
+  <img src="brand/mark.svg" alt="Sanguine mark" width="64" height="64">
+</p>
+
 # Sanguine
+
+Six modes. One menu. No window.
 
 Sanguine is a menu bar app for the Mac that tints, grays and dims the whole screen. It is written in [Blood](https://github.com/anomalyco/blood) and has no Swift, Objective-C or C of its own.
 

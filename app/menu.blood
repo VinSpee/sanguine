@@ -224,11 +224,14 @@ pub fn put_icon(menu: Obj) needs { Sys } {
 
 pub fn draw_icon(shown: Option<sanguine.Mode>) needs { Sys } {
     let .Some(i) = shelf("icon") else { return }
-    let (symbol, state) = match shown {
-        .None => ("drop", "off")
-        .Some(.TrueColor) => ("drop.halffull", "true color")
-        .Some(m) => ("drop.fill", m.name())
+    let (glyph, state) = match shown {
+        .None => ("sanguine-offTemplate", "off")
+        .Some(.TrueColor) => ("sanguine-peekTemplate", "true color")
+        .Some(m) => ("sanguine-onTemplate", m.name())
     }
-    if Sys.symbol(Sys.image_class(), text(symbol), .None) is .Some(image) { Sys.set_image(Sys.button(i), image) }
+    if Sys.image_named(Sys.image_class(), text(glyph)) is .Some(image) {
+        Sys.set_template(image, true)
+        Sys.set_image(Sys.button(i), image)
+    }
     Sys.set_spoken(Sys.button(i), text("${sanguine.NAME}, $state"))
 }

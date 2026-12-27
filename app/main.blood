@@ -184,6 +184,7 @@ priv fn report() -> str needs { sanguine.World, Sys, objc.Runtime, std.sys.Env, 
 priv fn plist() -> str {
     let pairs = [
         ("CFBundleName", sanguine.NAME), ("CFBundleExecutable", sanguine.NAME), ("CFBundleIdentifier", sanguine.BUNDLE_ID)
+        ("CFBundleIconFile", sanguine.NAME)
         ("CFBundleShortVersionString", sanguine.VERSION), ("CFBundleVersion", sanguine.VERSION), ("CFBundlePackageType", "APPL")
         ("LSMinimumSystemVersion", "13.0")
     ]

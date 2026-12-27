@@ -139,7 +139,8 @@ pub extern service Sys {
     @objc("systemStatusBar") fn bar(c: objc.ObjcClass) -> Obj
     @objc("statusItemWithLength:") fn status_item(o: Obj, w: f64) -> Obj
     @objc("button") fn button(o: Obj) -> Obj
-    @objc("imageWithSystemSymbolName:accessibilityDescription:") fn symbol(c: objc.ObjcClass, name: Obj, words: Option<Obj>) -> Option<Obj>
+    @objc("imageNamed:") fn image_named(c: objc.ObjcClass, name: Obj) -> Option<Obj>
+    @objc("setTemplate:") fn set_template(o: Obj, on: bool)
     @objc("setImage:") fn set_image(o: Obj, i: Obj)
     @objc("setAccessibilityLabel:") fn set_spoken(o: Obj, s: Obj)
 
