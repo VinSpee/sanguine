@@ -234,6 +234,12 @@
     if (!b) return;
     if (b.dataset.sgMode) act({ kind: "choose", mode: b.dataset.sgMode }, b);
     if (b.dataset.sgAct) act({ kind: b.dataset.sgAct }, b);
+    if (b.dataset.copy) {
+      navigator.clipboard.writeText(one(b.dataset.copy).textContent.trim()).then(() => {
+        b.textContent = "Copied";
+        setTimeout(() => { b.textContent = "Copy"; }, 1400);
+      });
+    }
   });
 
   document.addEventListener("input", (e) => {
@@ -742,7 +748,9 @@
 
   // ---- Start ----
 
+  // Browsers offer the clipboard only over https and on localhost.
   root.classList.add("js");
+  if (navigator.clipboard) root.classList.add("can-copy");
   render();
   openWindows();
   word.build().then(() => {

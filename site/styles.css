@@ -391,6 +391,41 @@ canvas {
   color: var(--ink);
 }
 
+.cmd-row {
+  display: flex;
+  max-width: 100%;
+  width: fit-content;
+  margin: 0 0 16px;
+}
+
+.cmd-code {
+  margin: 0;
+  padding: 12px 16px;
+  min-width: 0;
+  white-space: pre-wrap;
+  background: var(--ground);
+  border: 1px solid var(--border);
+  font-family: var(--font-mono);
+  font-size: 0.9375rem;
+  line-height: 1.6;
+}
+
+.cmd-code code {
+  font-size: 1em;
+  overflow-wrap: anywhere;
+}
+
+.btn-copy {
+  display: none;
+  flex: none;
+  min-width: 5.5em;
+  margin-left: -1px;
+}
+
+.can-copy .btn-copy {
+  display: block;
+}
+
 /* Interactive app menu drawing */
 
 .menu-stage {
@@ -1015,6 +1050,11 @@ canvas {
   .mode-tile:hover .mode-swatch {
     animation-name: dither-again;
     animation-delay: 0ms;
+  }
+
+  .open .cmd-code span {
+    display: inline-block;
+    animation: type 700ms steps(40) backwards;
   }
 
   .open .spec-row dt {
