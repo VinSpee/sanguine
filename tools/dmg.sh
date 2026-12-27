@@ -11,6 +11,7 @@ if ! "$venv/bin/python3" -c 'import ds_store, mac_alias' 2>/dev/null; then
     "$venv/bin/pip" install --quiet --disable-pip-version-check --no-deps --require-hashes -r dmg/requirements.txt
 fi
 
+volume_name=Sanguine
 scratch=out/dmg-scratch.dmg
 volume=out/dmg-volume
 clean() {
@@ -22,16 +23,20 @@ trap clean EXIT
 rm -f out/Sanguine.dmg
 mkdir "$volume"
 
-# The volume is mounted inside out/ and hidden from Finder, so a build never meets a mounted Sanguine image.
-hdiutil create -quiet -size 32m -fs HFS+ -volname Sanguine -layout NONE "$scratch"
+# The default mount point is in /Volumes, where a Sanguine image may already be open. Mounting inside
+# out/ avoids that clash.
+hdiutil create -quiet -size 32m -fs HFS+ -volname "$volume_name" -layout NONE "$scratch"
 hdiutil attach -quiet -nobrowse -noautoopen -mountpoint "$volume" "$scratch"
 cp -R "$app" "$volume/"
 cp "dmg/Unblock Sanguine.command" "$volume/"
 ln -s /Applications "$volume/Applications"
+# The PNGs are committed, because drawing them needs Google Chrome. tools/picture.sh makes them from
+# background.svg.
 tiffutil -cathidpicheck dmg/background.png dmg/background@2x.png -out "$volume/.background.tiff"
-"$venv/bin/python3" dmg/layout.py "$volume"
+"$venv/bin/python3" dmg/layout.py "$volume" "$volume_name"
 
-# macOS starts this log on every volume it can write to. The finished image is read-only.
+# macOS starts this log on every volume it can write to. It does not come back in the finished image,
+# because that image is read-only.
 rm -rf "$volume/.fseventsd"
 
 # A program that still reads the new volume makes a plain eject fail. Everything is written and flushed

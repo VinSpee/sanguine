@@ -1,6 +1,6 @@
 """Writes the .DS_Store that tells Finder how to draw the disk image's window.
 
-Usage: layout.py <folder where the disk image is mounted>
+Usage: layout.py <folder where the disk image is mounted> <the volume's name>
 """
 
 import os
@@ -9,7 +9,6 @@ import sys
 from ds_store import DSStore
 from mac_alias import Alias
 
-VOLUME = "Sanguine"
 PICTURE = ".background.tiff"
 
 # In points. background.svg is drawn for exactly this picture size and these icon centers.
@@ -25,15 +24,15 @@ PLACES = {
 }
 
 
-def picture_alias(folder):
+def picture_alias(folder, volume):
     alias = Alias.for_file(os.path.join(folder, PICTURE))
     # The record would otherwise keep the folder the image was built in.
-    alias.volume.posix_path = "/Volumes/" + VOLUME
-    alias.target.folder_name = VOLUME
+    alias.volume.posix_path = "/Volumes/" + volume
+    alias.target.folder_name = volume
     return alias.to_bytes()
 
 
-def main(folder):
+def main(folder, volume):
     missing = [name for name in list(PLACES) + [PICTURE] if not os.path.lexists(os.path.join(folder, name))]
     if missing:
         sys.exit("layout.py places files that are not in %s: %s" % (folder, ", ".join(missing)))
@@ -55,7 +54,7 @@ def main(folder):
         store["."]["icvp"] = {
             "viewOptionsVersion": 1,
             "backgroundType": 2,
-            "backgroundImageAlias": picture_alias(folder),
+            "backgroundImageAlias": picture_alias(folder, volume),
             "backgroundColorRed": 1.0,
             "backgroundColorGreen": 1.0,
             "backgroundColorBlue": 1.0,
@@ -76,4 +75,4 @@ def main(folder):
 
 
 if __name__ == "__main__":
-    main(sys.argv[1])
+    main(*sys.argv[1:3])
