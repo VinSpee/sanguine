@@ -33,15 +33,31 @@ None of them stops the backlight flicker of a mini-LED display.
 
 ## Install
 
-You need a Mac with Apple silicon and Apple's command line developer tools.
+You need a Mac with Apple silicon and macOS 15 or later.
+
+1. Download [Sanguine.dmg](https://github.com/VinSpee/sanguine/releases/latest/download/Sanguine.dmg) and open it.
+2. Drag Sanguine to Applications.
+3. Open Terminal, drag **Unblock Sanguine** from the disk image into the Terminal window, and press Return.
+
+Sanguine is not signed with an Apple certificate, so macOS refuses to open a downloaded copy. Step 3 removes the quarantine mark that macOS put on the app, then opens it. The script runs one command, which you can type instead:
+
+```sh
+xattr -dr com.apple.quarantine /Applications/Sanguine.app
+```
+
+To do it without Terminal, open Sanguine once. When macOS blocks it, open System Settings, choose Privacy & Security, press Open Anyway, and enter your password.
+
+To uninstall, turn off Open at login, quit from the menu, and delete the app and `~/Library/Application Support/Sanguine`.
+
+### Build it yourself
+
+You also need Apple's command line developer tools.
 
 ```sh
 tools/install.sh
 ```
 
-The script downloads Blood 0.0.23, checks its SHA-256, builds the app, signs it on your Mac without a certificate, and copies it to `~/Applications`. Name another folder to install it there instead.
-
-To uninstall, turn off Open at login, quit from the menu, and delete the app and `~/Library/Application Support/Sanguine`.
+The script downloads Blood 0.0.23, checks its SHA-256, builds the app, signs it on your Mac without a certificate, and copies it to `~/Applications`. Name another folder to install it there instead. macOS does not block a copy that was built on the same Mac.
 
 ## How it works
 
@@ -75,8 +91,13 @@ The screen's colors, Night Shift, the theme, dithering and the evenness correcti
 tools/blood.sh check core app   # compile
 tools/blood.sh test core        # tests, which never touch the screen
 tools/prove.sh ~/Applications/Sanguine.app
+tools/dmg.sh                    # builds out/Sanguine.dmg
 ```
 
 `tools/prove.sh` changes the colors of the real screen and ends the app in several ways. It checks Night Shift, the theme, the comfort switches and the note itself; watch the screen for the colors.
+
+To release, set `VERSION` in `core/about.blood`, merge, and push a tag that matches it, such as `v0.1.0`. The tag builds `Sanguine.dmg` and publishes it in a GitHub release. A tag that does not match the version publishes nothing.
+
+`dmg/background.svg` is the picture in the disk image's window, and `dmg/layout.py` places the icons on it. After you change the picture, run `tools/picture.sh`, which needs Google Chrome, and commit the two PNG files it writes.
 
 `pkg/objc` is an unchanged copy from Blood 0.0.23 with its own MIT license. Sanguine is under the MIT license in `LICENSE`.
