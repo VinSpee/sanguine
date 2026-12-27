@@ -816,7 +816,7 @@ canvas {
   display: none;
   max-width: 1040px;
   margin: 0 auto;
-  padding: 12px 20px 0;
+  padding: 12px 20px 24px;
 }
 
 .js .footer-word {

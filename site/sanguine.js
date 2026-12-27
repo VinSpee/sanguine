@@ -356,6 +356,7 @@
         root.style.setProperty("--desk-ink", `rgb(${c.ink})`);
         draw();
       },
+      paint: draw,
       resize() { size(); draw(); },
       // Safari's picture of the page before a wave goes on reading this canvas, so painting the new
       // colors on it would show them ahead of the wave. The next colors go on a new one.
@@ -504,7 +505,7 @@
         for (let s = 0; s < STEPS; s++) {
           for (let i = 0; i < N; i++) {
             const l = up[Math.max(0, i - 1)], r = up[Math.min(N - 1, i + 1)];
-            speed[i] = (speed[i] + ((l + r - 2 * up[i]) * 900 - up[i] * 42) * t) * (1 - 1.5 * t);
+            speed[i] = (speed[i] + ((l + r - 2 * up[i]) * 900 - up[i] * 42) * t) * (1 - 3 * t);
           }
           for (let i = 0; i < N; i++) up[i] = Math.max(-16, Math.min(16, up[i] + speed[i] * t));
         }
@@ -738,6 +739,12 @@
     if (innerWidth !== wide) word.build();
     wide = innerWidth;
   });
+
+  // A graphics reset empties every canvas, and a picture at rest would stay blank until the next tick.
+  // The event does not bubble, so it is caught on the way down.
+  document.addEventListener("contextrestored", () => {
+    for (const picture of [desk, drop, word]) picture.paint();
+  }, true);
 
   // ---- Start ----
 
