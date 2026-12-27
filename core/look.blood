@@ -33,11 +33,11 @@ pub struct Dials { pub gray: u8, pub dim: u8 }
 pub struct Rgb { pub r: f64, pub g: f64, pub b: f64 }
 
 /// What the mode shows for white with its own starting sliders. The warm ones are the colors of a
-/// glowing body at 5000, 3400, 2700 and 1900 kelvin.
+/// glowing body at 4800, 3400, 2700 and 1900 kelvin.
 pub fn Mode.white(m: Mode) -> Rgb {
     match m {
         .TrueColor => Rgb { r: 1.0, g: 1.0, b: 1.0 }
-        .Newsprint => Rgb { r: 0.96, g: 0.89, b: 0.79 }
+        .Newsprint => Rgb { r: 0.96, g: 0.877, b: 0.763 }
         .Dusk => Rgb { r: 1.0, g: 0.79, b: 0.53 }
         .Lamp => Rgb { r: 1.0, g: 0.70, b: 0.35 }
         .Candle => Rgb { r: 0.70, g: 0.38, b: 0.0 }

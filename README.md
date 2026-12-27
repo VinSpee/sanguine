@@ -7,7 +7,7 @@ Sanguine is a menu bar app for the Mac that tints, grays and dims the whole scre
 | Mode | White becomes (red, green, blue) | Gray | Default time |
 | --- | --- | --- | --- |
 | True color | 100, 100, 100 percent | 0 | |
-| Newsprint | 96, 89, 79 percent | 100 | 7:00 AM |
+| Newsprint | 96, 88, 76 percent | 100 | 7:00 AM |
 | Dusk | 100, 79, 53 percent | 50 | |
 | Lamp | 100, 70, 35 percent | 100 | 7:00 PM |
 | Candle | 70, 38, 0 percent | 100 | 10:00 PM |
