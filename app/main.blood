@@ -16,7 +16,7 @@ pub fn sync() -> bool needs { sanguine.World, Sys, objc.Runtime, std.sys.Env, st
     let shown = s.shown(now_minute(), front)
     draw_icon(shown)
     let .Some(mode) = shown else { return sanguine.settle(.Back) }
-    let held = sanguine.settle(if mode.dark() { .Dark } else { .Plain })
+    let held = sanguine.settle(.Hold(s.hold(mode)))
     let note = sanguine.World.note()
     if !sanguine.may_tint(note) { return false }
     // True color has no sliders, whatever a settings file says.
@@ -170,13 +170,14 @@ priv fn run_app() needs { sanguine.World, Sys, Callbacks, objc.Runtime, objc.Cla
 }
 
 /// What macOS reports now, for `tools/prove.sh` and for bug reports. macOS does not report the colors
-/// it shows; `tinted` is what the note says of them.
+/// it shows; `tinted` is what the note says of them. `dither` and `even` have one bit for each display
+/// output that has it on, the built-in display first.
 @derive(std.Json)
-priv struct Report { night: sanguine.Switch, dark: sanguine.Switch, noted: bool, tinted: bool }
+priv struct Report { night: sanguine.Switch, dark: sanguine.Switch, noted: bool, tinted: bool, dither: u8, even: u8, steady: bool }
 
 priv fn report() -> str needs { sanguine.World, Sys, objc.Runtime, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Stdio } {
     let (mac, note) = (sanguine.World.mac(), sanguine.World.note())
-    std.json.encode<Report>(Report { night: mac.night, dark: mac.dark, noted: note is .Some(_), tinted: sanguine.may_tint(note) })
+    std.json.encode<Report>(Report { night: mac.night, dark: mac.dark, noted: note is .Some(_), tinted: sanguine.may_tint(note), dither: mac.dither, even: mac.even, steady: mac.rate.steady })
 }
 
 /// The bundle's `Info.plist`, made here so that the name and version have one home.

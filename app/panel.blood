@@ -1,0 +1,108 @@
+/// The comfort switches: dithering and the evenness correction, which the display driver keeps for each
+/// display output, and the refresh rate.
+namespace sanguine.mac
+
+/// The driver's names for the two settings. Apple does not document them. They outlive the app and
+/// end when the Mac restarts.
+pub const DITHER: str = "enableDither"
+pub const EVEN: str = "uniformity2D"
+
+/// The built-in display's bit. External output N has bit N + 1, whichever order macOS lists them in.
+pub const BUILT_IN: u8 = 1
+
+/// An output's bit from its name, such as "disp0,t6030" or "dispext1,t6030".
+priv fn bit_of(name: str) -> u8 {
+    if !name.starts_with("dispext") || name.len() < 8 { return BUILT_IN }
+    let n = std.num.clamp(name.byte(7).to_i64() - 48, 0, 6)
+    1u8 << (n + 1).to_u8()
+}
+
+/// Calls `f` with each output that has the setting: its driver entry, its bit, and whether it is on.
+priv fn each_output(setting: str, f: (u32, u8, bool) -> ()) needs { Sys } {
+    let list: [u32; 1] = [0]
+    if Sys.io_find(0, Sys.io_named(c"IOMobileFramebuffer"), mut list) != 0 { return }
+    while true {
+        let entry = Sys.io_next(list[0])
+        if entry == 0 { break }
+        if Sys.io_get(entry, text(setting), 0, 0) is .Some(value) {
+            let name: Option<Obj> = if Sys.io_get(entry, text("IONameMatched"), 0, 0) is .Some(n) { .Some(Sys.autorelease(n)) } else { .None }
+            f(entry, bit_of(words(name)), Sys.truth(Sys.autorelease(value)))
+        }
+        let _ = Sys.io_release(entry)
+    }
+    let _ = Sys.io_release(list[0])
+}
+
+/// The outputs that have the setting at all.
+pub fn outputs(setting: str) -> u8 needs { Sys } {
+    let bits: u8 = 0
+    each_output(setting) { _e, bit, _on => bits = bits | bit }
+    bits
+}
+
+pub fn outputs_on(setting: str) -> u8 needs { Sys } {
+    let bits: u8 = 0
+    each_output(setting) { _e, bit, on => if on { bits = bits | bit } }
+    bits
+}
+
+/// Has the setting on at exactly the outputs in `want`.
+pub fn turn_outputs(setting: str, want: u8) needs { Sys } {
+    each_output(setting) { entry, bit, on =>
+        let wanted = want & bit != 0
+        if on != wanted { let _ = Sys.io_set(entry, text(setting), Sys.number(Sys.number_class(), wanted)) }
+    }
+}
+
+/// 59.94 Hz is the same steady rate on many external displays.
+priv fn is_60(m: Obj) -> bool needs { Sys } {
+    let hz = Sys.mode_rate(m)
+    hz > 59.5 && hz < 60.5
+}
+
+priv fn same_size(a: Obj, b: Obj) -> bool needs { Sys } {
+    Sys.mode_width(a) == Sys.mode_width(b) && Sys.mode_height(a) == Sys.mode_height(b)
+        && Sys.mode_pixels_wide(a) == Sys.mode_pixels_wide(b) && Sys.mode_pixels_high(a) == Sys.mode_pixels_high(b)
+}
+
+/// The displays that are not at 60 Hz and could be without changing size, each with the mode to use.
+priv fn unsteady() -> Vec<(u32, Obj)> needs { Sys } {
+    let out: Vec<(u32, Obj)> = []
+    let ids: [u32; 16] = [0; 16]
+    let count: [u32; 1] = [0]
+    if Sys.displays(16, mut ids, mut count) != 0 { return out }
+    // Without this macOS leaves out most sizes that System Settings offers.
+    let all = made(Sys.dictionary_class())
+    Sys.put(all, Sys.number(Sys.number_class(), true), text("kCGDisplayResolution"))
+    for i in 0..count[0].to_u64() {
+        let .Some(owned) = Sys.mode_now(ids[i]) else { continue }
+        let now = Sys.autorelease(owned)
+        if is_60(now) { continue }
+        let .Some(list) = Sys.mode_list(ids[i], all) else { continue }
+        let modes = Sys.autorelease(list)
+        for k in 0..Sys.count(modes) {
+            let m = Sys.at(modes, k)
+            if is_60(m) && same_size(m, now) && Sys.mode_usable(m) {
+                out.push((ids[i], m))
+                break
+            }
+        }
+    }
+    out
+}
+
+pub fn rate_now() -> sanguine.Rate needs { Sys } {
+    sanguine.Rate { steady: unsteady().len() == 0, ours: shelf("rate") is .Some(_) }
+}
+
+/// macOS gives a mode set this way back when the process ends, even after a crash.
+pub fn hold_rate() needs { Sys } {
+    keep("rate", text("ours"))
+    for d in unsteady() { match d { (display, mode) => { let _ = Sys.set_mode(display, mode, 0) } } }
+}
+
+/// Back to the rate and size chosen in System Settings.
+pub fn free_rate() needs { Sys } {
+    Sys.own_modes()
+    forget("rate")
+}

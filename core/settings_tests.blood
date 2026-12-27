@@ -84,6 +84,7 @@ test "settings read back as they were saved, and a damaged file starts over" {
     s.press(.Leave("com.apple.Photos"), at(12, 0))
     s.press(.Turn { dial: .Dim, to: 100 }, at(20, 0))
     s.press(.Choose(.Candle), at(20, 0))
+    s.press(.Comfort(.Even), at(20, 0))
     let text = std.json.encode<sanguine.Settings>(s)
     assert sanguine.Settings.from_text(text) == s
     assert s.dials[sanguine.Mode.Lamp.index()].dim == 90
@@ -102,4 +103,24 @@ test "the menu says why the screen looks as it does" {
     assert s.words(at(20, 0), "com.apple.Safari", "Safari") == "True color until you press the shortcut again"
     s.press(.Power, at(20, 0))
     assert s.words(at(20, 0), "com.apple.Safari", "Safari") == "Off"
+}
+
+// Source: the ask, "All three are off until the captain turns them on".
+test "each comfort switch is off until you turn it on, then works in every mode" {
+    let s = running()
+    for m in sanguine.MODES { assert s.hold(m) == (sanguine.Hold { dark: m.dark() }) }
+    s.press(.Comfort(.Dither), at(12, 0))
+    s.press(.Comfort(.Steady), at(12, 0))
+    for m in sanguine.MODES { assert s.hold(m) == (sanguine.Hold { dark: m.dark(), dither: true, steady: true }) }
+    s.press(.Comfort(.Dither), at(12, 1))
+    s.press(.Comfort(.Even), at(12, 1))
+    for m in sanguine.MODES { assert s.hold(m) == (sanguine.Hold { dark: m.dark(), even: true, steady: true }) }
+}
+
+// Source: the first version of Sanguine is in use. These are its settings as saved on this Mac.
+test "settings from before the comfort switches keep every choice" {
+    let old = "{\"on\":true,\"peek\":false,\"follow\":true,\"pick\":{\"mode\":\"Candle\",\"at\":29971972},\"slots\":[{\"minute\":360,\"mode\":\"Lamp\"},{\"minute\":960,\"mode\":\"Candle\"},{\"minute\":1380,\"mode\":\"Darkroom\"}],\"dials\":[{\"gray\":0,\"dim\":0},{\"gray\":100,\"dim\":4},{\"gray\":50,\"dim\":0},{\"gray\":100,\"dim\":0},{\"gray\":100,\"dim\":25},{\"gray\":100,\"dim\":20}],\"leave\":[]}"
+    let s = sanguine.Settings.from_text(old)
+    assert s.on && s.comfort.len() == 0 && s.slots[0].minute == 360
+    assert std.json.encode<sanguine.Settings>(s) == old
 }

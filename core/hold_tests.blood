@@ -3,7 +3,11 @@
 /// Source: the ask, "the put-back ... after off, quit, crash and relaunch, checked by machine with
 /// Blood's pkg/verify". The rule: whatever happens, putting back leaves the screen's colors, Night
 /// Shift and the theme as they would be if Sanguine had never run. The theme joined it when the captain
-/// asked that "candle and darkroom should change the system theme to dark too".
+/// asked that "candle and darkroom should change the system theme to dark too". The comfort switches
+/// joined it with their own ask, that "quit and crash return all three to what they were".
+///
+/// Two facts about macOS are taken as given here, and `tools/prove.sh` tries the first on a real Mac: it undoes
+/// 60 Hz when the process that set it ends, and it starts up with dithering and evenness on.
 namespace sanguine.tests
 
 @derive(Copy, Eq, Hash, Ord, Show)
@@ -26,17 +30,53 @@ priv struct Case {
     tinted: bool
     /// Night Shift as it would be if Sanguine had never run.
     night: bool
-    /// The dark theme, likewise.
+    /// The dark theme, likewise, and the outputs with dithering and evenness on.
     dark: bool
+    dither: u8
+    even: u8
+    /// Whether the rate chosen in System Settings is 60 Hz.
+    steady: bool
 }
 
-/// `HalfStep` is a crash after the screen has its colors back and before the note says so.
+/// `HalfStep` is a crash after the screen has its colors back and before the note says so, or after
+/// one display output of several has changed. `DitherOn` is macOS turning it on again, as it may after sleep,
+/// and `DitherOff` is another app turning it off.
 @derive(Copy, Eq, Hash, Ord, Show)
-priv enum Event { PlainMode, DarkMode, TurnOff, AppStep, Paint, WatcherStep, HalfStep, Quit, Crash, KillWatcher, Launch, NightTurns, NightOn, NightOff, ThemeTurns, PickDark, PickLight, PowerCut }
+priv enum Event { Hold(sanguine.Hold), TurnOff, AppStep, Paint, WatcherStep, HalfStep, Quit, Crash, KillWatcher, Launch, NightTurns, NightOn, NightOff, ThemeTurns, PickDark, PickLight, PowerCut, DitherOn(u8), DitherOff(u8), EvenOn(u8), EvenOff(u8), PickRate }
 
-/// How many times each schedule may turn over in one run. Three is more than a full day.
+/// How many times each schedule may turn over in one run. Three is more than a full day. `dither` and
+/// `even` are the outputs that have each setting, and `rate` is whether 60 Hz is tried.
 @derive(Copy)
-priv struct PutBack { night_turns: i64, theme_turns: i64 }
+priv struct PutBack { night_turns: i64 = 0, theme_turns: i64 = 0, dither: u8 = 0, even: u8 = 0, rate: bool = false }
+
+/// Each bit of `all` on its own.
+priv fn bits(all: u8) -> Vec<u8> { [1u8 << i for i in 0u8..8u8 if all & (1u8 << i) != 0] }
+
+/// Every choice of outputs out of `all`.
+priv fn choices(all: u8) -> Vec<u8> { [x for x in 0u8..=all if x & all == x] }
+
+/// Every way to hold the Mac that this run tries.
+priv fn holds(m: PutBack) -> Vec<sanguine.Hold> {
+    let out: Vec<sanguine.Hold> = []
+    for dark in [false, true] {
+        for dither in [false, true] {
+            for even in [false, true] {
+                for steady in [false, true] {
+                    if dither && m.dither == 0 || even && m.even == 0 || steady && !m.rate { continue }
+                    out.push(sanguine.Hold { dark, dither, even, steady })
+                }
+            }
+        }
+    }
+    out
+}
+
+/// The app's process ends, and macOS puts the rate back.
+priv fn end_app(mut c: Case) {
+    c.app = .Down
+    c.launching = false
+    c.mac.rate = sanguine.Rate { steady: c.steady, ours: false }
+}
 
 priv fn take(mut c: Case, step: sanguine.Step) {
     match step {
@@ -47,6 +87,9 @@ priv fn take(mut c: Case, step: sanguine.Step) {
         }
         .Night(on) => { c.mac.night.on = on }
         .Dark(on) => { c.mac.dark.on = on }
+        .Dither(on) => { c.mac.dither = on }
+        .Even(on) => { c.mac.even = on }
+        .Steady(on) => { c.mac.rate = sanguine.Rate { steady: on || c.steady, ours: on } }
         .Erase => { c.note = .None }
     }
 }
@@ -81,28 +124,42 @@ impl verify.Model<Case, Event> for PutBack {
     fn init(m: Self, mut out: Vec<Case>) {
         for night in starts(m.night_turns) {
             for dark in starts(m.theme_turns) {
-                out.push(Case { mac: sanguine.Mac { night, dark }, note: .None, app: .Down, watcher: .Done, launching: false, want: .Back, tinted: false, night: night.on, dark: dark.on })
+                for dither in choices(m.dither) {
+                    for even in choices(m.even) {
+                        let mac = sanguine.Mac { night, dark, dither, even, rate: sanguine.Rate { steady: false, ours: false } }
+                        out.push(Case { mac, note: .None, app: .Down, watcher: .Done, launching: false, want: .Back, tinted: false, night: night.on, dark: dark.on, dither, even, steady: false })
+                    }
+                }
             }
         }
     }
 
-    fn actions(_m: Self, _c: Case, mut out: Vec<Event>) {
-        for e in [Event.PlainMode, .DarkMode, .TurnOff, .AppStep, .Paint, .WatcherStep, .HalfStep, .Quit, .Crash, .KillWatcher, .Launch, .NightTurns, .NightOn, .NightOff, .ThemeTurns, .PickDark, .PickLight, .PowerCut] { out.push(e) }
+    fn actions(m: Self, _c: Case, mut out: Vec<Event>) {
+        for e in [Event.TurnOff, .AppStep, .Paint, .WatcherStep, .HalfStep, .Quit, .Crash, .KillWatcher, .Launch, .NightTurns, .NightOn, .NightOff, .ThemeTurns, .PickDark, .PickLight, .PowerCut] { out.push(e) }
+        for h in holds(m) { out.push(.Hold(h)) }
+        for b in bits(m.dither) {
+            out.push(.DitherOn(b))
+            out.push(.DitherOff(b))
+        }
+        for b in bits(m.even) {
+            out.push(.EvenOn(b))
+            out.push(.EvenOff(b))
+        }
+        if m.rate { out.push(.PickRate) }
     }
 
     fn step(m: Self, c0: Case, a: Event) -> Option<Case> {
         let c = c0
         let watching = c.app is .Down && c.watcher is .Waiting | .Working
         match a {
-            .PlainMode => { if c.app is .Up && !(c.want is .Plain) { c.want = .Plain } else { return .None } }
-            .DarkMode => { if c.app is .Up && !(c.want is .Dark) { c.want = .Dark } else { return .None } }
+            .Hold(h) => { if c.app is .Up && c.want != sanguine.Aim.Hold(h) { c.want = .Hold(h) } else { return .None } }
             .TurnOff => { if c.app is .Up && !(c.want is .Back) { c.want = .Back } else { return .None } }
             .AppStep => {
                 if c.app is .Down { return .None }
                 match sanguine.next(aim(c), c.note, c.mac) {
                     .Some(s) => take(mut c, s)
                     .None => {
-                        if c.app is .Quitting { c.app = .Down } else if c.launching { c.launching = false } else { return .None }
+                        if c.app is .Quitting { end_app(mut c) } else if c.launching { c.launching = false } else { return .None }
                     }
                 }
             }
@@ -118,19 +175,20 @@ impl verify.Model<Case, Event> for PutBack {
                 }
             }
             .HalfStep => {
-                if !(c.app is .Down) && sanguine.next(aim(c), c.note, c.mac) is .Some(.Clear(_)) {
-                    c.app = .Down
-                    c.launching = false
-                } else if watching && sanguine.next(.Back, c.note, c.mac) is .Some(.Clear(_)) {
-                    c.watcher = .Killed
-                } else { return .None }
-                c.tinted = false
+                let up = !(c.app is .Down)
+                if !up && !watching { return .None }
+                match sanguine.next(if up { aim(c) } else { .Back }, c.note, c.mac) {
+                    .Some(.Clear(_)) => { c.tinted = false }
+                    .Some(.Dither(on)) => { c.mac.dither = c.mac.dither ^ bits(c.mac.dither ^ on)[0] }
+                    .Some(.Even(on)) => { c.mac.even = c.mac.even ^ bits(c.mac.even ^ on)[0] }
+                    _ => return .None
+                }
+                if up { end_app(mut c) } else { c.watcher = .Killed }
             }
             .Quit => { if c.app is .Up { c.app = .Quitting } else { return .None } }
             .Crash => {
                 if c.app is .Down { return .None }
-                c.app = .Down
-                c.launching = false
+                end_app(mut c)
             }
             .KillWatcher => { if c.watcher is .Waiting | .Working { c.watcher = .Killed } else { return .None } }
             .Launch => {
@@ -171,39 +229,69 @@ impl verify.Model<Case, Event> for PutBack {
                 c.dark = true
             }
             .PowerCut => {
-                // macOS starts again with its own colors and keeps the other two settings.
+                // macOS starts again with its own colors, dithering and evenness, and keeps the rest.
                 c.tinted = false
-                c.app = .Down
-                c.launching = false
+                c.mac.dither = m.dither
+                c.dither = m.dither
+                c.mac.even = m.even
+                c.even = m.even
+                end_app(mut c)
                 if c.watcher is .Waiting | .Working { c.watcher = .Killed }
+            }
+            .DitherOn(b) => {
+                if c.mac.dither & b != 0 { return .None }
+                c.mac.dither = c.mac.dither | b
+                c.dither = c.dither | b
+            }
+            .DitherOff(b) => {
+                if c.mac.dither & b == 0 || (c.note is .Some(n) && n.dither is .Some(_)) { return .None }
+                c.mac.dither = c.mac.dither ^ b
+                c.dither = c.dither & (c.dither ^ b)
+            }
+            .EvenOn(b) => {
+                if c.mac.even & b != 0 { return .None }
+                c.mac.even = c.mac.even | b
+                c.even = c.even | b
+            }
+            .EvenOff(b) => {
+                if c.mac.even & b == 0 || (c.note is .Some(n) && n.even is .Some(_)) { return .None }
+                c.mac.even = c.mac.even ^ b
+                c.even = c.even & (c.even ^ b)
+            }
+            .PickRate => {
+                c.steady = !c.steady
+                c.mac.rate.steady = c.steady
             }
         }
         .Some(c)
     }
 
     fn check(_m: Self, c: Case, mut out: Vec<verify.FailureId>) {
-        if c.note is .None && (c.tinted || c.mac.night.on != c.night || c.mac.dark.on != c.dark) {
+        if c.note is .None && (c.tinted || c.mac.night.on != c.night || c.mac.dark.on != c.dark || c.mac.dither != c.dither || c.mac.even != c.even) {
             out.push(verify.FailureId.invariant("put back", .Custom("changed with no note")))
         }
         if c.app is .Down && c.watcher is .Done && !(c.note is .None) {
             out.push(verify.FailureId.invariant("put back", .Custom("the watcher stopped early")))
         }
         let end = c
-        for _ in 0..8 {
+        for _ in 0..12 {
             if sanguine.next(.Back, end.note, end.mac) is .Some(s) { take(mut end, s) }
         }
         if !(sanguine.next(.Back, end.note, end.mac) is .None) {
             out.push(verify.FailureId.invariant("put back", .Custom("never finishes")))
         }
-        if end.tinted || end.mac.night.on != c.night || end.mac.dark.on != c.dark {
+        if end.tinted || end.mac.night.on != c.night || end.mac.dark.on != c.dark || end.mac.dither != c.dither || end.mac.even != c.even || end.mac.rate != (sanguine.Rate { steady: c.steady, ours: false }) {
             out.push(verify.FailureId.invariant("put back", .Custom("not as you had it")))
         }
-        let want = aim(c)
-        if !(c.app is .Down) && !(want is .Back) && sanguine.next(want, c.note, c.mac) is .None {
-            let theme = want is .Dark || c.dark
-            // A note that still claims the theme would miss you picking dark yourself.
-            let claimed = c.note is .Some(n) && n.dark is .Some(_)
-            if c.mac.night.on || c.mac.dark.on != theme || claimed != (want is .Dark) || !sanguine.may_tint(c.note) {
+        if !(c.app is .Down) && aim(c) is .Hold(want) && sanguine.next(aim(c), c.note, c.mac) is .None {
+            // A note that still claims a setting would miss you changing it yourself.
+            let (claims, wanted) = match c.note {
+                .Some(n) => ((n.dark is .Some(_), n.dither is .Some(_), n.even is .Some(_)), (want.dark, want.dither, want.even))
+                .None => ((false, false, false), (true, true, true))
+            }
+            let held = !c.mac.night.on && c.mac.dark.on == (want.dark || c.dark) && c.mac.rate.steady == (want.steady || c.steady)
+            let lanes = c.mac.dither == (if want.dither { 0 } else { c.dither }) && c.mac.even == (if want.even { 0 } else { c.even })
+            if !held || !lanes || claims != wanted || !sanguine.may_tint(c.note) {
                 out.push(verify.FailureId.invariant("hold", .Custom("a mode is not in force")))
             }
         }
@@ -216,11 +304,17 @@ priv fn explore(m: PutBack) needs { std.test.Asserts } {
     assert space.states_len() > 1000
 }
 
-test "putting back leaves everything as you had it while Night Shift's schedule turns" { explore(PutBack { night_turns: 3, theme_turns: 0 }) }
+test "putting back leaves everything as you had it while Night Shift's schedule turns" { explore(PutBack { night_turns: 3 }) }
 
-test "putting back leaves everything as you had it while the theme's schedule turns" { explore(PutBack { night_turns: 0, theme_turns: 3 }) }
+test "putting back leaves everything as you had it while the theme's schedule turns" { explore(PutBack { theme_turns: 3 }) }
 
 test "putting back leaves everything as you had it while both schedules turn" { explore(PutBack { night_turns: 1, theme_turns: 1 }) }
+
+test "putting back turns dithering on again at exactly the outputs that had it" { explore(PutBack { dither: 0b11 }) }
+
+test "putting back turns the evenness correction on again at exactly the outputs that had it" { explore(PutBack { even: 0b11 }) }
+
+test "putting back leaves dithering, evenness and the refresh rate as you had them, in any mix" { explore(PutBack { dither: 0b1, even: 0b1, rate: true }) }
 
 // Source: this Mac's Night Shift schedule, 10:00 PM to 9:59 PM, read from macOS.
 test "Night Shift's schedule turns twice a day, across midnight" {
@@ -234,8 +328,8 @@ test "Night Shift's schedule turns twice a day, across midnight" {
 
 /// A Mac whose Night Shift ignores every change, with the note written while a mode was on.
 priv layer StuckNight: sanguine.World {
-    fn mac() -> sanguine.Mac { sanguine.Mac { night: sanguine.Switch { on: false, turn: .None }, dark: sanguine.Switch { on: false, turn: .None } } }
-    fn note() -> Option<sanguine.Note> { .Some(sanguine.Note { night: sanguine.Switch { on: true, turn: .None }, dark: .None, tint: false }) }
+    fn mac() -> sanguine.Mac { sanguine.Mac { night: sanguine.Switch { on: false, turn: .None }, dark: sanguine.Switch { on: false, turn: .None }, dither: 0, even: 0, rate: sanguine.Rate { steady: false, ours: false } } }
+    fn note() -> Option<sanguine.Note> { .Some(sanguine.Note { night: sanguine.Switch { on: true, turn: .None }, dark: .None, tint: false, dither: .None, even: .None }) }
     fn take(step: sanguine.Step) {}
 }
 
@@ -243,4 +337,11 @@ priv layer StuckNight: sanguine.World {
 test "a Night Shift that ignores the change is reported" {
     let done = provide { StuckNight } { sanguine.settle(.Back) }
     assert !done
+}
+
+// Source: the first version of Sanguine is in use, and a crash of it must still be put back after an
+// update. This is the note it wrote on this Mac.
+test "a note from before the comfort switches still reads" {
+    let n = try { std.json.decode<sanguine.Note>("{\"night\":{\"on\":true,\"turn\":{\"count\":41624,\"on\":true}},\"dark\":{\"on\":true,\"turn\":null},\"tint\":true}")? } catch { std.json.Bad { .. } => return assert false }
+    assert n.night.on && n.tint && n.dither is .None && n.even is .None
 }

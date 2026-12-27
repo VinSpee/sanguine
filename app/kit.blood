@@ -47,6 +47,26 @@ pub extern service Sys {
     fn own_filter(invert: u8, gray: u8, night: u8) -> Obj = "MADisplayFilterCopySystemFilter"
     fn filter_blend(f: Obj) -> Nine = "MADisplayFilterGetMatrix"
 
+    /// Takes over the description that `io_named` returns.
+    fn io_find(port: u32, wanted: u64, @ptr mut out: [u32]) -> i32 = "IOServiceGetMatchingServices"
+    fn io_named(class: std.ffi.CStr) -> u64 = "IOServiceMatching"
+    fn io_next(list: u32) -> u32 = "IOIteratorNext"
+    fn io_release(entry: u32) -> i32 = "IOObjectRelease"
+    fn io_get(entry: u32, key: Obj, allocator: u64, options: u32) -> Option<Obj> = "IORegistryEntryCreateCFProperty"
+    fn io_set(entry: u32, key: Obj, value: Obj) -> i32 = "IORegistryEntrySetCFProperty"
+
+    fn displays(most: u32, @ptr mut out: [u32], @ptr mut count: [u32]) -> i32 = "CGGetActiveDisplayList"
+    fn mode_now(display: u32) -> Option<Obj> = "CGDisplayCopyDisplayMode"
+    fn mode_list(display: u32, options: Obj) -> Option<Obj> = "CGDisplayCopyAllDisplayModes"
+    fn mode_width(m: Obj) -> u64 = "CGDisplayModeGetWidth"
+    fn mode_height(m: Obj) -> u64 = "CGDisplayModeGetHeight"
+    fn mode_pixels_wide(m: Obj) -> u64 = "CGDisplayModeGetPixelWidth"
+    fn mode_pixels_high(m: Obj) -> u64 = "CGDisplayModeGetPixelHeight"
+    fn mode_rate(m: Obj) -> f64 = "CGDisplayModeGetRefreshRate"
+    fn mode_usable(m: Obj) -> bool = "CGDisplayModeIsUsableForDesktopGUI"
+    fn set_mode(display: u32, m: Obj, options: u64) -> i32 = "CGDisplaySetDisplayMode"
+    fn own_modes() = "CGRestorePermanentDisplayConfiguration"
+
     fn event_target() -> u64 = "GetApplicationEventTarget"
     fn on_event(target: u64, f: std.ffi.CFn<fn(u64, u64, u64) -> i32>, n: u64, kinds: EventKind, user: u64, out: u64) -> i32 = "InstallEventHandler"
     fn hot_key(code: u32, mods: u32, move id: KeyId, target: u64, options: u32, @ptr mut out: [u64]) -> i32 = "RegisterEventHotKey"
@@ -55,6 +75,7 @@ pub extern service Sys {
     @objc_class("NSString") fn string_class() -> objc.ObjcClass
     @objc_class("NSData") fn data_class() -> objc.ObjcClass
     @objc_class("NSMutableDictionary") fn dictionary_class() -> objc.ObjcClass
+    @objc_class("NSNumber") fn number_class() -> objc.ObjcClass
     @objc_class("NSThread") fn thread_class() -> objc.ObjcClass
     @objc_class("NSTimer") fn timer_class() -> objc.ObjcClass
     @objc_class("NSNotificationCenter") fn center_class() -> objc.ObjcClass
@@ -84,6 +105,8 @@ pub extern service Sys {
     @objc("UTF8String") fn utf8(o: Obj) -> Option<std.ffi.CStr>
     @objc("dataWithBytes:length:") fn data(c: objc.ObjcClass, @ptr x: [f32], bytes: u64) -> Obj
     @objc("isEqualToData:") fn same(o: Obj, other: Obj) -> bool
+    @objc("numberWithBool:") fn number(c: objc.ObjcClass, on: bool) -> Obj
+    @objc("boolValue") fn truth(o: Obj) -> bool
     @objc("timeIntervalSince1970") fn seconds(o: Obj) -> f64
     @objc("mainThread") fn main_thread(c: objc.ObjcClass) -> Obj
     @objc("threadDictionary") fn dictionary(o: Obj) -> Obj

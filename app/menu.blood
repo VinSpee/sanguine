@@ -4,9 +4,9 @@ namespace sanguine.mac
 /// What a menu item does when it is chosen. Its number travels in the item's tag, with the slot and
 /// the value it sets.
 @derive(Copy, Eq)
-priv enum Act { Power, Choose, Peek, Follow, SlotMode, SlotHour, SlotMinute, Leave, Login, Quit }
+priv enum Act { Power, Choose, Peek, Follow, SlotMode, SlotHour, SlotMinute, Leave, Login, Quit, Comfort }
 
-priv const ACTS: [Act; 10] = [.Power, .Choose, .Peek, .Follow, .SlotMode, .SlotHour, .SlotMinute, .Leave, .Login, .Quit]
+priv const ACTS: [Act; 11] = [.Power, .Choose, .Peek, .Follow, .SlotMode, .SlotHour, .SlotMinute, .Leave, .Login, .Quit, .Comfort]
 
 priv fn tag_of(act: Act, slot: u64, value: u64) -> i64 {
     let n: u64 = 0
@@ -115,6 +115,15 @@ priv fn leave_menu(menu: Obj, s: sanguine.Settings) needs { Sys, objc.Runtime } 
     }
 }
 
+priv fn comfort_menu(menu: Obj, s: sanguine.Settings) needs { Sys, objc.Runtime } {
+    let m = submenu(menu, "Comfort switches")
+    if !s.on { note(m, "These work while ${sanguine.NAME} is on") }
+    for i in 0..sanguine.COMFORTS.len() {
+        let c = sanguine.COMFORTS[i]
+        Sys.set_enabled(item(m, c.name(), .Comfort, 0, i, s.comfort.contains(c)), s.on)
+    }
+}
+
 /// `SMAppServiceStatus`: 1 is on, 2 waits for you in System Settings.
 priv fn login_on() -> bool needs { Sys } { Sys.login_status(Sys.login(Sys.login_class())) == 1 }
 
@@ -152,6 +161,7 @@ pub fn fill_menu(menu: Obj) needs { sanguine.World, Sys, objc.Runtime, std.sys.E
     let _ = item(menu, "Follow the schedule", .Follow, 0, 0, s.follow)
     slot_menus(menu, s)
     line(menu)
+    comfort_menu(menu, s)
     leave_menu(menu, s)
     let _ = item(menu, "Open at login", .Login, 0, 0, login_on())
     line(menu)
@@ -183,6 +193,7 @@ pub fn pressed(sender: Obj) needs { sanguine.World, Sys, objc.Runtime, std.sys.E
         .SlotHour => .SlotHour { slot, hour: value.to_u16() }
         .SlotMinute => .SlotMinute { slot, minute: value.to_u16() }
         .Leave => .Leave(words(Sys.carried(sender)))
+        .Comfort => .Comfort(sanguine.COMFORTS[value % sanguine.COMFORTS.len()])
         .Login => return toggle_login()
         .Quit => return Sys.terminate(Sys.app(Sys.app_class()), .None)
     }

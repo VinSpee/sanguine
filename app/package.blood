@@ -9,21 +9,27 @@ Package {
     ]
     ffi: Ffi {
         symbols: [
-            "sanguine_*", "GetApplicationEventTarget",
+            "sanguine_*", "CGDisplayCopyAllDisplayModes", "CGDisplayCopyDisplayMode",
+            "CGDisplayModeGetHeight", "CGDisplayModeGetPixelHeight", "CGDisplayModeGetPixelWidth",
+            "CGDisplayModeGetRefreshRate", "CGDisplayModeGetWidth", "CGDisplayModeIsUsableForDesktopGUI",
+            "CGDisplaySetDisplayMode", "CGGetActiveDisplayList", "CGRestorePermanentDisplayConfiguration",
+            "GetApplicationEventTarget", "IOIteratorNext", "IOObjectRelease",
+            "IORegistryEntryCreateCFProperty", "IORegistryEntrySetCFProperty",
+            "IOServiceGetMatchingServices", "IOServiceMatching",
             "InstallEventHandler", "MADisplayFilterCopySystemFilter", "MADisplayFilterGetMatrix",
             "dlsym", "@indirect", "NSApplication", "NSColor", "NSData", "NSFont",
-            "NSImage", "NSMenu", "NSMenuItem", "NSMutableDictionary", "NSNotificationCenter",
+            "NSImage", "NSMenu", "NSMenuItem", "NSMutableDictionary", "NSNotificationCenter", "NSNumber",
             "NSObject", "NSSlider", "NSStatusBar", "NSString", "NSTextField", "NSThread",
             "NSTimer", "NSView", "NSWorkspace", "RegisterEventHotKey", "SMAppService",
             "URLForApplicationWithBundleIdentifier:", "UTF8String", "activationPolicy", "addItem:",
             "addItemWithTitle:action:keyEquivalent:", "addObserver:selector:name:object:",
-            "addSubview:", "alloc", "autorelease", "bundleIdentifier", "button",
+            "addSubview:", "alloc", "autorelease", "boolValue", "bundleIdentifier", "button",
             "copyPropertyForKey:", "count", "dataWithBytes:length:", "defaultCenter",
             "disabledControlTextColor", "dlopen", "frontmostApplication", "getBlueLightStatus:",
             "imageWithSystemSymbolName:accessibilityDescription:",
             "initWithBytes:length:encoding:", "initWithFrame:",
             "integerValue", "isEqualToData:", "labelColor", "labelWithString:", "lastPathComponent",
-            "localizedName", "mainAppService", "mainThread", "menuFontOfSize:", "new", "notificationCenter",
+            "localizedName", "mainAppService", "mainThread", "menuFontOfSize:", "new", "notificationCenter", "numberWithBool:",
             "objectAtIndex:", "objectForKey:", "openSystemSettingsLoginItems",
             "registerAndReturnError:", "removeAllItems", "removeObjectForKey:", "representedObject", "run",
             "runningApplications", "scheduledTimerWithTimeInterval:target:selector:userInfo:repeats:",
@@ -37,6 +43,6 @@ Package {
             "status", "statusItemWithLength:", "stringByDeletingPathExtension", "superview", "systemStatusBar", "tag",
             "terminate:", "threadDictionary", "timeIntervalSince1970", "unregisterAndReturnError:", "viewWithTag:",
         ]
-        macos: Link { frameworks: ["AppKit", "Carbon", "MediaAccessibility", "ServiceManagement"] }
+        macos: Link { frameworks: ["AppKit", "Carbon", "CoreGraphics", "IOKit", "MediaAccessibility", "ServiceManagement"] }
     }
 }

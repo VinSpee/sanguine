@@ -1,4 +1,4 @@
-/// Night Shift, the theme and the disk behind the put-back rule in `sanguine.next`.
+/// Night Shift, the theme, the comfort switches and the disk behind the put-back rule in `sanguine.next`.
 namespace sanguine.mac
 
 /// The class exists only once its private framework is loaded, so it is looked up by name. A macOS
@@ -53,7 +53,7 @@ priv fn theme_now(night: sanguine.Switch) -> sanguine.Switch needs { Sys, objc.R
 
 priv fn mac_now() -> sanguine.Mac needs { Sys, objc.Runtime, std.sys.Clock } {
     let night = night_now()
-    sanguine.Mac { night, dark: theme_now(night) }
+    sanguine.Mac { night, dark: theme_now(night), dither: outputs_on(DITHER), even: outputs_on(EVEN), rate: rate_now() }
 }
 
 /// What the switch's schedule has it do, or how it stands when it has none.
@@ -66,12 +66,17 @@ pub layer LiveWorld: sanguine.World needs { Sys, objc.Runtime, std.sys.Env, std.
     fn note() -> Option<sanguine.Note> {
         match load_note() {
             .None => .None
-            .Some(.Some(n)) => .Some(n)
+            // An output that this Mac does not have can never be put back, and must not hold the rest up.
+            .Some(.Some(n)) => .Some(sanguine.Note {
+                dither: if n.dither is .Some(d) { .Some(d & outputs(DITHER)) } else { .None }
+                even: if n.even is .Some(e) { .Some(e & outputs(EVEN)) } else { .None }
+                ..n
+            })
             // The file says the settings are ours but not what they were, so they go back to what
-            // their schedules have them do.
+            // their schedules have them do, and dithering and evenness to how macOS starts.
             .Some(.None) => {
                 let mac = mac_now()
-                .Some(sanguine.Note { night: scheduled(mac.night), dark: .Some(scheduled(mac.dark)), tint: true })
+                .Some(sanguine.Note { night: scheduled(mac.night), dark: .Some(scheduled(mac.dark)), tint: true, dither: .Some(outputs(DITHER)), even: .Some(outputs(EVEN) & BUILT_IN) })
             }
         }
     }
@@ -83,6 +88,9 @@ pub layer LiveWorld: sanguine.World needs { Sys, objc.Runtime, std.sys.Env, std.
             }
             .Night(on) => { if night_shift() is .Some(client) { let _ = Sys.set_night(client, on) } }
             .Dark(on) => set_dark(on)
+            .Dither(on) => turn_outputs(DITHER, on)
+            .Even(on) => turn_outputs(EVEN, on)
+            .Steady(on) => { if on { hold_rate() } else { free_rate() } }
             .Erase => std.sys.Fs.remove(note_path()) catch { e => std.sys.Stdio.eprintln("${sanguine.NAME} could not remove its note: $e") }
         }
     }

@@ -1,4 +1,4 @@
-/// The put-back rule for what outlives the app: the screen's colors, Night Shift and the theme.
+/// The put-back rule for the screen's colors, Night Shift, the theme and the comfort switches.
 ///
 /// `next` looks at the Mac and at the note on disk and names the one next step. It keeps nothing in
 /// memory, so a crash between any two steps loses nothing: the watcher or the next launch asks
@@ -23,22 +23,35 @@ pub fn night_turn(from: i64, to: i64, now: i64) -> Turn {
 @derive(Copy, Eq, Hash, Ord, Show, std.Json)
 pub struct Switch { pub on: bool, pub turn: Option<Turn> }
 
-/// What the Mac says now. macOS does not say what colors it shows, so only the note can tell.
+/// Whether every display that can run at 60 Hz does, and whether this process made it so. macOS undoes
+/// that when the process ends, however it ends, so the note does not need it.
 @derive(Copy, Eq, Hash, Ord, Show)
-pub struct Mac { pub night: Switch, pub dark: Switch }
+pub struct Rate { pub steady: bool, pub ours: bool }
+
+/// What the Mac says now. macOS does not say what colors it shows, so only the note can tell.
+/// `dither` and `even` have one bit for each display output that has it on.
+@derive(Copy, Eq, Hash, Ord, Show)
+pub struct Mac { pub night: Switch, pub dark: Switch, pub dither: u8, pub even: u8, pub rate: Rate }
 
 /// The note on disk: how to leave the Mac. It exists exactly while Night Shift is ours. `dark` is
-/// there while the theme is ours too, and `tint` is whether the colors may be.
+/// there while the theme is ours too, and `tint` is whether the colors may be. `dither` and `even` are
+/// there while they are ours, with the outputs to turn back on. A note from before there were comfort
+/// switches has neither, and still reads.
 @derive(Copy, Eq, Hash, Ord, Show, std.Json)
-pub struct Note { pub night: Switch, pub dark: Option<Switch>, pub tint: bool }
+pub struct Note { pub night: Switch, pub dark: Option<Switch>, pub tint: bool, pub dither: Option<u8>, pub even: Option<u8> }
 
-/// `Back` leaves the Mac as you had it. The other two hold it for a mode, `Dark` with the dark theme.
+/// What to hold besides the colors and Night Shift: the dark theme, dithering off, the evenness
+/// correction off, and 60 Hz.
 @derive(Copy, Eq, Hash, Ord, Show)
-pub enum Aim { Back, Plain, Dark }
+pub struct Hold { pub dark: bool = false, pub dither: bool = false, pub even: bool = false, pub steady: bool = false }
+
+/// `Back` leaves the Mac as you had it.
+@derive(Copy, Eq, Hash, Ord, Show)
+pub enum Aim { Back, Hold(Hold) }
 
 /// `Clear` gives the screen its own colors back and only then writes the note it carries.
 @derive(Copy, Eq, Hash, Ord, Show)
-pub enum Step { Write(Note), Clear(Note), Night(bool), Dark(bool), Erase }
+pub enum Step { Write(Note), Clear(Note), Night(bool), Dark(bool), Dither(u8), Even(u8), Steady(bool), Erase }
 
 /// Your setting, brought up to date with what happened while Sanguine held the switch at `ours`. If
 /// it stands the other way, macOS or you moved it. If its schedule turned over, your setting is now
@@ -48,33 +61,67 @@ priv fn refresh(was: Switch, now: Switch, ours: bool) -> Switch {
     Switch { on, turn: now.turn }
 }
 
+/// The outputs to turn back on, or `None` when the setting is not ours. Sanguine only ever turns an
+/// output off, so one that is on was on without it.
+priv fn claim(was: Option<u8>, now: u8, hold: bool) -> Option<u8> {
+    match was {
+        .Some(w) => .Some(w | now)
+        .None => if hold { .Some(now) } else { .None }
+    }
+}
+
 /// Whether the screen's colors may be changed: only while a note on disk says that they are.
 pub fn may_tint(note: Option<Note>) -> bool { if note is .Some(n) { n.tint } else { false } }
 
 /// The next step towards `aim`. `None` means there is nothing left to do.
 pub fn next(aim: Aim, note: Option<Note>, mac: Mac) -> Option<Step> {
+    let back = aim is .Back
+    let hold = if aim is .Hold(h) { h } else { Hold {} }
+    if mac.rate.ours && !hold.steady { return .Some(.Steady(false)) }
     let .Some(old) = note else {
         // The note is written before the first change, never after.
-        if aim is .Back { return .None }
-        return .Some(.Write(Note { night: mac.night, dark: if aim is .Dark { .Some(mac.dark) } else { .None }, tint: true }))
+        if back { return .None }
+        return .Some(.Write(Note {
+            night: mac.night
+            dark: if hold.dark { .Some(mac.dark) } else { .None }
+            tint: true
+            dither: claim(.None, mac.dither, hold.dither)
+            even: claim(.None, mac.even, hold.even)
+        }))
     }
     let dark: Option<Switch> = match old.dark {
         .Some(d) => .Some(refresh(d, mac.dark, true))
-        .None => if aim is .Dark { .Some(mac.dark) } else { .None }
+        .None => if hold.dark { .Some(mac.dark) } else { .None }
     }
-    let n = Note { night: refresh(old.night, mac.night, false), dark, tint: old.tint || !(aim is .Back) }
+    let n = Note {
+        night: refresh(old.night, mac.night, false)
+        dark
+        tint: old.tint || !back
+        dither: claim(old.dither, mac.dither, hold.dither)
+        even: claim(old.even, mac.even, hold.even)
+    }
     // The colors come first, so a setting that macOS will not change cannot leave a tint behind.
-    if aim is .Back && n.tint { return .Some(.Clear(Note { tint: false, ..n })) }
+    if back && n.tint { return .Some(.Clear(Note { tint: false, ..n })) }
     if n != old { return .Some(.Write(n)) }
-    let theme = if aim is .Dark { true } else if n.dark is .Some(d) { d.on } else { mac.dark.on }
+    let theme = if hold.dark { true } else if n.dark is .Some(d) { d.on } else { mac.dark.on }
     if mac.dark.on != theme { return .Some(.Dark(theme)) }
-    let night = aim is .Back && n.night.on
+    let night = back && n.night.on
     if mac.night.on != night { return .Some(.Night(night)) }
-    match aim {
-        .Back => .Some(.Erase)
-        .Plain => if n.dark is .Some(_) { .Some(.Write(Note { dark: .None, ..n })) } else { .None }
-        .Dark => .None
+    let dither = if hold.dither { 0 } else { n.dither ?? mac.dither }
+    if mac.dither != dither { return .Some(.Dither(dither)) }
+    let even = if hold.even { 0 } else { n.even ?? mac.even }
+    if mac.even != even { return .Some(.Even(even)) }
+    if back { return .Some(.Erase) }
+    // What is back as you had it leaves the note, so a change you make to it later is yours.
+    let kept = Note {
+        dark: if hold.dark { n.dark } else { .None }
+        dither: if hold.dither { n.dither } else { .None }
+        even: if hold.even { n.even } else { .None }
+        ..n
     }
+    if kept != n { return .Some(.Write(kept)) }
+    if hold.steady && !mac.rate.steady { return .Some(.Steady(true)) }
+    .None
 }
 
 /// The Mac and the disk, as `settle` needs them.
@@ -84,9 +131,9 @@ pub service World {
     fn take(step: Step)
 }
 
-/// Putting back takes at most clear, refresh, theme, Night Shift and erase. The rest is room for a
-/// schedule that turns over meanwhile. Past that, macOS is refusing a change.
-priv const MOST_STEPS: u64 = 8
+/// Putting back takes at most 60 Hz, clear, refresh, theme, Night Shift, dithering, evenness and erase.
+/// The rest is room for a schedule that turns over meanwhile. Past that, macOS is refusing a change.
+priv const MOST_STEPS: u64 = 12
 
 /// Takes steps until nothing is left to do. False means macOS did not take a change, or the note
 /// could not be written. The note then stays as it is, so a later try can finish.

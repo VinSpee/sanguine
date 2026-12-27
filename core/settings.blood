@@ -13,11 +13,28 @@ pub struct Settings {
     pub dials: Vec<Dials>
     /// Bundle identifiers of the apps to show in true color while they are in front.
     pub leave: Vec<str>
+    /// The comfort switches that are on. They work while Sanguine is on, in every mode. Left out while
+    /// empty, so settings saved before there were any still read.
+    @std.Json(omit_empty) pub comfort: Vec<Comfort>
+}
+
+/// A part of the display's own work that you can switch off.
+@derive(Copy, Eq, Show, std.Json)
+pub enum Comfort { Dither, Even, Steady }
+
+pub const COMFORTS: [Comfort; 3] = [.Dither, .Even, .Steady]
+
+pub fn Comfort.name(c: Comfort) -> str {
+    match c {
+        .Dither => "Stop dithering"
+        .Even => "Stop the evenness correction"
+        .Steady => "Hold 60 Hz"
+    }
 }
 
 /// Off until you turn it on, so the first launch leaves the screen as it is.
 pub fn Settings.start() -> Settings {
-    Settings { on: false, peek: false, follow: true, pick: .None, slots: start_slots(), dials: [m.start() for m in MODES], leave: [] }
+    Settings { on: false, peek: false, follow: true, pick: .None, slots: start_slots(), dials: [m.start() for m in MODES], leave: [], comfort: [] }
 }
 
 /// The settings saved as `text`, or the starting ones when it was damaged or edited into a shape
@@ -39,6 +56,7 @@ pub enum Press {
     SlotHour { slot: u64, hour: u16 }
     SlotMinute { slot: u64, minute: u16 }
     Leave(str)
+    Comfort(Comfort)
 }
 
 /// The mode you or the schedule chose, before the shortcut and the apps left alone.
@@ -59,6 +77,11 @@ pub fn Settings.shown(s: Settings, now: i64, front: str) -> Option<Mode> {
     if !s.on { return .None }
     if s.peek || s.leaves(front) { return .Some(.TrueColor) }
     .Some(s.mode(now))
+}
+
+/// What to hold while `mode` shows.
+pub fn Settings.hold(s: Settings, mode: Mode) -> Hold {
+    Hold { dark: mode.dark(), dither: s.comfort.contains(.Dither), even: s.comfort.contains(.Even), steady: s.comfort.contains(.Steady) }
 }
 
 pub fn Settings.press(mut s: Settings, move press: Press, now: i64) {
@@ -85,6 +108,9 @@ pub fn Settings.press(mut s: Settings, move press: Press, now: i64) {
         }
         .Leave(app) => {
             if s.leave.contains(app) { s.leave.retain { a => a != app } } else { s.leave.push(move app) }
+        }
+        .Comfort(c) => {
+            if s.comfort.contains(c) { s.comfort.retain { x => x != c } } else { s.comfort.push(c) }
         }
     }
 }
