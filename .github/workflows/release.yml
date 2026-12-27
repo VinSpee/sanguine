@@ -34,7 +34,8 @@ jobs:
           path: |
             out/blood-0.0.23
             out/dmg-venv
-          key: dmg-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/blood.sh', 'dmg/requirements.txt') }}
+            ~/.cache/blood
+          key: dmg-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/blood.sh', 'package.lock', 'dmg/requirements.txt') }}
       - run: tools/dmg.sh
       - name: Check that the tag matches the app's version
         if: github.ref_type == 'tag'
