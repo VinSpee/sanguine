@@ -10,6 +10,7 @@ on:
       - brand/**
       - core/**
       - dmg/**
+      - install.sh
       - pkg/**
       - tools/**
       - package.lock
@@ -38,6 +39,13 @@ jobs:
             ~/.cache/blood
           key: dmg-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/blood.sh', 'package.lock', 'dmg/requirements.txt') }}
       - run: tools/dmg.sh
+      - name: Install the image with install.sh
+        env:
+          SANGUINE_DMG: file://${{ github.workspace }}/out/Sanguine.dmg
+        # The script arrives on standard input, as it does from curl.
+        run: |
+          sh < install.sh
+          codesign --verify --deep --strict /Applications/Sanguine.app
       - name: Check that the tag matches the app's version
         if: github.ref_type == 'tag'
         env:
