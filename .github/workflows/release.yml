@@ -1,0 +1,88 @@
+name: release
+
+on:
+  push:
+    tags: ['v*']
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - app/**
+      - brand/**
+      - core/**
+      - dmg/**
+      - install.sh
+      - pkg/**
+      - tools/**
+      - package.lock
+      - workspace.blood
+
+# A canceled release could leave a draft without its file, so only pull request builds are canceled.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# The dmg job runs the project's code, including code from pull requests. Its token can only read, so
+# that code cannot change the repository.
+permissions:
+  contents: read
+
+jobs:
+  dmg:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            out/blood-*
+            out/dmg-venv
+            ~/.cache/blood
+          key: dmg-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/blood.sh', 'package.lock', 'dmg/requirements.txt') }}
+      - run: tools/dmg.sh
+      - name: Install the image with install.sh
+        env:
+          SANGUINE_DMG: file://${{ github.workspace }}/out/Sanguine.dmg
+        # The script arrives on standard input, as it does from curl.
+        run: |
+          sh < install.sh
+          codesign --verify --deep --strict /Applications/Sanguine.app
+      - name: Check that the tag matches the app's version
+        if: github.ref_type == 'tag'
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' out/Sanguine.app/Contents/Info.plist)
+          if [ "$TAG" != "v$version" ]; then
+              echo "::error::Tag $TAG does not match the app's version $version."
+              exit 1
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Sanguine.dmg
+          path: out/Sanguine.dmg
+          if-no-files-found: error
+          retention-days: 7
+
+  release:
+    needs: dmg
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    # Publishing needs write access. This job checks out nothing and runs no project code.
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: Sanguine.dmg
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        # The release stays a draft until the file is in it, and every step is safe to run again,
+        # so a rerun after a failure finishes the same release.
+        run: |
+          gh release view "$TAG" >/dev/null 2>&1 ||
+              gh release create "$TAG" --draft --title "Sanguine ${TAG#v}" --generate-notes --verify-tag
+          gh release upload "$TAG" Sanguine.dmg --clobber
+          gh release edit "$TAG" --draft=false

@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="660" height="500" viewBox="0 0 660 500">
+  <style>
+    @font-face { font-family: "Pixelify Sans"; src: url("../brand/fonts/pixelify-sans.woff2") format("woff2"); font-weight: 400 700; }
+    @font-face { font-family: "Instrument Sans"; src: url("../brand/fonts/instrument-sans.woff2") format("woff2"); font-weight: 400 700; }
+    text { fill: #0B0B0B; }
+    .step { font: 600 20px "Pixelify Sans"; }
+    .say { font: 500 13px "Instrument Sans"; }
+  </style>
+  <image href="drawing.png" width="660" height="500" style="image-rendering: pixelated"/>
+
+  <text class="step" x="330" y="44" text-anchor="middle">1  Drag Sanguine to Applications</text>
+
+  <rect x="26" y="322" width="612" height="160" fill="#0B0B0B"/>
+  <rect x="24" y="320" width="612" height="160" fill="#FFFFFF" stroke="#0B0B0B"/>
+  <text class="step" x="196" y="352">2  Unblock it</text>
+  <text class="say" x="196" y="378">Sanguine has no Apple certificate, so macOS blocks it at first.</text>
+  <text class="say" x="196" y="402">Open Terminal. Drag Unblock Sanguine into its window. Press Return.</text>
+  <text class="say" x="196" y="426">Or open Sanguine and press Done. Then open System Settings,</text>
+  <text class="say" x="196" y="444">Privacy &amp; Security, and press Open Anyway.</text>
+</svg>

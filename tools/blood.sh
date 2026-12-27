@@ -21,4 +21,8 @@ if [ ! -x "$home/blood" ]; then
     rm -rf "$new"
     trap - EXIT
 fi
-BLOOD_STD_STORE="$home/std-store" exec "$home/blood" "$@"
+export BLOOD_STD_STORE="$home/std-store"
+# The compiler refuses to build until its cache holds the packages that package.lock names, and a Mac
+# that never built this project has none. With a full cache this fetches nothing and needs no network.
+[ "${1:-}" = pkg ] || "$home/blood" pkg fetch >/dev/null
+exec "$home/blood" "$@"

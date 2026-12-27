@@ -186,7 +186,7 @@ priv fn plist() -> str {
         ("CFBundleName", sanguine.NAME), ("CFBundleExecutable", sanguine.NAME), ("CFBundleIdentifier", sanguine.BUNDLE_ID)
         ("CFBundleIconFile", sanguine.NAME)
         ("CFBundleShortVersionString", sanguine.VERSION), ("CFBundleVersion", sanguine.VERSION), ("CFBundlePackageType", "APPL")
-        ("LSMinimumSystemVersion", "13.0")
+        ("LSMinimumSystemVersion", "15.0")
     ]
     let rows = ""
     for p in pairs { match p { (k, v) => { rows = "$rows    <key>$k</key><string>$v</string>\n" } } }
