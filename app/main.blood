@@ -15,8 +15,8 @@ pub fn sync() -> bool needs { sanguine.World, Sys, objc.Runtime, std.sys.Env, st
     let (front, _) = front_app()
     let shown = s.shown(now_minute(), front)
     draw_icon(shown)
-    let .Some(mode) = shown else { return sanguine.settle(false) }
-    let held = sanguine.settle(true)
+    let .Some(mode) = shown else { return sanguine.settle(.Back) }
+    let held = sanguine.settle(if mode.dark() { .Dark } else { .Plain })
     let note = sanguine.World.note()
     if !sanguine.may_tint(note) { return false }
     // True color has no sliders, whatever a settings file says.
@@ -49,7 +49,7 @@ pub fn on_wake(me: Obj, cmd: objc.ObjcSel, from: Obj) {
 pub fn on_look(me: Obj, cmd: objc.ObjcSel, from: Obj) { provide { std.Unsafe } { provide { Mac } { let _ = sync() } } }
 
 @c_fn("sanguine_quit")
-pub fn on_quit(me: Obj, cmd: objc.ObjcSel, from: Obj) { provide { std.Unsafe } { provide { Mac } { let _ = sanguine.settle(false) } } }
+pub fn on_quit(me: Obj, cmd: objc.ObjcSel, from: Obj) { provide { std.Unsafe } { provide { Mac } { let _ = sanguine.settle(.Back) } } }
 
 @c_fn("sanguine_key")
 pub fn on_key(call: u64, event: u64, user: u64) -> i32 {
@@ -135,7 +135,7 @@ priv fn watch() needs { sanguine.World, Sys, objc.Runtime, objc.AutoreleasePool,
     let held = std.sys.Fs.lock_path(life())?
     // Half a minute for a macOS that is slow to take a change. The next launch covers the rest.
     for _ in 0..30 {
-        let back = objc.with_autorelease_pool() { sanguine.settle(false) }
+        let back = objc.with_autorelease_pool() { sanguine.settle(.Back) }
         if back { break }
         std.sys.Clock.sleep(std.time.seconds(1))
     }
@@ -172,11 +172,11 @@ priv fn run_app() needs { sanguine.World, Sys, Callbacks, objc.Runtime, objc.Cla
 /// What macOS reports now, for `tools/prove.sh` and for bug reports. macOS does not report the colors
 /// it shows; `tinted` is what the note says of them.
 @derive(std.Json)
-priv struct Report { night: bool, turn: Option<sanguine.Turn>, noted: bool, tinted: bool }
+priv struct Report { night: sanguine.Switch, dark: sanguine.Switch, noted: bool, tinted: bool }
 
 priv fn report() -> str needs { sanguine.World, Sys, objc.Runtime, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Stdio } {
     let (mac, note) = (sanguine.World.mac(), sanguine.World.note())
-    std.json.encode<Report>(Report { night: mac.night, turn: mac.turn, noted: note is .Some(_), tinted: sanguine.may_tint(note) })
+    std.json.encode<Report>(Report { night: mac.night, dark: mac.dark, noted: note is .Some(_), tinted: sanguine.may_tint(note) })
 }
 
 /// The bundle's `Info.plist`, made here so that the name and version have one home.

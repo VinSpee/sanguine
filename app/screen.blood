@@ -1,14 +1,30 @@
-/// The colors every display shows.
+/// The colors every display shows, and the theme.
 namespace sanguine.mac
 
-/// macOS's call for the colors of every display at once. Apple does not document it, and `None` means
-/// this macOS does not have it. What it sets outlives the app and ends when the Mac restarts.
-priv fn color_call() -> Option<u64> needs { Sys } {
+/// One of SkyLight's calls. Apple does not document them, and `None` means this macOS does not have it.
+priv fn skylight(name: std.ffi.CStr) -> Option<u64> needs { Sys } {
     let lazy: i32 = 1
-    match Sys.find(Sys.open_library(c"/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight", lazy), c"SLSSetAccessibilityAdjustments") {
+    match Sys.find(Sys.open_library(c"/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight", lazy), name) {
         0 => .None
         call => .Some(call)
     }
+}
+
+/// Sets the colors of every display at once. They outlive the app and end when the Mac restarts.
+priv fn color_call() -> Option<u64> needs { Sys } { skylight(c"SLSSetAccessibilityAdjustments") }
+
+pub fn dark_now() -> bool needs { Sys } {
+    if skylight(c"SLSGetAppearanceThemeLegacy") is .Some(call) { Sys.is_on(call) } else { false }
+}
+
+/// Whether macOS switches the theme by itself, "Auto" in System Settings.
+pub fn dark_is_auto() -> bool needs { Sys } {
+    if skylight(c"SLSGetAppearanceThemeSwitchesAutomatically") is .Some(call) { Sys.is_on(call) } else { false }
+}
+
+/// Leaves "Auto" as it is.
+pub fn set_dark(on: bool) needs { Sys } {
+    if skylight(c"SLSSetAppearanceThemeLegacy") is .Some(call) { Sys.turn(call, on) }
 }
 
 /// The user's own color filter, or no change at all when they use none.

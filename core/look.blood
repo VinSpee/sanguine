@@ -21,6 +21,9 @@ pub fn Mode.index(m: Mode) -> u64 {
     match m { .TrueColor => 0, .Newsprint => 1, .Dusk => 2, .Lamp => 3, .Candle => 4, .Darkroom => 5 }
 }
 
+/// Whether the mode shows apps in their dark theme. Its page is then dark, not a dim white.
+pub fn Mode.dark(m: Mode) -> bool { m is .Candle | .Darkroom }
+
 /// The two sliders, in percent. `Dial.top` is how far each one goes.
 @derive(Copy, Eq, Show, std.Json)
 pub struct Dials { pub gray: u8, pub dim: u8 }

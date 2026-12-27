@@ -1,4 +1,4 @@
-/// Night Shift and the disk behind the put-back rule in `sanguine.next`.
+/// Night Shift, the theme and the disk behind the put-back rule in `sanguine.next`.
 namespace sanguine.mac
 
 /// The class exists only once its private framework is loaded, so it is looked up by name. A macOS
@@ -25,36 +25,53 @@ priv fn sun_times() -> Option<(i64, i64)> needs { Sys, objc.Runtime, std.sys.Clo
     .Some((local_minute(Sys.seconds(down).to_i64()) % sanguine.DAY, local_minute(Sys.seconds(up).to_i64()) % sanguine.DAY))
 }
 
-priv fn night_now() -> (bool, Option<sanguine.Turn>) needs { Sys, objc.Runtime, std.sys.Clock } {
+priv fn turn_of(times: Option<(i64, i64)>) -> Option<sanguine.Turn> needs { std.sys.Clock } {
+    match times {
+        .Some((from, to)) => .Some(sanguine.night_turn(from, to, now_minute()))
+        .None => .None
+    }
+}
+
+priv fn night_now() -> sanguine.Switch needs { Sys, objc.Runtime, std.sys.Clock } {
+    let unknown = sanguine.Switch { on: false, turn: .None }
     let s = NightStatus { active: false, enabled: false, sun: false, mode: 0, from_h: 0, from_m: 0, to_h: 0, to_m: 0, flags: 0, available: false }
-    let .Some(client) = night_shift() else { return (false, .None) }
-    if !Sys.night_status(client, mut s) { return (false, .None) }
+    let .Some(client) = night_shift() else { return unknown }
+    if !Sys.night_status(client, mut s) { return unknown }
     let times: Option<(i64, i64)> = match s.mode {
         1 => sun_times()
         2 => .Some(((s.from_h * 60 + s.from_m).to_i64(), (s.to_h * 60 + s.to_m).to_i64()))
         _ => .None
     }
-    let turn: Option<sanguine.Turn> = match times {
-        .Some((from, to)) => .Some(sanguine.night_turn(from, to, now_minute()))
-        .None => .None
-    }
-    (s.enabled, turn)
+    sanguine.Switch { on: s.enabled, turn: turn_of(times) }
+}
+
+/// An "Auto" theme follows Night Shift's schedule, or the sun when Night Shift has none.
+priv fn theme_now(night: sanguine.Switch) -> sanguine.Switch needs { Sys, objc.Runtime, std.sys.Clock } {
+    let turn: Option<sanguine.Turn> = if !dark_is_auto() { .None } else if night.turn is .Some(_) { night.turn } else { turn_of(sun_times()) }
+    sanguine.Switch { on: dark_now(), turn }
+}
+
+priv fn mac_now() -> sanguine.Mac needs { Sys, objc.Runtime, std.sys.Clock } {
+    let night = night_now()
+    sanguine.Mac { night, dark: theme_now(night) }
+}
+
+/// What the switch's schedule has it do, or how it stands when it has none.
+priv fn scheduled(s: sanguine.Switch) -> sanguine.Switch {
+    sanguine.Switch { on: match s.turn { .Some(t) => t.on, .None => s.on }, ..s }
 }
 
 pub layer LiveWorld: sanguine.World needs { Sys, objc.Runtime, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Stdio } {
-    fn mac() -> sanguine.Mac {
-        let (night, turn) = night_now()
-        sanguine.Mac { night, turn }
-    }
+    fn mac() -> sanguine.Mac { mac_now() }
     fn note() -> Option<sanguine.Note> {
         match load_note() {
             .None => .None
             .Some(.Some(n)) => .Some(n)
-            // The file says the settings are ours but not what they were: Night Shift goes back to
-            // what its schedule has it do.
+            // The file says the settings are ours but not what they were, so they go back to what
+            // their schedules have them do.
             .Some(.None) => {
-                let (night, turn) = night_now()
-                .Some(sanguine.Note { night: match turn { .Some(t) => t.on, .None => night }, turn, tint: true })
+                let mac = mac_now()
+                .Some(sanguine.Note { night: scheduled(mac.night), dark: .Some(scheduled(mac.dark)), tint: true })
             }
         }
     }
@@ -65,6 +82,7 @@ pub layer LiveWorld: sanguine.World needs { Sys, objc.Runtime, std.sys.Env, std.
                 if unpaint() { write(n) }
             }
             .Night(on) => { if night_shift() is .Some(client) { let _ = Sys.set_night(client, on) } }
+            .Dark(on) => set_dark(on)
             .Erase => std.sys.Fs.remove(note_path()) catch { e => std.sys.Stdio.eprintln("${sanguine.NAME} could not remove its note: $e") }
         }
     }

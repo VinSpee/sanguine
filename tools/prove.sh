@@ -1,6 +1,6 @@
 #!/bin/sh
-# Runs a built app on this Mac and checks that it puts Night Shift and its note back after each way it
-# can end. macOS does not report the colors on the screen, so watch them: they turn amber at each "is
+# Runs a built app on this Mac and checks that it puts Night Shift, the theme and its note back after
+# each way it can end. Start from the light theme to see the theme change too. macOS does not report the colors on the screen, so watch them: they turn amber or orange at each "is
 # on" line and return at each "back" line. It uses settings of its own.
 #
 #   tools/prove.sh ~/Applications/Sanguine.app
@@ -39,15 +39,16 @@ start() {
 }
 stop() { kill "-$1" "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; }
 
-lamp_is_on() { [ "$(field night) $(field noted) $(field tinted)" = "false true true" ]; }
-all_is_back() { [ "$(field night) $(field noted) $(field tinted)" = "$before false false" ]; }
+lamp_is_on() { [ "$(field night.on) $(field dark.on) $(field noted) $(field tinted)" = "false $dark_before true true" ]; }
+candle_is_on() { [ "$(field night.on) $(field dark.on) $(field noted) $(field tinted)" = "false true true true" ]; }
+all_is_back() { [ "$(field night.on) $(field dark.on) $(field noted) $(field tinted)" = "$before $dark_before false false" ]; }
 expect() { # words, check. The app looks at its settings every 5 to 7 seconds.
     for _ in $(seq 12); do
         look
         if "$2"; then echo "ok   $1"; return 0; fi
         sleep 1
     done
-    echo "FAIL $1: Night Shift $(field night), note $(field noted), tint noted $(field tinted)"
+    echo "FAIL $1: Night Shift $(field night.on), dark theme $(field dark.on), note $(field noted), tint noted $(field tinted)"
     failed=1
 }
 cleanup() {
@@ -61,28 +62,32 @@ cleanup() {
 trap cleanup EXIT
 
 look
-before=$(field night)
-echo "Before: Night Shift $before"
+before=$(field night.on) dark_before=$(field dark.on)
+echo "Before: Night Shift $before, dark theme $dark_before"
 
 choose true Lamp; start
 expect "Lamp is on and Night Shift is paused" lamp_is_on
+choose true Candle
+expect "Candle is on with the dark theme" candle_is_on
+choose true Lamp
+expect "Lamp brings your own theme back" lamp_is_on
 choose false Lamp
 expect "off puts everything back" all_is_back
-choose true Lamp
-expect "Lamp is on again" lamp_is_on
+choose true Candle
+expect "Candle is on again" candle_is_on
 stop KILL
 expect "a crash is put back by the watcher" all_is_back
 start
-expect "after a relaunch Lamp is on" lamp_is_on
+expect "after a relaunch Candle is on" candle_is_on
 stop TERM
 expect "an app ended by a signal is put back by the watcher" all_is_back
 start
-expect "Lamp is on once more" lamp_is_on
+expect "Candle is on once more" candle_is_on
 kill -KILL "$watcher"
 stop KILL
 sleep 1
 look
-if lamp_left=$(field noted) && [ "$lamp_left" = true ]; then echo "ok   with the watcher killed too, the note stays"; else echo "FAIL the note is gone"; failed=1; fi
+if [ "$(field noted) $(field dark.on)" = "true true" ]; then echo "ok   with the watcher killed too, the note stays"; else echo "FAIL the note is gone"; failed=1; fi
 choose false Lamp; start
 expect "the next launch puts everything back" all_is_back
 exit "$failed"

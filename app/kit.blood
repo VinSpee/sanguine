@@ -41,6 +41,8 @@ pub extern service Sys {
 
     fn find(library: u64, name: std.ffi.CStr) -> u64 = "dlsym"
     @indirect fn set_colors(fp: u64, wanted: Obj) -> i32
+    @indirect fn is_on(fp: u64) -> bool
+    @indirect fn turn(fp: u64, on: bool)
 
     fn own_filter(invert: u8, gray: u8, night: u8) -> Obj = "MADisplayFilterCopySystemFilter"
     fn filter_blend(f: Obj) -> Nine = "MADisplayFilterGetMatrix"

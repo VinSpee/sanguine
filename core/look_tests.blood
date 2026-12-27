@@ -49,3 +49,9 @@ test "each mode leaves the planned share of blue light" {
         assert left - want[i] < 0.1 && want[i] - left < 0.1
     }
 }
+
+// Source: the captain, "candle and darkroom should change the system theme to dark too".
+test "only Candle and Darkroom use the dark theme" {
+    let want: [bool; 6] = [false, false, false, false, true, true]
+    for i in 0..6 { assert sanguine.MODES[i].dark() == want[i] }
+}

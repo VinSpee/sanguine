@@ -1,8 +1,9 @@
 /// Every order of mode changes, off, quit, crash and relaunch, run against the real `sanguine.next`.
 ///
 /// Source: the ask, "the put-back ... after off, quit, crash and relaunch, checked by machine with
-/// Blood's pkg/verify". The rule: whatever happens, putting back leaves the screen's colors and Night
-/// Shift as they would be if Sanguine had never run.
+/// Blood's pkg/verify". The rule: whatever happens, putting back leaves the screen's colors, Night
+/// Shift and the theme as they would be if Sanguine had never run. The theme joined it when the captain
+/// asked that "candle and darkroom should change the system theme to dark too".
 namespace sanguine.tests
 
 @derive(Copy, Eq, Hash, Ord, Show)
@@ -20,22 +21,22 @@ priv struct Case {
     watcher: Watcher
     /// A launch puts back whatever it finds before it follows the settings.
     launching: bool
-    on: bool
+    want: sanguine.Aim
     /// Whether the screen shows Sanguine's colors.
     tinted: bool
     /// Night Shift as it would be if Sanguine had never run.
     night: bool
+    /// The dark theme, likewise.
+    dark: bool
 }
 
 /// `HalfStep` is a crash after the screen has its colors back and before the note says so.
 @derive(Copy, Eq, Hash, Ord, Show)
-priv enum Event { TurnOn, TurnOff, AppStep, Paint, WatcherStep, HalfStep, Quit, Crash, KillWatcher, Launch, NightTurns, NightOn, NightOff, PowerCut }
+priv enum Event { PlainMode, DarkMode, TurnOff, AppStep, Paint, WatcherStep, HalfStep, Quit, Crash, KillWatcher, Launch, NightTurns, NightOn, NightOff, ThemeTurns, PickDark, PickLight, PowerCut }
 
-/// How many times Night Shift's schedule may turn over in one run: enough for more than a full day.
-priv const TURNS: i64 = 3
-
+/// How many times each schedule may turn over in one run. Three is more than a full day.
 @derive(Copy)
-priv struct PutBack {}
+priv struct PutBack { night_turns: i64, theme_turns: i64 }
 
 priv fn take(mut c: Case, step: sanguine.Step) {
     match step {
@@ -44,37 +45,58 @@ priv fn take(mut c: Case, step: sanguine.Step) {
             c.tinted = false
             c.note = .Some(n)
         }
-        .Night(on) => { c.mac.night = on }
+        .Night(on) => { c.mac.night.on = on }
+        .Dark(on) => { c.mac.dark.on = on }
         .Erase => { c.note = .None }
     }
 }
 
+/// Every way a switch can stand at first. With no turns to come it has no schedule.
+priv fn starts(turns: i64) -> Vec<sanguine.Switch> {
+    let out: Vec<sanguine.Switch> = []
+    for on in [false, true] {
+        out.push(sanguine.Switch { on, turn: .None })
+        if turns > 0 {
+            for asked in [false, true] { out.push(sanguine.Switch { on, turn: .Some(sanguine.Turn { count: 0, on: asked }) }) }
+        }
+    }
+    out
+}
+
+/// The switch after its schedule turned over once more.
+priv fn turned(s: sanguine.Switch, turns: i64) -> Option<sanguine.Switch> {
+    let .Some(t) = s.turn else { return .None }
+    if t.count == turns { return .None }
+    .Some(sanguine.Switch { on: !t.on, turn: .Some(sanguine.Turn { count: t.count + 1, on: !t.on }) })
+}
+
 /// What the app is working towards.
-priv fn aim(c: Case) -> bool { c.on && !c.launching && !(c.app is .Quitting) }
+priv fn aim(c: Case) -> sanguine.Aim { if c.launching || c.app is .Quitting { .Back } else { c.want } }
 
 impl verify.Named<Event> for PutBack {
     fn action_name(_m: Self, a: Event) -> str { "$a" }
 }
 
 impl verify.Model<Case, Event> for PutBack {
-    fn init(_m: Self, mut out: Vec<Case>) {
-        for night in [false, true] {
-            for turn in [Option<sanguine.Turn>.None, .Some(sanguine.Turn { count: 0, on: false }), .Some(sanguine.Turn { count: 0, on: true })] {
-                out.push(Case { mac: sanguine.Mac { night, turn }, note: .None, app: .Down, watcher: .Done, launching: false, on: false, tinted: false, night })
+    fn init(m: Self, mut out: Vec<Case>) {
+        for night in starts(m.night_turns) {
+            for dark in starts(m.theme_turns) {
+                out.push(Case { mac: sanguine.Mac { night, dark }, note: .None, app: .Down, watcher: .Done, launching: false, want: .Back, tinted: false, night: night.on, dark: dark.on })
             }
         }
     }
 
     fn actions(_m: Self, _c: Case, mut out: Vec<Event>) {
-        for e in [Event.TurnOn, .TurnOff, .AppStep, .Paint, .WatcherStep, .HalfStep, .Quit, .Crash, .KillWatcher, .Launch, .NightTurns, .NightOn, .NightOff, .PowerCut] { out.push(e) }
+        for e in [Event.PlainMode, .DarkMode, .TurnOff, .AppStep, .Paint, .WatcherStep, .HalfStep, .Quit, .Crash, .KillWatcher, .Launch, .NightTurns, .NightOn, .NightOff, .ThemeTurns, .PickDark, .PickLight, .PowerCut] { out.push(e) }
     }
 
-    fn step(_m: Self, c0: Case, a: Event) -> Option<Case> {
+    fn step(m: Self, c0: Case, a: Event) -> Option<Case> {
         let c = c0
         let watching = c.app is .Down && c.watcher is .Waiting | .Working
         match a {
-            .TurnOn => { if c.app is .Up && !c.on { c.on = true } else { return .None } }
-            .TurnOff => { if c.app is .Up && c.on { c.on = false } else { return .None } }
+            .PlainMode => { if c.app is .Up && !(c.want is .Plain) { c.want = .Plain } else { return .None } }
+            .DarkMode => { if c.app is .Up && !(c.want is .Dark) { c.want = .Dark } else { return .None } }
+            .TurnOff => { if c.app is .Up && !(c.want is .Back) { c.want = .Back } else { return .None } }
             .AppStep => {
                 if c.app is .Down { return .None }
                 match sanguine.next(aim(c), c.note, c.mac) {
@@ -85,12 +107,12 @@ impl verify.Model<Case, Event> for PutBack {
                 }
             }
             .Paint => {
-                if c.app is .Down || !aim(c) || c.tinted || !sanguine.may_tint(c.note) { return .None }
+                if c.app is .Down || aim(c) is .Back || c.tinted || !sanguine.may_tint(c.note) { return .None }
                 c.tinted = true
             }
             .WatcherStep => {
                 if !watching { return .None }
-                match sanguine.next(false, c.note, c.mac) {
+                match sanguine.next(.Back, c.note, c.mac) {
                     .Some(s) => { c.watcher = .Working; take(mut c, s) }
                     .None => { c.watcher = .Done }
                 }
@@ -99,7 +121,7 @@ impl verify.Model<Case, Event> for PutBack {
                 if !(c.app is .Down) && sanguine.next(aim(c), c.note, c.mac) is .Some(.Clear(_)) {
                     c.app = .Down
                     c.launching = false
-                } else if watching && sanguine.next(false, c.note, c.mac) is .Some(.Clear(_)) {
+                } else if watching && sanguine.next(.Back, c.note, c.mac) is .Some(.Clear(_)) {
                     c.watcher = .Killed
                 } else { return .None }
                 c.tinted = false
@@ -119,24 +141,37 @@ impl verify.Model<Case, Event> for PutBack {
                 c.launching = true
             }
             .NightTurns => {
-                let .Some(t) = c.mac.turn else { return .None }
-                if t.count == TURNS { return .None }
-                c.mac.turn = .Some(sanguine.Turn { count: t.count + 1, on: !t.on })
-                c.mac.night = !t.on
-                c.night = !t.on
+                let .Some(now) = turned(c.mac.night, m.night_turns) else { return .None }
+                c.mac.night = now
+                c.night = now.on
             }
             .NightOn => {
-                if c.mac.night { return .None }
-                c.mac.night = true
+                if c.mac.night.on { return .None }
+                c.mac.night.on = true
                 c.night = true
             }
             .NightOff => {
-                if !c.mac.night || !(c.note is .None) { return .None }
-                c.mac.night = false
+                if !c.mac.night.on || !(c.note is .None) { return .None }
+                c.mac.night.on = false
                 c.night = false
             }
+            .ThemeTurns => {
+                let .Some(now) = turned(c.mac.dark, m.theme_turns) else { return .None }
+                c.mac.dark = now
+                c.dark = now.on
+            }
+            .PickLight => {
+                if !c.mac.dark.on { return .None }
+                c.mac.dark.on = false
+                c.dark = false
+            }
+            .PickDark => {
+                if c.mac.dark.on || (c.note is .Some(n) && n.dark is .Some(_)) { return .None }
+                c.mac.dark.on = true
+                c.dark = true
+            }
             .PowerCut => {
-                // macOS starts again with its own colors and keeps Night Shift's setting.
+                // macOS starts again with its own colors and keeps the other two settings.
                 c.tinted = false
                 c.app = .Down
                 c.launching = false
@@ -147,7 +182,7 @@ impl verify.Model<Case, Event> for PutBack {
     }
 
     fn check(_m: Self, c: Case, mut out: Vec<verify.FailureId>) {
-        if c.note is .None && (c.tinted || c.mac.night != c.night) {
+        if c.note is .None && (c.tinted || c.mac.night.on != c.night || c.mac.dark.on != c.dark) {
             out.push(verify.FailureId.invariant("put back", .Custom("changed with no note")))
         }
         if c.app is .Down && c.watcher is .Done && !(c.note is .None) {
@@ -155,25 +190,37 @@ impl verify.Model<Case, Event> for PutBack {
         }
         let end = c
         for _ in 0..8 {
-            if sanguine.next(false, end.note, end.mac) is .Some(s) { take(mut end, s) }
+            if sanguine.next(.Back, end.note, end.mac) is .Some(s) { take(mut end, s) }
         }
-        if !(sanguine.next(false, end.note, end.mac) is .None) {
+        if !(sanguine.next(.Back, end.note, end.mac) is .None) {
             out.push(verify.FailureId.invariant("put back", .Custom("never finishes")))
         }
-        if end.tinted || end.mac.night != c.night {
+        if end.tinted || end.mac.night.on != c.night || end.mac.dark.on != c.dark {
             out.push(verify.FailureId.invariant("put back", .Custom("not as you had it")))
         }
-        if !(c.app is .Down) && aim(c) && sanguine.next(true, c.note, c.mac) is .None && (c.mac.night || !sanguine.may_tint(c.note)) {
-            out.push(verify.FailureId.invariant("hold", .Custom("a mode is not in force")))
+        let want = aim(c)
+        if !(c.app is .Down) && !(want is .Back) && sanguine.next(want, c.note, c.mac) is .None {
+            let theme = want is .Dark || c.dark
+            // A note that still claims the theme would miss you picking dark yourself.
+            let claimed = c.note is .Some(n) && n.dark is .Some(_)
+            if c.mac.night.on || c.mac.dark.on != theme || claimed != (want is .Dark) || !sanguine.may_tint(c.note) {
+                out.push(verify.FailureId.invariant("hold", .Custom("a mode is not in force")))
+            }
         }
     }
 }
 
-test "putting back always leaves the colors and Night Shift as you had them" {
-    let sp = verify.spec<PutBack, Case, Event>(PutBack {})
+priv fn explore(m: PutBack) needs { std.test.Asserts } {
+    let sp = verify.spec<PutBack, Case, Event>(m)
     let space = sp.explore(.{ name: "put back", max_states: .Some(2_000_000) })
     assert space.states_len() > 1000
 }
+
+test "putting back leaves everything as you had it while Night Shift's schedule turns" { explore(PutBack { night_turns: 3, theme_turns: 0 }) }
+
+test "putting back leaves everything as you had it while the theme's schedule turns" { explore(PutBack { night_turns: 0, theme_turns: 3 }) }
+
+test "putting back leaves everything as you had it while both schedules turn" { explore(PutBack { night_turns: 1, theme_turns: 1 }) }
 
 // Source: this Mac's Night Shift schedule, 10:00 PM to 9:59 PM, read from macOS.
 test "Night Shift's schedule turns twice a day, across midnight" {
@@ -187,13 +234,13 @@ test "Night Shift's schedule turns twice a day, across midnight" {
 
 /// A Mac whose Night Shift ignores every change, with the note written while a mode was on.
 priv layer StuckNight: sanguine.World {
-    fn mac() -> sanguine.Mac { sanguine.Mac { night: false, turn: .None } }
-    fn note() -> Option<sanguine.Note> { .Some(sanguine.Note { night: true, turn: .None, tint: false }) }
+    fn mac() -> sanguine.Mac { sanguine.Mac { night: sanguine.Switch { on: false, turn: .None }, dark: sanguine.Switch { on: false, turn: .None } } }
+    fn note() -> Option<sanguine.Note> { .Some(sanguine.Note { night: sanguine.Switch { on: true, turn: .None }, dark: .None, tint: false }) }
     fn take(step: sanguine.Step) {}
 }
 
 // Source: the menu tells you when macOS refused a change, and only then.
 test "a Night Shift that ignores the change is reported" {
-    let done = provide { StuckNight } { sanguine.settle(false) }
+    let done = provide { StuckNight } { sanguine.settle(.Back) }
     assert !done
 }
