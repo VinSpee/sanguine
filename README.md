@@ -51,6 +51,14 @@ To do it without Terminal, open Sanguine once and press Done. Then open System S
 
 To uninstall, turn off Open at login, quit from the menu, and delete the app and `~/Library/Application Support/Sanguine`.
 
+### With one command
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/VinSpee/sanguine/main/install.sh | sh
+```
+
+The script downloads the same disk image, copies Sanguine to Applications and opens it. There is no unblock step, because macOS does not put the quarantine mark on a file that curl downloads.
+
 ### Build it yourself
 
 You also need Apple's command line developer tools.
