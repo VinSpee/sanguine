@@ -368,6 +368,7 @@ canvas {
 }
 
 .btn {
+  display: inline-block;
   padding: 9px 16px;
   border: 1px solid var(--border);
   background: var(--surface);
@@ -388,41 +389,6 @@ canvas {
 .btn-main:hover {
   background: var(--surface);
   color: var(--ink);
-}
-
-.cmd-row {
-  display: flex;
-  max-width: 100%;
-  width: fit-content;
-  margin: 0 0 16px;
-}
-
-.cmd-code {
-  margin: 0;
-  padding: 12px 16px;
-  min-width: 0;
-  overflow-x: auto;
-  background: var(--ground);
-  border: 1px solid var(--border);
-  font-family: var(--font-mono);
-  font-size: 0.9375rem;
-  line-height: 1.6;
-}
-
-.cmd-code code {
-  font-size: 1em;
-  overflow-wrap: normal;
-}
-
-.btn-copy {
-  display: none;
-  flex: none;
-  min-width: 5.5em;
-  margin-left: -1px;
-}
-
-.can-copy .btn-copy {
-  display: block;
 }
 
 /* Interactive app menu drawing */
@@ -1046,14 +1012,6 @@ canvas {
     animation-name: dither-again;
     animation-delay: 0ms;
   }
-
-  .open .cmd-code span {
-    display: inline-block;
-    animation: type 700ms steps(40) backwards;
-  }
-
-  .open .cmd-code span:nth-child(2) { animation: type 220ms steps(11) 750ms backwards; }
-  .open .cmd-code span:nth-child(3) { animation: type 280ms steps(16) 1020ms backwards; }
 
   .open .spec-row dt {
     animation: type 420ms steps(14) backwards;
