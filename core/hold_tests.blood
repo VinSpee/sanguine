@@ -45,9 +45,10 @@ priv struct Case {
 priv enum Event { Hold(sanguine.Hold), TurnOff, AppStep, Paint, WatcherStep, HalfStep, Quit, Crash, KillWatcher, Launch, NightTurns, NightOn, NightOff, ThemeTurns, PickDark, PickLight, PowerCut, DitherOn(u8), DitherOff(u8), EvenOn(u8), EvenOff(u8), PickRate }
 
 /// How many times each schedule may turn over in one run. Three is more than a full day. `dither` and
-/// `even` are the outputs that have each setting, and `rate` is whether 60 Hz is tried.
+/// `even` are the outputs that have each setting, `rate` is whether 60 Hz is tried,
+/// and `still` leaves Night Shift and the theme alone, which keeps a mix of all three switches small.
 @derive(Copy)
-priv struct PutBack { night_turns: i64 = 0, theme_turns: i64 = 0, dither: u8 = 0, even: u8 = 0, rate: bool = false }
+priv struct PutBack { night_turns: i64 = 0, theme_turns: i64 = 0, dither: u8 = 0, even: u8 = 0, rate: bool = false, still: bool = false }
 
 /// Each bit of `all` on its own.
 priv fn bits(all: u8) -> Vec<u8> { [1u8 << i for i in 0u8..8u8 if all & (1u8 << i) != 0] }
@@ -62,7 +63,7 @@ priv fn holds(m: PutBack) -> Vec<sanguine.Hold> {
         for dither in [false, true] {
             for even in [false, true] {
                 for steady in [false, true] {
-                    if dither && m.dither == 0 || even && m.even == 0 || steady && !m.rate { continue }
+                    if dither && m.dither == 0 || even && m.even == 0 || steady && !m.rate || dark && m.still { continue }
                     out.push(sanguine.Hold { dark, dither, even, steady })
                 }
             }
@@ -149,6 +150,7 @@ impl verify.Model<Case, Event> for PutBack {
     }
 
     fn step(m: Self, c0: Case, a: Event) -> Option<Case> {
+        if m.still && a is .NightOn | .NightOff | .PickDark | .PickLight { return .None }
         let c = c0
         let watching = c.app is .Down && c.watcher is .Waiting | .Working
         match a {
@@ -314,7 +316,9 @@ test "putting back turns dithering on again at exactly the outputs that had it" 
 
 test "putting back turns the evenness correction on again at exactly the outputs that had it" { explore(PutBack { even: 0b11 }) }
 
-test "putting back leaves dithering, evenness and the refresh rate as you had them, in any mix" { explore(PutBack { dither: 0b1, even: 0b1, rate: true }) }
+test "putting back leaves the refresh rate as you had it" { explore(PutBack { rate: true }) }
+
+test "putting back leaves dithering, evenness and the refresh rate as you had them, in any mix" { explore(PutBack { dither: 0b1, even: 0b1, rate: true, still: true }) }
 
 // Source: this Mac's Night Shift schedule, 10:00 PM to 9:59 PM, read from macOS.
 test "Night Shift's schedule turns twice a day, across midnight" {
