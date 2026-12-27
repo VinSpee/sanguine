@@ -11,5 +11,8 @@ if [ -z "$found" ]; then
     echo "Sanguine is not in Applications yet. Drag it there, then run this again."
     exit 1
 fi
-open "$found"
+if ! open "$found"; then
+    echo "macOS did not open $found. Open it from Applications."
+    exit 1
+fi
 echo "Sanguine is open. Look for the drop in the menu bar."
