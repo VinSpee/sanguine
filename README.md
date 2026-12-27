@@ -39,13 +39,15 @@ You need a Mac with Apple silicon and macOS 15 or later.
 2. Drag Sanguine to Applications.
 3. Open Terminal, drag **Unblock Sanguine** from the disk image into the Terminal window, and press Return.
 
-Sanguine is not signed with an Apple certificate, so macOS refuses to open a downloaded copy. Step 3 removes the quarantine mark that macOS put on the app, then opens it. The script runs one command, which you can type instead:
+Sanguine is not signed with an Apple certificate, so macOS refuses to open a downloaded copy. If you open it before step 3, macOS says that "Sanguine" was not opened. Press Done, not Move to Trash. Opening Unblock Sanguine with a double-click gets the same message, which is why step 3 goes through Terminal.
+
+Step 3 removes the quarantine mark that macOS put on the app, then opens it. Look for the drop in the menu bar. The script runs one command, which you can type instead:
 
 ```sh
 xattr -dr com.apple.quarantine /Applications/Sanguine.app
 ```
 
-To do it without Terminal, open Sanguine once. When macOS blocks it, open System Settings, choose Privacy & Security, press Open Anyway, and enter your password.
+To do it without Terminal, open Sanguine once and press Done. Then open System Settings, choose Privacy & Security, press Open Anyway, and enter your password.
 
 To uninstall, turn off Open at login, quit from the menu, and delete the app and `~/Library/Application Support/Sanguine`.
 
