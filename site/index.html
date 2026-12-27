@@ -1,0 +1,311 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sanguine: six modes, one menu, no window</title>
+  <meta name="description" content="Sanguine is a menu bar app for the Mac that tints, grays and dims the whole screen.">
+  <link rel="icon" type="image/svg+xml" href="favicon.svg">
+  <link rel="preload" href="fonts/pixelify-sans.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="fonts/instrument-sans.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <svg class="sr-svg" width="0" height="0" aria-hidden="true" focusable="false">
+    <defs>
+      <filter id="sg-filter" color-interpolation-filters="linearRGB">
+        <feColorMatrix id="sg-matrix" type="matrix" values="1 0 0 0 0 0 1 0 0 0 0 0 1 0 0 0 0 0 1 0"/>
+      </filter>
+      <pattern id="sg-checker" width="2" height="2" patternUnits="userSpaceOnUse">
+        <path d="M0 0h1v1h-1zM1 1h1v1h-1z" fill="#CC0000"/>
+      </pattern>
+    </defs>
+  </svg>
+
+  <canvas id="desk" aria-hidden="true"></canvas>
+
+  <div class="page-tint" id="page-tint">
+    <a class="skip-link" href="#main">Skip to content</a>
+
+    <header class="menubar">
+      <div class="menubar-inner">
+        <a class="brand-lockup" href="#top" id="top">
+          <svg class="brand-mark" viewBox="0 0 16 16" width="22" height="22" shape-rendering="crispEdges" aria-hidden="true">
+            <path d="M7 0h2v2h-2zM6 2h1v2h-1zM9 2h1v2h-1zM5 4h1v2h-1zM10 4h1v2h-1zM4 6h1v1h-1zM11 6h1v1h-1zM3 7h1v2h-1zM12 7h1v2h-1zM2 9h1v4h-1zM13 9h1v4h-1zM3 13h1v1h-1zM12 13h1v1h-1zM4 14h2v1h-2zM10 14h2v1h-2zM6 15h4v1h-4z" fill="currentColor"/>
+            <path d="M4 8h8v4h-8zM3 9h10v3h-10z" fill="url(#sg-checker)"/>
+            <path d="M3 12h10v1h-10zM4 13h8v1h-8zM6 14h4v1h-4z" fill="#CC0000"/>
+          </svg>
+          <span class="wordmark">Sanguine</span>
+        </a>
+
+        <nav class="menubar-nav" aria-label="Page sections">
+          <a href="#modes">Modes</a>
+          <a href="#comfort">Comfort</a>
+          <a href="#install">Install</a>
+          <a href="#how-it-works">How it works</a>
+          <a href="#limits">Limits</a>
+        </nav>
+        <a class="source-link" href="https://github.com/VinSpee/sanguine">Source on GitHub</a>
+      </div>
+    </header>
+
+    <main id="main" class="desktop">
+      <section class="hero-grid" aria-labelledby="hero-heading">
+        <div class="window hero-window">
+          <div class="window-titlebar" aria-hidden="true">
+            <span class="window-title">About Sanguine</span>
+          </div>
+          <div class="window-body">
+            <div class="hero-top">
+              <h1 id="hero-heading" class="hook"><span>Six modes.</span> <span>One menu.</span> <span>No window.</span></h1>
+              <div class="hero-mark" aria-hidden="true">
+                <svg viewBox="0 0 16 16" shape-rendering="crispEdges">
+                  <path d="M7 0h2v2h-2zM6 2h1v2h-1zM9 2h1v2h-1zM5 4h1v2h-1zM10 4h1v2h-1zM4 6h1v1h-1zM11 6h1v1h-1zM3 7h1v2h-1zM12 7h1v2h-1zM2 9h1v4h-1zM13 9h1v4h-1zM3 13h1v1h-1zM12 13h1v1h-1zM4 14h2v1h-2zM10 14h2v1h-2zM6 15h4v1h-4z" fill="currentColor"/>
+                  <path d="M4 8h8v4h-8zM3 9h10v3h-10z" fill="url(#sg-checker)"/>
+                  <path d="M3 12h10v1h-10zM4 13h8v1h-8zM6 14h4v1h-4z" fill="#CC0000"/>
+                </svg>
+                <canvas id="drop" width="64" height="64"></canvas>
+              </div>
+            </div>
+            <p class="lead">Sanguine tints, grays and dims your whole Mac screen from the menu bar.</p>
+            <p class="schedule-line steady" data-longest="You picked True color. It lasts until 10:00 PM."><span data-sg-now>Newsprint from 7:00 AM, Lamp from 7:00 PM, Candle from 10:00 PM.</span></p>
+            <noscript>
+              <p class="noscript-note">The menu on this page needs JavaScript. Everything else reads without it.</p>
+            </noscript>
+            <p class="hero-actions">
+              <a class="btn btn-main" href="https://github.com/VinSpee/sanguine/releases/latest/download/Sanguine.dmg">Download for Mac</a>
+            </p>
+          </div>
+        </div>
+
+        <aside class="menu-stage" aria-label="A working drawing of the menu">
+          <div class="menu-bar-strip" aria-hidden="true">
+            <span class="menu-bar-glyph" data-sg-glyph="on">
+              <svg class="glyph-svg glyph-off" viewBox="0 0 16 16" width="16" height="16" shape-rendering="crispEdges">
+                <path d="M7 0h2v2h-2zM6 2h1v2h-1zM9 2h1v2h-1zM5 4h1v2h-1zM10 4h1v2h-1zM4 6h1v1h-1zM11 6h1v1h-1zM3 7h1v2h-1zM12 7h1v2h-1zM2 9h1v4h-1zM13 9h1v4h-1zM3 13h1v1h-1zM12 13h1v1h-1zM4 14h2v1h-2zM10 14h2v1h-2zM6 15h4v1h-4z" fill="currentColor"/>
+              </svg>
+              <svg class="glyph-svg glyph-peek" viewBox="0 0 16 16" width="16" height="16" shape-rendering="crispEdges">
+                <path d="M7 0h2v2h-2zM6 2h1v2h-1zM9 2h1v2h-1zM5 4h1v2h-1zM10 4h1v2h-1zM4 6h1v1h-1zM11 6h1v1h-1zM3 7h1v2h-1zM12 7h1v2h-1zM2 9h1v4h-1zM13 9h1v4h-1zM3 13h1v1h-1zM12 13h1v1h-1zM4 14h2v1h-2zM10 14h2v1h-2zM6 15h4v1h-4zM4 8h1v1h-1zM6 8h1v1h-1zM8 8h1v1h-1zM10 8h1v1h-1zM3 9h1v1h-1zM5 9h1v1h-1zM7 9h1v1h-1zM9 9h1v1h-1zM11 9h1v1h-1zM4 10h1v1h-1zM6 10h1v1h-1zM8 10h1v1h-1zM10 10h1v1h-1zM12 10h1v1h-1zM3 11h1v1h-1zM5 11h1v1h-1zM7 11h1v1h-1zM9 11h1v1h-1zM11 11h1v1h-1zM4 12h1v1h-1zM6 12h1v1h-1zM8 12h1v1h-1zM10 12h1v1h-1zM12 12h1v1h-1zM5 13h1v1h-1zM7 13h1v1h-1zM9 13h1v1h-1zM11 13h1v1h-1zM6 14h1v1h-1zM8 14h1v1h-1z" fill="currentColor"/>
+              </svg>
+              <svg class="glyph-svg glyph-on" viewBox="0 0 16 16" width="16" height="16" shape-rendering="crispEdges">
+                <path d="M7 0h2v2h-2zM6 2h4v2h-4zM5 4h6v2h-6zM4 6h8v1h-8zM3 7h10v2h-10zM2 9h12v4h-12zM3 13h10v1h-10zM4 14h8v1h-8zM6 15h4v1h-4z" fill="currentColor"/>
+              </svg>
+            </span>
+            <span class="menu-bar-clock" data-sg-clock>7:00 PM</span>
+          </div>
+
+          <div class="sg-menu" role="group" aria-label="Sanguine's menu">
+            <button type="button" class="menu-item menu-power" data-sg-act="power" aria-pressed="true">
+              <span class="menu-power-label">Sanguine</span>
+              <span class="menu-switch" aria-hidden="true"></span>
+            </button>
+            <div class="menu-note steady" data-longest="True color until you press the shortcut again"><span data-sg-status>True color</span></div>
+
+            <hr class="menu-rule">
+
+            <button type="button" class="menu-item" data-sg-mode="true" aria-pressed="true">True color</button>
+            <button type="button" class="menu-item" data-sg-mode="newsprint" aria-pressed="false">Newsprint</button>
+            <button type="button" class="menu-item" data-sg-mode="dusk" aria-pressed="false">Dusk</button>
+            <button type="button" class="menu-item" data-sg-mode="lamp" aria-pressed="false">Lamp</button>
+            <button type="button" class="menu-item" data-sg-mode="candle" aria-pressed="false">Candle</button>
+            <button type="button" class="menu-item" data-sg-mode="darkroom" aria-pressed="false">Darkroom</button>
+
+            <hr class="menu-rule">
+
+            <button type="button" class="menu-item" data-sg-act="peek" aria-pressed="false">
+              <span>Show true color</span>
+              <kbd>⌃⌥⌘0</kbd>
+            </button>
+
+            <div class="menu-slider-row">
+              <label for="sg-gray">Gray</label>
+              <input id="sg-gray" type="range" min="0" max="100" value="0" data-sg-dial="gray">
+              <output for="sg-gray" data-sg-out="gray">0</output>
+            </div>
+            <div class="menu-slider-row">
+              <label for="sg-dim">Dimming</label>
+              <input id="sg-dim" type="range" min="0" max="90" value="0" data-sg-dial="dim">
+              <output for="sg-dim" data-sg-out="dim">0</output>
+            </div>
+
+            <hr class="menu-rule">
+
+            <button type="button" class="menu-item" data-sg-act="follow" aria-pressed="true">Follow the schedule</button>
+            <ul class="menu-note menu-slots">
+              <li>7:00 AM: Newsprint</li>
+              <li>7:00 PM: Lamp</li>
+              <li>10:00 PM: Candle</li>
+            </ul>
+
+            <hr class="menu-rule">
+
+            <a class="menu-item menu-link" href="#comfort">
+              <span>Comfort switches</span>
+              <svg class="menu-chevron" viewBox="0 0 8 8" width="8" height="8" shape-rendering="crispEdges" aria-hidden="true"><path d="M2 0h1v8h-1zM3 1h1v6h-1zM4 2h1v4h-1zM5 3h1v2h-1z" fill="currentColor"/></svg>
+            </a>
+            <button type="button" class="menu-item" data-sg-act="quit">Quit and put your screen back</button>
+          </div>
+        </aside>
+      </section>
+
+      <section id="modes" class="window" aria-labelledby="modes-heading">
+        <div class="window-titlebar">
+          <h2 class="window-title" id="modes-heading">Six modes</h2>
+        </div>
+        <div class="window-body">
+          <p class="prose">What white becomes in each mode, in percent of red, green and blue. Pick one to try it on this page.</p>
+
+          <div class="modes-grid" role="group" aria-label="Choose a Sanguine mode">
+            <button type="button" class="mode-tile" data-sg-mode="true" aria-pressed="true">
+              <span class="mode-swatch" aria-hidden="true"></span>
+              <span class="mode-name">True color</span>
+              <span class="mode-rgb">100, 100, 100</span>
+              <span class="mode-meta">Gray 0</span>
+            </button>
+            <button type="button" class="mode-tile" data-sg-mode="newsprint" aria-pressed="false">
+              <span class="mode-swatch" aria-hidden="true"></span>
+              <span class="mode-name">Newsprint</span>
+              <span class="mode-rgb">96, 88, 76</span>
+              <span class="mode-meta">Gray 100</span>
+              <span class="mode-meta">From 7:00 AM</span>
+            </button>
+            <button type="button" class="mode-tile" data-sg-mode="dusk" aria-pressed="false">
+              <span class="mode-swatch" aria-hidden="true"></span>
+              <span class="mode-name">Dusk</span>
+              <span class="mode-rgb">100, 79, 53</span>
+              <span class="mode-meta">Gray 50</span>
+            </button>
+            <button type="button" class="mode-tile" data-sg-mode="lamp" aria-pressed="false">
+              <span class="mode-swatch" aria-hidden="true"></span>
+              <span class="mode-name">Lamp</span>
+              <span class="mode-rgb">100, 70, 35</span>
+              <span class="mode-meta">Gray 100</span>
+              <span class="mode-meta">From 7:00 PM</span>
+            </button>
+            <button type="button" class="mode-tile" data-sg-mode="candle" aria-pressed="false">
+              <span class="mode-swatch" aria-hidden="true"></span>
+              <span class="mode-name">Candle</span>
+              <span class="mode-rgb">70, 38, 0</span>
+              <span class="mode-meta">Gray 100</span>
+              <span class="mode-meta">From 10:00 PM</span>
+              <span class="mode-meta">Dark theme</span>
+            </button>
+            <button type="button" class="mode-tile" data-sg-mode="darkroom" aria-pressed="false">
+              <span class="mode-swatch" aria-hidden="true"></span>
+              <span class="mode-name">Darkroom</span>
+              <span class="mode-rgb">80, 0, 0</span>
+              <span class="mode-meta">Gray 100</span>
+              <span class="mode-meta">Dark theme</span>
+            </button>
+          </div>
+
+          <p class="prose">A mode you pick lasts until the next scheduled time. The menu also holds the schedule and a list of apps to leave alone.</p>
+        </div>
+      </section>
+
+      <section id="comfort" class="window" aria-labelledby="comfort-heading">
+        <div class="window-titlebar">
+          <h2 class="window-title" id="comfort-heading">Comfort switches</h2>
+        </div>
+        <div class="window-body">
+          <p class="prose">All three are off until you turn them on.</p>
+
+          <dl class="spec-list">
+            <div class="spec-row">
+              <dt>Stop dithering</dt>
+              <dd>Stops the display flickering pixels to mix colors. Smooth gradients can show faint bands.</dd>
+            </div>
+            <div class="spec-row">
+              <dt>Stop the evenness correction</dt>
+              <dd>Stops evening out brightness across the built-in display. One part can look brighter than another.</dd>
+            </div>
+            <div class="spec-row">
+              <dt>Hold 60 Hz</dt>
+              <dd>Holds a steady refresh rate. Scrolling looks less smooth on a 120 Hz display.</dd>
+            </div>
+          </dl>
+
+          <p class="prose note-line">None of them stops the backlight flicker of a mini-LED display.</p>
+        </div>
+      </section>
+
+      <section id="install" class="window" aria-labelledby="install-heading">
+        <div class="window-titlebar">
+          <h2 class="window-title" id="install-heading">Install</h2>
+        </div>
+        <div class="window-body">
+          <p class="prose">You need a Mac with Apple silicon and macOS 15 or later.</p>
+          <p class="prose"><a class="btn btn-main" href="https://github.com/VinSpee/sanguine/releases/latest/download/Sanguine.dmg">Download Sanguine.dmg</a></p>
+          <ol class="steps">
+            <li>Open the DMG and drag Sanguine to Applications.</li>
+            <li>Open Terminal, drag Unblock Sanguine from the DMG into its window and press Return. Sanguine opens.</li>
+          </ol>
+          <p class="prose">The second step is there because Sanguine is not signed with an Apple certificate. If macOS says “Sanguine Not Opened”, press Done, not Move to Trash, and do that step.</p>
+          <p class="prose">Or install it with one command in Terminal, with nothing to unblock:</p>
+          <div class="cmd-row">
+            <pre class="cmd-code" id="install-cmd"><code><span>curl -fsSL https://raw.githubusercontent.com/VinSpee/sanguine/main/install.sh | sh</span></code></pre>
+            <button type="button" class="btn btn-copy" data-copy="#install-cmd">Copy</button>
+          </div>
+          <p class="prose">You can also <a href="https://github.com/VinSpee/sanguine#build-it-yourself">build it from source</a>.</p>
+          <p class="prose">To uninstall, turn off Open at login, quit, then delete the app and <code>~/Library/Application Support/Sanguine</code>.</p>
+        </div>
+      </section>
+
+      <div class="two-col">
+        <section id="how-it-works" class="window" aria-labelledby="how-heading">
+          <div class="window-titlebar">
+            <h2 class="window-title" id="how-heading">How it works</h2>
+          </div>
+          <div class="window-body">
+            <p class="prose">Sanguine sends macOS nine numbers that mix the red, green and blue of every display. It pauses Night Shift so the two do not tint the screen twice.</p>
+            <p class="prose">Apple does not document most of the calls it uses, so a macOS update can break them.</p>
+          </div>
+        </section>
+
+        <section id="settings-back" class="window" aria-labelledby="restore-heading">
+          <div class="window-titlebar">
+            <h2 class="window-title" id="restore-heading">Putting your settings back</h2>
+          </div>
+          <div class="window-body">
+            <p class="prose">Sanguine saves your settings before it changes them, and puts them back when you turn it off or quit. If it crashes, a second process does it.</p>
+            <p class="prose">After a power cut, the next launch puts them back or carries on with the mode.</p>
+          </div>
+        </section>
+      </div>
+
+      <section id="limits" class="window" aria-labelledby="limits-heading">
+        <div class="window-titlebar">
+          <h2 class="window-title" id="limits-heading">Limits</h2>
+        </div>
+        <div class="window-body">
+          <ul class="limits-list">
+            <li>It conflicts with other apps that change the display's colors, such as f.lux.</li>
+            <li>A mode replaces your own Color Filter while it is on.</li>
+            <li>If you pick the Dark theme during Candle or Darkroom, your earlier theme comes back afterwards.</li>
+            <li>Turning off Hold 60 Hz, or quitting, undoes a display size that another app set.</li>
+            <li>The mode colors are worked out, not measured on a screen.</li>
+          </ul>
+          <p class="prose"><a href="https://github.com/VinSpee/sanguine#limits">All limits</a></p>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="footer-inner">
+        <p class="footer-main">Made by <a href="https://vinspee.me">vinspee.me</a>. Written in <a href="https://github.com/anomalyco/blood">Blood</a>. <a href="https://github.com/VinSpee/sanguine/blob/main/LICENSE">MIT license</a>.</p>
+        <p class="footer-links">
+          <span>Fonts:</span>
+          <a href="fonts/pixelify-sans.OFL.txt">Pixelify Sans</a>
+          <span aria-hidden="true">&middot;</span>
+          <a href="fonts/instrument-sans.OFL.txt">Instrument Sans</a>
+          <span aria-hidden="true">&middot;</span>
+          <a href="fonts/dm-mono.OFL.txt">DM Mono</a>
+        </p>
+      </div>
+      <div class="footer-word" aria-hidden="true"><canvas id="word"></canvas></div>
+    </footer>
+  </div>
+
+  <script src="sanguine.js"></script>
+</body>
+</html>
