@@ -2,7 +2,7 @@
   "use strict";
 
   // The numbers in MODES, LUMA and SLOTS come from core/look.blood and core/day.blood.
-  // tools/site_tests.mjs fails when they differ.
+  // tests/site_tests.mjs fails when they differ.
   const LUMA = [0.2126, 0.7152, 0.0722];
 
   const MODES = {
