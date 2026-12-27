@@ -15,12 +15,13 @@ on:
       - package.lock
       - workspace.blood
 
-# A newer push to a pull request replaces its build. A release is never stopped halfway.
+# A canceled release could leave a draft without its file, so only pull request builds are canceled.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
-# This job builds and runs the project's code, pull requests included, so the token can only read.
+# The dmg job runs the project's code, including code from pull requests. Its token can only read, so
+# that code cannot change the repository.
 permissions:
   contents: read
 
@@ -32,7 +33,7 @@ jobs:
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
-            out/blood-0.0.23
+            out/blood-*
             out/dmg-venv
             ~/.cache/blood
           key: dmg-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/blood.sh', 'package.lock', 'dmg/requirements.txt') }}
