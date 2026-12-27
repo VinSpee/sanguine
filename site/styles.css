@@ -338,6 +338,22 @@ canvas {
   font-variant-numeric: tabular-nums;
 }
 
+/* Lines that change with the mode keep the height of their longest wording, so nothing below moves. */
+.steady {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.steady > span,
+.steady::after {
+  grid-area: 1 / 1;
+}
+
+.steady::after {
+  content: attr(data-longest);
+  visibility: hidden;
+}
+
 .noscript-note {
   margin: -10px 0 18px;
   font-size: 0.875rem;

@@ -136,10 +136,10 @@
     const name = MODES[mode].name;
     const until = clock(nextStart(now));
     if (!state.on) return ["Off", "Sanguine is off. This page shows true color."];
-    if (state.peek) return ["True color until you press the shortcut again", `Showing true color. Press Show true color again to bring ${name} back.`];
+    if (state.peek) return ["True color until you press the shortcut again", `Showing true color. Press again for ${name}.`];
     if (!state.follow) return [`${name} until you change it`, `This page is in ${name} until you change it.`];
     if (state.pick) return [`${name} until ${until}`, `You picked ${name}. It lasts until ${until}.`];
-    return [`${name} until ${until}`, `It is ${clock(now % DAY)}. This page is in ${name} until ${until}.`];
+    return [`${name} until ${until}`, `It is ${clock(now % DAY)}: ${name} until ${until}.`];
   }
 
   // The filter goes on each window instead of the whole page. A moving picture then redraws only the
