@@ -67,10 +67,7 @@
                 <canvas id="drop" width="64" height="64"></canvas>
               </div>
             </div>
-            <p class="lead">
-              Sanguine is a menu bar app for the Mac that tints, grays and dims the whole screen.
-              It is written in <a href="https://github.com/anomalyco/blood">Blood</a> and has no Swift, Objective-C or C of its own.
-            </p>
+            <p class="lead">Sanguine tints, grays and dims your whole Mac screen from the menu bar.</p>
             <p class="schedule-line" data-sg-now>
               Newsprint from 7:00 AM, Lamp from 7:00 PM, Candle from 10:00 PM.
             </p>
@@ -79,7 +76,6 @@
             </noscript>
             <p class="hero-actions">
               <a class="btn btn-main" href="#install">Install</a>
-              <a class="btn" href="https://github.com/VinSpee/sanguine">Source on GitHub</a>
             </p>
           </div>
         </div>
@@ -159,7 +155,7 @@
           <h2 class="window-title" id="modes-heading">Six modes</h2>
         </div>
         <div class="window-body">
-          <p class="prose">Each swatch shows what white becomes, with its red, green and blue in percent. Pick one to tint this page with the nine numbers the app sends to macOS.</p>
+          <p class="prose">What white becomes in each mode, in percent of red, green and blue. Pick one to try it on this page.</p>
 
           <div class="modes-grid" role="group" aria-label="Choose a Sanguine mode">
             <button type="button" class="mode-tile" data-sg-mode="true" aria-pressed="true">
@@ -205,13 +201,7 @@
             </button>
           </div>
 
-          <p class="prose">
-            Candle and Darkroom also switch the Mac to the dark theme, so apps and pages that follow it turn dark instead of dim white.
-            Each mode except True color has its own sliders for gray and dimming.
-            A mode you pick by hand lasts until the next scheduled time.
-            Control-Option-Command-0 shows true color and brings the mode back.
-            The menu also holds the schedule, a list of apps to leave alone, and Open at login.
-          </p>
+          <p class="prose">A mode you pick lasts until the next scheduled time. The menu also holds the schedule and a list of apps to leave alone.</p>
         </div>
       </section>
 
@@ -220,20 +210,20 @@
           <h2 class="window-title" id="comfort-heading">Comfort switches</h2>
         </div>
         <div class="window-body">
-          <p class="prose">All three are off until you turn them on. They work in every mode, True color included, while Sanguine is on.</p>
+          <p class="prose">All three are off until you turn them on.</p>
 
           <dl class="spec-list">
             <div class="spec-row">
               <dt>Stop dithering</dt>
-              <dd>The display flickers single pixels to show colors between the ones it has. Without that, smooth gradients can show faint bands.</dd>
+              <dd>Stops the display flickering pixels to mix colors. Smooth gradients can show faint bands.</dd>
             </div>
             <div class="spec-row">
               <dt>Stop the evenness correction</dt>
-              <dd>The display driver evens out the brightness across the built-in display. Without that, one part can look brighter than another.</dd>
+              <dd>Stops evening out brightness across the built-in display. One part can look brighter than another.</dd>
             </div>
             <div class="spec-row">
               <dt>Hold 60 Hz</dt>
-              <dd>Keeps every display that can do it at a steady 60 Hz instead of a rate that changes. Scrolling looks less smooth on a 120 Hz display.</dd>
+              <dd>Holds a steady refresh rate. Scrolling looks less smooth on a 120 Hz display.</dd>
             </div>
           </dl>
 
@@ -246,7 +236,7 @@
           <h2 class="window-title" id="install-heading">Install</h2>
         </div>
         <div class="window-body">
-          <p class="prose">You need a Mac with Apple silicon and Apple's command line developer tools.</p>
+          <p class="prose">You need Apple silicon and Apple's command line developer tools.</p>
 
           <div class="cmd-row">
             <pre class="cmd-code" id="install-cmd" tabindex="0" role="region" aria-label="Install commands"><code><span>git clone https://github.com/VinSpee/sanguine.git</span>
@@ -255,102 +245,60 @@
             <button type="button" class="btn btn-copy" data-copy="#install-cmd">Copy</button>
           </div>
 
-          <p class="prose">
-            The script downloads Blood 0.0.23, checks its SHA-256, builds the app, signs it on your Mac without a certificate, and copies it to <code>~/Applications</code>.
-            Name another folder to install it there instead.
-          </p>
-          <p class="prose">
-            To uninstall, turn off Open at login, quit from the menu, and delete the app and <code>~/Library/Application Support/Sanguine</code>.
-          </p>
-        </div>
-      </section>
-
-      <section id="how-it-works" class="window" aria-labelledby="how-heading">
-        <div class="window-titlebar">
-          <h2 class="window-title" id="how-heading">How it works</h2>
-        </div>
-        <div class="window-body">
-          <dl class="spec-list">
-            <div class="spec-row">
-              <dt>Gray, tint and dimming</dt>
-              <dd><code>SLSSetAccessibilityAdjustments</code>, a SkyLight call that Apple does not document, takes nine numbers that mix the red, green and blue of every display. macOS keeps them until it restarts. The simpler <code>CGSetDisplayTransferByTable</code> tints too, but on the Mac this was written on it had no effect while a gray filter was on.</dd>
-            </div>
-            <div class="spec-row">
-              <dt>Night Shift</dt>
-              <dd>A mode pauses it, so the two do not tint the screen twice. This uses Apple's private CoreBrightness framework.</dd>
-            </div>
-            <div class="spec-row">
-              <dt>Dithering and evenness</dt>
-              <dd>These are <code>enableDither</code> and <code>uniformity2D</code>, two undocumented properties that the display driver keeps for each display output.</dd>
-            </div>
-            <div class="spec-row">
-              <dt>60 Hz</dt>
-              <dd><code>CGDisplaySetDisplayMode</code>, a documented call. macOS undoes it when the app ends, even after a crash.</dd>
-            </div>
-            <div class="spec-row">
-              <dt>Dark theme</dt>
-              <dd><code>SLSSetAppearanceThemeLegacy</code>, another undocumented SkyLight call, sets it. The Auto setting stays as it is.</dd>
-            </div>
-          </dl>
-          <p class="prose note-line">A macOS update can break the calls Apple does not document.</p>
+          <p class="prose">The script downloads Blood, builds the app on your Mac and copies it to <code>~/Applications</code>.</p>
+          <p class="prose">To uninstall, turn off Open at login, quit, then delete the app and <code>~/Library/Application Support/Sanguine</code>.</p>
         </div>
       </section>
 
       <div class="two-col">
+        <section id="how-it-works" class="window" aria-labelledby="how-heading">
+          <div class="window-titlebar">
+            <h2 class="window-title" id="how-heading">How it works</h2>
+          </div>
+          <div class="window-body">
+            <p class="prose">Sanguine sends macOS nine numbers that mix the red, green and blue of every display. It pauses Night Shift so the two do not tint the screen twice.</p>
+            <p class="prose">Apple does not document most of the calls it uses, so a macOS update can break them.</p>
+          </div>
+        </section>
+
         <section id="settings-back" class="window" aria-labelledby="restore-heading">
           <div class="window-titlebar">
             <h2 class="window-title" id="restore-heading">Putting your settings back</h2>
           </div>
           <div class="window-body">
-            <p class="prose">
-              The screen's colors, Night Shift, the theme, dithering and the evenness correction stay changed after an app ends.
-              Before Sanguine changes any of them, it saves how you had them in a note.
-            </p>
-            <p class="prose">
-              Turning it off or quitting puts everything back, and your own Color Filter too if you use one.
-              If the app crashes, a second process that was waiting for it to end does the same.
-              If both processes die or the Mac loses power, the note stays, and the next launch restores your settings or carries on with the mode.
-            </p>
-            <p class="prose note-line">
-              <code>core/hold.blood</code> holds this rule.
-              <code>core/hold_tests.blood</code> runs it through every order of steps, crashes and power cuts within the limits written in that file.
-            </p>
-          </div>
-        </section>
-
-        <section id="limits" class="window" aria-labelledby="limits-heading">
-          <div class="window-titlebar">
-            <h2 class="window-title" id="limits-heading">Limits</h2>
-          </div>
-          <div class="window-body">
-            <ul class="limits-list">
-              <li>While a comfort switch is on, Sanguine cannot tell that another app also turned that setting off. It turns the setting on again afterwards.</li>
-              <li>Turning off Hold 60 Hz, or quitting, returns every display to the size and rate chosen in System Settings. A size that another app set for the time being is lost.</li>
-              <li>A mode replaces your own Color Filter while it is on.</li>
-              <li>macOS does not report the colors it shows, so no check here can see them. The mode table is worked out from the numbers sent, not measured on a screen.</li>
-              <li>If you pick the Dark theme in System Settings while Candle or Darkroom is on, Sanguine cannot tell, because the theme is already dark. It goes back to the theme you had before.</li>
-              <li>Other apps that change the display's colors, such as f.lux, will conflict with it.</li>
-              <li>If a schedule turns Night Shift or the theme on or off in the same second that Sanguine restores it, that setting can end up in the earlier state until its next change.</li>
-            </ul>
+            <p class="prose">Sanguine saves your settings before it changes them, and puts them back when you turn it off or quit. If it crashes, a second process does it.</p>
+            <p class="prose">After a power cut, the next launch puts them back or carries on with the mode.</p>
           </div>
         </section>
       </div>
+
+      <section id="limits" class="window" aria-labelledby="limits-heading">
+        <div class="window-titlebar">
+          <h2 class="window-title" id="limits-heading">Limits</h2>
+        </div>
+        <div class="window-body">
+          <ul class="limits-list">
+            <li>It conflicts with other apps that change the display's colors, such as f.lux.</li>
+            <li>A mode replaces your own Color Filter while it is on.</li>
+            <li>If you pick the Dark theme during Candle or Darkroom, your earlier theme comes back afterwards.</li>
+            <li>Turning off Hold 60 Hz, or quitting, undoes a display size that another app set.</li>
+            <li>The mode colors are worked out, not measured on a screen.</li>
+          </ul>
+          <p class="prose"><a href="https://github.com/VinSpee/sanguine#limits">All limits</a></p>
+        </div>
+      </section>
     </main>
 
     <footer class="site-footer">
       <div class="footer-inner">
-        <p class="footer-main">
-          Sanguine is under the <a href="https://github.com/VinSpee/sanguine/blob/main/LICENSE">MIT license</a>.
-          <code>pkg/objc</code> is an unchanged copy from <a href="https://github.com/anomalyco/blood">Blood</a> 0.0.23 with its own MIT license.
-        </p>
+        <p class="footer-main">Made by <a href="https://vinspee.me">vinspee.me</a>. Written in <a href="https://github.com/anomalyco/blood">Blood</a>. <a href="https://github.com/VinSpee/sanguine/blob/main/LICENSE">MIT license</a>.</p>
         <p class="footer-links">
-          <a href="https://github.com/VinSpee/sanguine">Source on GitHub</a>
+          <span>Fonts:</span>
+          <a href="fonts/pixelify-sans.OFL.txt">Pixelify Sans</a>
           <span aria-hidden="true">&middot;</span>
-          <a href="fonts/pixelify-sans.OFL.txt">Pixelify Sans OFL</a>
+          <a href="fonts/instrument-sans.OFL.txt">Instrument Sans</a>
           <span aria-hidden="true">&middot;</span>
-          <a href="fonts/instrument-sans.OFL.txt">Instrument Sans OFL</a>
-          <span aria-hidden="true">&middot;</span>
-          <a href="fonts/dm-mono.OFL.txt">DM Mono OFL</a>
+          <a href="fonts/dm-mono.OFL.txt">DM Mono</a>
         </p>
       </div>
       <div class="footer-word" aria-hidden="true"><canvas id="word"></canvas></div>

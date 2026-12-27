@@ -112,6 +112,8 @@ To release, set `VERSION` in `core/about.blood`, merge, and push a tag that matc
 
 `site/` holds the website: one page, one stylesheet and one script, with no build step. Its script carries a copy of the numbers in `core/look.blood` and `core/day.blood`, and its words follow this file, so change them together.
 
+`site/` holds the website: one page, one stylesheet and one script, with no build step. Its script carries a copy of the numbers in `core/look.blood` and `core/day.blood`, and its words are a shorter version of this file, so change them together.
+
 ```sh
 node --test tools/site_tests.mjs                     # the page's numbers and schedule against the app's
 docker build -t sanguine-site .                      # nginx serving site/ on port 8080
