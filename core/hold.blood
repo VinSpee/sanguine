@@ -79,15 +79,9 @@ pub fn next(aim: Aim, note: Option<Note>, mac: Mac) -> Option<Step> {
     let hold = if aim is .Hold(h) { h } else { Hold {} }
     if mac.rate.ours && !hold.steady { return .Some(.Steady(false)) }
     let .Some(old) = note else {
-        // The note is written before the first change, never after.
+        // The note is written before the first change, never after. The next step adds what else is ours.
         if back { return .None }
-        return .Some(.Write(Note {
-            night: mac.night
-            dark: if hold.dark { .Some(mac.dark) } else { .None }
-            tint: true
-            dither: claim(.None, mac.dither, hold.dither)
-            even: claim(.None, mac.even, hold.even)
-        }))
+        return .Some(.Write(Note { night: mac.night, dark: .None, tint: true, dither: .None, even: .None }))
     }
     let dark: Option<Switch> = match old.dark {
         .Some(d) => .Some(refresh(d, mac.dark, true))
