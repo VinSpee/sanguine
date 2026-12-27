@@ -29,6 +29,8 @@ hdiutil create -quiet -size 32m -fs HFS+ -volname "$volume_name" -layout NONE "$
 hdiutil attach -quiet -nobrowse -noautoopen -mountpoint "$volume" "$scratch"
 cp -R "$app" "$volume/"
 cp "dmg/Unblock Sanguine.command" "$volume/"
+# Sets Finder's "Hide extension" flag, so the icon reads "Unblock Sanguine", as the window's text calls it.
+xattr -wx com.apple.FinderInfo 0000000000000000001000000000000000000000000000000000000000000000 "$volume/Unblock Sanguine.command"
 ln -s /Applications "$volume/Applications"
 # The PNGs are committed, because drawing them needs Google Chrome. tools/picture.sh makes them from
 # background.svg.
