@@ -102,3 +102,53 @@ test("the address brings back the same view", () => {
   };
   for (const minute of [540, 1200, 1380]) walk(site.start(), 20_000 * 1440 + minute, 4, [`minute ${minute}`]);
 });
+
+// Source: the request to count visits on sanguine.vinspee.me in Owlee without cookies or extra views from URL state.
+test("the page loads Owlee after sanguine.js and nginx CSP allows only Owlee for scripts and reports", () => {
+  const html = read("site/index.html");
+  const scripts = [...html.matchAll(/<script\b([^>]*)>/g)].map(([, raw]) =>
+    Object.fromEntries([...raw.matchAll(/(?:^|\s)([a-z][a-z0-9-]*)(?:="([^"]*)")?/g)].map(([, k, v]) => [k, v ?? ""]))
+  );
+
+  const appIndex = scripts.findIndex((s) => s.src === "sanguine.js");
+  const owleeIndex = scripts.findIndex((s) => s.src === "https://owlee.vinspee.me/data.js");
+  assert.equal(scripts.length, 2);
+  assert.ok(appIndex >= 0 && owleeIndex > appIndex);
+
+  const owlee = scripts[owleeIndex];
+  assert.ok(Object.hasOwn(owlee, "defer"));
+  assert.equal(owlee["data-site"], "pub_ovCKIt3C1tFmZ03NEMCe");
+  assert.equal(owlee["data-domains"], "sanguine.vinspee.me");
+  assert.equal(owlee["data-exclude-search"], "true");
+  assert.equal(owlee["data-exclude-hash"], "true");
+
+  const nginx = read("nginx.conf");
+  const cspMatch = nginx.match(/add_header\s+Content-Security-Policy\s+"([^"]+)"\s*;/);
+  assert.ok(cspMatch);
+  const directives = new Map(
+    cspMatch[1].split(";").map((part) => part.trim()).filter(Boolean).map((part) => {
+      const [name, ...sources] = part.split(/\s+/);
+      return [name, new Set(sources)];
+    })
+  );
+
+  const allowsOrigin = (directive, url) => {
+    const sources = directives.get(directive) ?? directives.get("default-src") ?? new Set();
+    if (sources.has("'none'")) return false;
+    const origin = new URL(url).origin;
+    return sources.has(origin) || (sources.has("'self'") && origin === "https://sanguine.vinspee.me");
+  };
+
+  const reportUrl = new URL("/api/receive", owlee.src).href;
+  assert.equal(allowsOrigin("script-src", "https://sanguine.vinspee.me/sanguine.js"), true);
+  assert.equal(allowsOrigin("script-src", owlee.src), true);
+  assert.equal(allowsOrigin("connect-src", reportUrl), true);
+  assert.equal(allowsOrigin("script-src", "https://example.com/data.js"), false);
+  assert.equal(allowsOrigin("connect-src", "https://example.com/api/receive"), false);
+  assert.equal(allowsOrigin("img-src", "https://owlee.vinspee.me/pixel.gif"), false);
+  for (const sources of directives.values()) {
+    assert.equal(sources.has("*"), false);
+    assert.equal(sources.has("'unsafe-inline'"), false);
+    assert.equal(sources.has("'unsafe-eval'"), false);
+  }
+});
