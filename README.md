@@ -112,7 +112,7 @@ To release, set `VERSION` in `core/about.blood`, merge, and push a tag that matc
 
 `dmg/background.svg` is the picture in the disk image's window, and `dmg/layout.py` places the icons on it. After you change the picture, run `tools/picture.sh`, which needs Google Chrome, and commit the two PNG files it writes.
 
-`site/` holds the website: one page, one stylesheet and one script, with no build step. Its script carries a copy of the numbers in `core/look.blood` and `core/day.blood`, and its words are a shorter version of this file, so change them together.
+`site/` holds the website: one page, one stylesheet and one script, with no build step. Its script carries a copy of the numbers in `core/look.blood` and `core/day.blood`, and its words are a shorter version of this file, so change them together. The page loads the cookieless visit counter at `owlee.vinspee.me` after `sanguine.js` so an unresponsive counter does not delay the menu. Counting runs only on `sanguine.vinspee.me` and ignores query and hash changes, and `nginx.conf` allows only `owlee.vinspee.me` in `script-src` and `connect-src`.
 
 ```sh
 node --test tests/site_tests.mjs                     # the page's numbers and schedule against the app's
