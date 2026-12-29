@@ -120,10 +120,11 @@ priv struct Trial {
 }
 
 /// Android's own numbers, from `low` kelvin only, because each state searches them for the nearest white.
-/// Four of them still give the looks two different warmths.
+/// Four of them still give the looks two different warmths. Without color modes `low` is under 2850 and
+/// `OWN`, or a look would take one of those for its own warmth.
 priv fn stages(m: Trial) -> sanguine.phone.Stages {
     let stock = sanguine.phone.tests.STOCK
-    let low = if m.fixed { OWN } else { 4078 }
+    let low = if m.fixed { 2800 } else { 4078 }
     sanguine.phone.Stages {
         night: if m.night && stock.night is .Some(n) { .Some(sanguine.phone.NightLight { low, fixed: m.fixed, ..n }) } else { .None }
         dim: if m.dim { stock.dim } else { .None }
@@ -650,8 +651,6 @@ impl verify.Model<Case, Event> for Trial {
         for k in sanguine.phone.KEYS {
             let i = k.index()
             if k is .Numbers { continue }
-            // Without color modes and Shizuku, a look keeps the Night Light it has.
-            if m.fixed && !end.phone.shell && k is .Warmth | .Night | .Schedule { continue }
             let right = if want[i] is .Some(_) && !end.lost[i] { want[i] } else { c0.base.values[i] }
             let later = lent(m, k) && !end.phone.shell && end.note is .Some(n) && n.held[i] is .Some(_)
             if end.phone.values[i] != right && !later {
