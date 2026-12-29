@@ -419,7 +419,7 @@ def schedule():
     reach("Schedule")
     until(lambda: state() == looks["Newsprint"], "at 6 PM the schedule shows Newsprint")
     reach("Let it run in the background")
-    tap("Allow")
+    tap("ALLOW")
     until(lambda: sh(f"am get-standby-bucket {APP}") == "5", "Android does not hold back the alarms of an app that nobody opens")
     until(lambda: not find("Let it run in the background"), "the app no longer asks for that")
     close_app()
