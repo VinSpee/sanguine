@@ -1,0 +1,274 @@
+/// Slots that people add, change and remove, and slots that follow the sun.
+///
+/// Source: the plan for the schedule's steps. "On a date, a step starts at its clock time, or at that date's
+/// sun time plus its shift, wrapped into the day", "a look picked by hand lasts until the next step starts",
+/// "a sun step also keeps a clock time, used on a day without sun times" and "a schedule holds 1 to 8 steps".
+///
+/// The sun times are the ones macOS gave in Detroit on December 29, 2026 for that date and the two after it.
+/// Those of the dates around them follow from how much the three differ.
+namespace sanguine.day_tests
+
+/// December 28, 2026, as days since 1970.
+priv const FIRST: i64 = 20815
+priv const RISES: [i64; 5] = [486, 486, 487, 487, 487]
+priv const SETS: [i64; 5] = [1021, 1022, 1023, 1024, 1024]
+
+/// `day` is a day of December, and the sun times are the ones that macOS names then: the last date's, this
+/// one's and the next one's, where a date ends at its sunset.
+priv fn at(day: i64, hour: i64, minute: i64) -> sanguine.Sky {
+    let past = hour * 60 + minute
+    let place = day - 28
+    let from = if past < SETS[place.to_u64()] { place - 1 } else { place }
+    let days = [d for d in from..from + 3 if d >= 0 && d < 5]
+    sanguine.Sky {
+        now: (FIRST + place) * sanguine.DAY + past
+        rises: [(FIRST + d) * sanguine.DAY + RISES[d.to_u64()] for d in days]
+        sets: [(FIRST + d) * sanguine.DAY + SETS[d.to_u64()] for d in days]
+    }
+}
+
+priv fn sunny(minute: u16, mode: sanguine.Mode, sun: sanguine.Sun, shift: i16) -> sanguine.Slot {
+    sanguine.Slot { minute, mode, sun: .Some(sanguine.SunStart { sun, shift }) }
+}
+
+priv fn running(move slots: Vec<sanguine.Slot>) -> sanguine.Settings {
+    sanguine.Settings { on: true, slots, ..sanguine.Settings.start() }
+}
+
+priv fn shown(s: sanguine.Settings, now: sanguine.Sky) -> sanguine.Mode { s.shown(now, "") ?? .TrueColor }
+
+test "a slot follows each date's own sun, earlier or later by its shift" {
+    let s = running([sunny(420, .Newsprint, .Rise, 0), sunny(1140, .Lamp, .Set, -30), sunny(1320, .Candle, .Set, 75)])
+    let want: [(i64, i64, i64, sanguine.Mode); 12] = [
+        (29, 8, 5, .Candle), (29, 8, 6, .Newsprint), (29, 16, 31, .Newsprint), (29, 16, 32, .Lamp), (29, 18, 16, .Lamp), (29, 18, 17, .Candle)
+        (30, 8, 6, .Candle), (30, 8, 7, .Newsprint), (30, 16, 32, .Newsprint), (30, 16, 33, .Lamp), (31, 16, 33, .Newsprint), (31, 16, 34, .Lamp)
+    ]
+    for (day, h, m, mode) in want { assert shown(s, at(day, h, m)) == mode }
+}
+
+// Tomorrow's sunset is a minute later than today's, and macOS names it as soon as the sun is down.
+test "a mode picked right after sunset lasts the night" {
+    let s = running([sunny(1140, .Lamp, .Set, 0)])
+    s.press(.Choose(.Dusk), at(29, 17, 2))
+    let night: [(i64, i64, i64); 4] = [(29, 17, 2), (29, 17, 3), (30, 0, 0), (30, 17, 2)]
+    for (day, h, m) in night { assert shown(s, at(day, h, m)) == .Dusk }
+    assert shown(s, at(30, 17, 3)) == .Lamp
+}
+
+test "a shift past midnight comes round to the same date" {
+    let s = running([sanguine.Slot { minute: 720, mode: .Lamp }, sunny(0, .Candle, .Set, 180)])
+    let north = sanguine.Sky { now: FIRST * sanguine.DAY + 29, sets: [FIRST * sanguine.DAY + 1290] }
+    assert shown(s, north) == .Lamp
+    assert shown(s, sanguine.Sky { now: north.now + 1, ..north }) == .Candle
+}
+
+test "a slot that follows the sun starts at its clock time without sun times, and says so" {
+    let slot = sunny(1140, .Lamp, .Set, -30)
+    let s = running([sanguine.Slot { minute: 420, mode: .Newsprint }, slot])
+    let dark = sanguine.Sky { now: FIRST * sanguine.DAY + 1139 }
+    assert shown(s, dark) == .Newsprint
+    dark.now += 1
+    assert shown(s, dark) == .Lamp
+    assert slot.when(dark) == "Sunset unknown, 7:00 PM"
+    // A sunset from last month says nothing about today.
+    dark.sets = [(FIRST - 30) * sanguine.DAY + 1000]
+    assert slot.when(dark) == "Sunset unknown, 7:00 PM"
+}
+
+test "a slot says when it starts today" {
+    let now = at(29, 20, 0)
+    assert (sanguine.Slot { minute: 1410, mode: .Darkroom }).when(now) == "11:30 PM"
+    assert sunny(0, .Lamp, .Rise, 0).when(now) == "Sunrise, 8:06 AM"
+    assert sunny(0, .Lamp, .Set, 0).when(now) == "Sunset, 5:02 PM"
+    assert sunny(0, .Lamp, .Set, -30).when(now) == "30 min before sunset, 4:32 PM"
+    assert sunny(0, .Lamp, .Rise, 75).when(now) == "1 h 15 min after sunrise, 9:21 AM"
+    assert sunny(0, .Lamp, .Set, 180).when(now) == "3 h after sunset, 8:02 PM"
+}
+
+test "slots are listed in the order of today's starts, and the first of two at one minute runs" {
+    let slots: Vec<sanguine.Slot> = [sanguine.Slot { minute: 1320, mode: .Candle }, sunny(0, .Lamp, .Set, 0), sanguine.Slot { minute: 1022, mode: .Dusk }, sunny(1439, .Newsprint, .Rise, 0)]
+    assert sanguine.by_time(slots, at(29, 12, 0)) == [3, 1, 2, 0]
+    assert sanguine.by_time(slots, at(30, 12, 0)) == [3, 2, 1, 0]
+    assert shown(running(slots), at(29, 17, 2)) == .Lamp
+}
+
+test "a schedule keeps 1 to 8 slots" {
+    let s = running(sanguine.start_slots())
+    for _ in 0..9 { s.press(.AddSlot, at(29, 12, 0)) }
+    assert s.slots.len() == 8
+    for _ in 0..9 { s.press(.EditSlot { slot: 0, edit: .Remove }, at(29, 12, 0)) }
+    assert s.slots.len() == 1
+}
+
+// Source: the plan leaves open what a new step starts as. It is the last thing in the evening, as in the
+// plan's example of Darkroom at 11:30 PM, and must not surprise anyone who only wanted to see what it does.
+test "a new slot starts at 11:30 PM or a free hour before, and changes nothing until it is edited" {
+    let s = running(sanguine.start_slots())
+    s.press(.AddSlot, at(29, 12, 0))
+    s.press(.AddSlot, at(29, 23, 45))
+    assert s.slots[3] == (sanguine.Slot { minute: 1410, mode: .Candle })
+    assert s.slots[4] == (sanguine.Slot { minute: 1350, mode: .Candle })
+    for minute in 0i64..1440i64 {
+        let now = at(30, 0, minute)
+        assert shown(s, now) == shown(running(sanguine.start_slots()), now)
+    }
+    s.press(.EditSlot { slot: 3, edit: .Show(.Darkroom) }, at(30, 12, 0))
+    assert shown(s, at(30, 23, 29)) == .Candle
+    assert shown(s, at(30, 23, 30)) == .Darkroom
+}
+
+test "a slot can follow the sun, move with it, and go back to its clock time" {
+    let s = running(sanguine.start_slots())
+    let now = at(29, 12, 0)
+    let titles = [sanguine.Edit.Follow(.Some(.Set)), .Shift(-45), .Follow(.Some(.Set)), .Shift(-200), .Follow(.Some(.Rise)), .Follow(.None), .Shift(15)]
+    let want = ["Sunset, 5:02 PM", "45 min before sunset, 4:17 PM", "45 min before sunset, 4:17 PM", "3 h before sunset, 2:02 PM", "Sunrise, 8:06 AM", "7:00 PM", "7:00 PM"]
+    for i in 0..titles.len() {
+        s.press(.EditSlot { slot: 1, edit: titles[i] }, now)
+        assert s.slots[1].when(now) == want[i]
+    }
+}
+
+// The bounded check: every order of up to two changes of the schedule, picks by hand, turns of the schedule's
+// switch and passing time, run against the real `Settings.press` and `Settings.shown`.
+
+/// The moments of a date that this check visits: around each start that `EDITS` can lead to.
+priv const HOURS: [i64; 16] = [0, 419, 420, 471, 486, 487, 502, 720, 1007, 1008, 1021, 1022, 1023, 1140, 1320, 1410]
+
+priv const EDITS: [sanguine.Edit; 10] = [
+    .Remove, .Show(.Dusk), .Hour(17), .Hour(8), .Follow(.Some(.Rise)), .Follow(.Some(.Set)), .Follow(.None), .Shift(-15), .Shift(15), .Minute(2)
+]
+
+@derive(Copy, Eq, Hash, Ord, Show)
+priv struct Case {
+    slots: [Option<sanguine.Slot>; 3]
+    pick: Option<sanguine.Pick>
+    follow: bool
+    edits: u8
+    /// The place in `HOURS`, and the day of December.
+    hour: u64
+    day: i64
+    /// What should show, as this test keeps it: the mode the person picked, until a slot starts.
+    by_hand: Option<sanguine.Mode>
+}
+
+@derive(Copy, Eq, Hash, Ord, Show)
+priv enum Event { Later, Choose, Follow, Add, Change { slot: u64, edit: u64 } }
+
+priv struct Days { last: i64 }
+
+priv fn slots(c: Case) -> Vec<sanguine.Slot> {
+    let out: Vec<sanguine.Slot> = []
+    for s in c.slots { if s is .Some(slot) { out.push(slot) } }
+    out
+}
+
+priv fn settings(c: Case) -> sanguine.Settings { sanguine.Settings { follow: c.follow, pick: c.pick, ..running(slots(c)) } }
+
+priv fn now(c: Case) -> sanguine.Sky { at(c.day, 0, HOURS[c.hour]) }
+
+/// When `slot` starts on `day`, from the typed sun times.
+priv fn start(slot: sanguine.Slot, day: i64) -> i64 {
+    let place = (day - 28).to_u64()
+    match slot.sun {
+        .Some(s) => (if s.sun is .Rise { RISES[place] } else { SETS[place] }) + s.shift.to_i64()
+        .None => slot.minute.to_i64()
+    }
+}
+
+/// The mode of the slot that started last, found by walking back one minute at a time.
+priv fn scheduled(c: Case) -> sanguine.Mode {
+    let (day, minute) = (c.day, HOURS[c.hour])
+    while day >= 28 {
+        for s in c.slots { if s is .Some(slot) && start(slot, day) == minute { return slot.mode } }
+        minute -= 1
+        if minute < 0 {
+            day -= 1
+            minute = sanguine.DAY - 1
+        }
+    }
+    .TrueColor
+}
+
+/// Whether a slot starts after the hour of `from` and up to the hour of `to`, the next one that the check visits.
+priv fn starts_between(from: Case, to: Case) -> bool {
+    for s in from.slots {
+        if s is .Some(slot) {
+            let (a, b) = (from.day * sanguine.DAY + HOURS[from.hour], to.day * sanguine.DAY + HOURS[to.hour])
+            for day in from.day..=to.day {
+                let at = day * sanguine.DAY + start(slot, day)
+                if at > a && at <= b { return true }
+            }
+        }
+    }
+    false
+}
+
+priv fn press(mut c: Case, move press: sanguine.Press) {
+    let s = settings(c)
+    s.press(move press, now(c))
+    c.pick = s.pick
+    c.follow = s.follow
+    for i in 0..3 { c.slots[i] = if i < s.slots.len() { .Some(s.slots[i]) } else { .None } }
+}
+
+impl verify.Named<Event> for Days {
+    fn action_name(_m: Self, a: Event) -> str { "$a" }
+}
+
+impl verify.Model<Case, Event> for Days {
+    fn init(_m: Self, mut out: Vec<Case>) {
+        let slots = [Option.Some(sanguine.Slot { minute: 420, mode: .Newsprint }), .Some(sanguine.Slot { minute: 1140, mode: .Lamp }), .None]
+        out.push(Case { slots, pick: .None, follow: true, edits: 0, hour: 0, day: 29, by_hand: .None })
+    }
+
+    fn actions(_m: Self, c: Case, mut out: Vec<Event>) {
+        for e in [Event.Later, .Choose, .Follow] { out.push(e) }
+        if c.edits < 2 {
+            if c.slots[2] is .None { out.push(.Add) }
+            for slot in 0..slots(c).len() { for edit in 0..EDITS.len() { out.push(.Change { slot, edit }) } }
+        }
+    }
+
+    fn step(m: Self, c0: Case, a: Event) -> Option<Case> {
+        let c = c0
+        match a {
+            .Later => {
+                c.hour = (c.hour + 1) % HOURS.len()
+                if c.hour == 0 { c.day += 1 }
+                if c.day > m.last { return .None }
+                if c.follow && starts_between(c0, c) { c.by_hand = .None }
+            }
+            .Choose => {
+                press(mut c, .Choose(.Darkroom))
+                c.by_hand = .Some(.Darkroom)
+            }
+            .Follow => {
+                press(mut c, .Follow)
+                c.by_hand = if c0.follow { .Some(c0.by_hand ?? scheduled(c0)) } else { .None }
+            }
+            .Add => {
+                press(mut c, .AddSlot)
+                c.edits += 1
+            }
+            .Change { slot, edit } => {
+                press(mut c, .EditSlot { slot, edit: EDITS[edit] })
+                c.edits += 1
+            }
+        }
+        .Some(c)
+    }
+
+    fn check(_m: Self, c: Case, mut out: Vec<verify.FailureId>) {
+        let got = shown(settings(c), now(c))
+        if got != (c.by_hand ?? scheduled(c)) { out.push(verify.FailureId.invariant("look", .Custom("not the mode for now"))) }
+    }
+}
+
+// The rule: a mode picked by hand lasts until the next slot starts, and else the slot that started last shows.
+// Adding, changing or removing a slot neither ends a pick nor brings back one that has ended.
+test "a pick lasts until the next slot starts, whatever is changed in the schedule meanwhile" {
+    let sp = verify.spec<Days, Case, Event>(Days { last: 30 })
+    let space = sp.explore(.{ name: "a pick and a changing schedule", max_states: .Some(3_000_000) })
+    assert space.is_exhausted()
+    assert space.states_len() > 100_000
+}

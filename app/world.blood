@@ -15,14 +15,34 @@ priv fn private_object(shelf_name: str, class: std.ffi.CStr) -> Option<Obj> need
 
 priv fn night_shift() -> Option<Obj> needs { Sys, objc.Runtime } { private_object("night", c"CBBlueLightClient") }
 
-/// Tonight's sunset and sunrise, in minutes past midnight, for Night Shift's "Sunset to Sunrise".
-priv fn sun_times() -> Option<(i64, i64)> needs { Sys, objc.Runtime, std.sys.Clock } {
+/// The sunrises and sunsets that macOS knows, by name.
+priv fn sun_dates() -> Option<Obj> needs { Sys, objc.Runtime } {
     let .Some(client) = private_object("sun", c"BrightnessSystemClient") else { return .None }
     let .Some(owned) = Sys.brightness(client, text("BlueLightSunSchedule")) else { return .None }
-    let times = Sys.autorelease(owned)
+    .Some(Sys.autorelease(owned))
+}
+
+/// Tonight's sunset and sunrise, in minutes past midnight, for Night Shift's "Sunset to Sunrise".
+priv fn sun_times() -> Option<(i64, i64)> needs { Sys, objc.Runtime, std.sys.Clock } {
+    let .Some(times) = sun_dates() else { return .None }
     let .Some(down) = Sys.get(times, text("sunset")) else { return .None }
     let .Some(up) = Sys.get(times, text("sunrise")) else { return .None }
     .Some((local_minute(Sys.seconds(down).to_i64()) % sanguine.DAY, local_minute(Sys.seconds(up).to_i64()) % sanguine.DAY))
+}
+
+/// Now, and the sun times that `s` needs. Once the sun is down, "sunset" is tomorrow's and today's is
+/// "previousSunset", so all three are read.
+pub fn sky(s: sanguine.Settings) -> sanguine.Sky needs { Sys, objc.Runtime, std.sys.Clock } {
+    let out = sanguine.Sky { now: now_minute() }
+    if !s.slots.any({ slot => slot.sun is .Some(_) }) { return out }
+    let .Some(times) = sun_dates() else { return out }
+    for key in ["previousSunrise", "sunrise", "nextSunrise"] {
+        if Sys.get(times, text(key)) is .Some(at) { out.rises.push(local_minute(Sys.seconds(at).to_i64())) }
+    }
+    for key in ["previousSunset", "sunset", "nextSunset"] {
+        if Sys.get(times, text(key)) is .Some(at) { out.sets.push(local_minute(Sys.seconds(at).to_i64())) }
+    }
+    out
 }
 
 priv fn turn_of(times: Option<(i64, i64)>) -> Option<sanguine.Turn> needs { std.sys.Clock } {

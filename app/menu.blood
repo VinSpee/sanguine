@@ -4,9 +4,14 @@ namespace sanguine.mac
 /// What a menu item does when it is chosen. Its number travels in the item's tag, with the slot and
 /// the value it sets.
 @derive(Copy, Eq)
-priv enum Act { Power, Choose, Peek, Follow, SlotMode, SlotHour, SlotMinute, Leave, Login, Quit, Comfort }
+priv enum Act { Power, Choose, Peek, Follow, AddSlot, SlotMode, SlotHour, SlotMinute, SlotSun, SlotShift, SlotRemove, Leave, Login, Quit, Comfort }
 
-priv const ACTS: [Act; 11] = [.Power, .Choose, .Peek, .Follow, .SlotMode, .SlotHour, .SlotMinute, .Leave, .Login, .Quit, .Comfort]
+priv const ACTS: [Act; 15] = [
+    .Power, .Choose, .Peek, .Follow, .AddSlot, .SlotMode, .SlotHour, .SlotMinute, .SlotSun, .SlotShift, .SlotRemove, .Leave, .Login, .Quit, .Comfort
+]
+
+/// What `SlotSun` can set, by the value in the tag.
+priv const STARTS: [Option<sanguine.Sun>; 3] = [.None, .Some(.Rise), .Some(.Set)]
 
 priv fn tag_of(act: Act, slot: u64, value: u64) -> i64 {
     let n: u64 = 0
@@ -75,19 +80,40 @@ priv fn slider_row(menu: Obj, dial: sanguine.Dial, tag: i64, value: u8, live: bo
     Sys.add_item(menu, i)
 }
 
-priv fn slot_menus(menu: Obj, s: sanguine.Settings) needs { Sys, objc.Runtime } {
-    for i in 0..s.slots.len() {
+priv fn time_menus(menu: Obj, i: u64, minute: u16) needs { Sys, objc.Runtime } {
+    let hours = submenu(menu, "Hour")
+    for h in 0u16..24u16 { let _ = item(hours, sanguine.clock(h * 60 + minute % 60), .SlotHour, i, h.to_u64(), minute / 60 == h) }
+    let minutes = submenu(menu, "Minutes")
+    for q in 0u16..4u16 { let _ = item(minutes, sanguine.clock(minute / 60 * 60 + q * 15), .SlotMinute, i, (q * 15).to_u64(), minute % 60 == q * 15) }
+}
+
+/// The shift travels in the tag with `FAR` added, because a tag's value cannot be negative.
+priv fn shift_menu(menu: Obj, i: u64, slot: sanguine.Slot, sun: sanguine.SunStart, now: sanguine.Sky) needs { Sys, objc.Runtime } {
+    let m = submenu(menu, "Earlier or later")
+    for n in 0i16..=sanguine.FAR / 15 * 2 {
+        let start = sanguine.SunStart { shift: n * 15 - sanguine.FAR, ..sun }
+        let title = if slot.by_clock(now) { start.name() } else { (sanguine.Slot { sun: .Some(start), ..slot }).when(now) }
+        let _ = item(m, title, .SlotShift, i, (n * 15).to_u64(), start == sun)
+    }
+}
+
+priv fn slot_menus(menu: Obj, s: sanguine.Settings, now: sanguine.Sky) needs { Sys, objc.Runtime } {
+    for i in sanguine.by_time(s.slots, now) {
         let slot = s.slots[i]
-        let m = submenu(menu, "${sanguine.clock(slot.minute)}: ${slot.mode.name()}")
+        let m = submenu(menu, "${slot.when(now)}: ${slot.mode.name()}")
         for mode in sanguine.MODES { let _ = item(m, mode.name(), .SlotMode, i, mode.index(), mode == slot.mode) }
         line(m)
-        let hours = submenu(m, "Hour")
-        for h in 0u16..24u16 { let _ = item(hours, sanguine.clock(h * 60 + slot.minute % 60), .SlotHour, i, h.to_u64(), slot.minute / 60 == h) }
-        let minutes = submenu(m, "Minutes")
-        for q in 0u16..4u16 {
-            let _ = item(minutes, sanguine.clock(slot.minute / 60 * 60 + q * 15), .SlotMinute, i, (q * 15).to_u64(), slot.minute % 60 == q * 15)
+        let sun: Option<sanguine.Sun> = if slot.sun is .Some(start) { .Some(start.sun) } else { .None }
+        for n in 0..STARTS.len() {
+            let title = match STARTS[n] { .None => "At a time", .Some(.Rise) => "At sunrise", .Some(.Set) => "At sunset" }
+            let _ = item(m, title, .SlotSun, i, n, STARTS[n] == sun)
         }
+        if slot.by_clock(now) { time_menus(m, i, slot.minute) }
+        if slot.sun is .Some(start) { shift_menu(m, i, slot, start, now) }
+        line(m)
+        Sys.set_enabled(item(m, "Remove this step", .SlotRemove, i, 0, false), s.slots.len() > 1)
     }
+    Sys.set_enabled(item(menu, "Add a step", .AddSlot, 0, 0, false), s.slots.len() < sanguine.MOST)
 }
 
 priv fn app_title(id: str) -> str needs { Sys } {
@@ -130,7 +156,7 @@ priv fn login_on() -> bool needs { Sys } { Sys.login_status(Sys.login(Sys.login_
 pub fn fill_menu(menu: Obj) needs { sanguine.World, Sys, objc.Runtime, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Stdio } {
     let held = sync()
     let s = load_settings()
-    let now = now_minute()
+    let now = sky(s)
     let (front, front_name) = front_app()
     let shown = s.shown(now, front)
     Sys.clear(menu)
@@ -159,7 +185,7 @@ pub fn fill_menu(menu: Obj) needs { sanguine.World, Sys, objc.Runtime, std.sys.E
     line(menu)
 
     let _ = item(menu, "Follow the schedule", .Follow, 0, 0, s.follow)
-    slot_menus(menu, s)
+    slot_menus(menu, s, now)
     line(menu)
     comfort_menu(menu, s)
     leave_menu(menu, s)
@@ -189,9 +215,13 @@ pub fn pressed(sender: Obj) needs { sanguine.World, Sys, objc.Runtime, std.sys.E
         .Choose => .Choose(sanguine.MODES[value % sanguine.MODES.len()])
         .Peek => .Peek
         .Follow => .Follow
-        .SlotMode => .SlotMode { slot, mode: sanguine.MODES[value % sanguine.MODES.len()] }
-        .SlotHour => .SlotHour { slot, hour: value.to_u16() }
-        .SlotMinute => .SlotMinute { slot, minute: value.to_u16() }
+        .AddSlot => .AddSlot
+        .SlotMode => .EditSlot { slot, edit: .Show(sanguine.MODES[value % sanguine.MODES.len()]) }
+        .SlotHour => .EditSlot { slot, edit: .Hour(value.to_u16()) }
+        .SlotMinute => .EditSlot { slot, edit: .Minute(value.to_u16()) }
+        .SlotSun => .EditSlot { slot, edit: .Follow(STARTS[value % STARTS.len()]) }
+        .SlotShift => .EditSlot { slot, edit: .Shift(value.to_i16() - sanguine.FAR) }
+        .SlotRemove => .EditSlot { slot, edit: .Remove }
         .Leave => .Leave(words(Sys.carried(sender)))
         .Comfort => .Comfort(sanguine.COMFORTS[value % sanguine.COMFORTS.len()])
         .Login => return toggle_login()
@@ -210,7 +240,7 @@ pub fn slid(sender: Obj) needs { sanguine.World, Sys, objc.Runtime, std.sys.Env,
 /// Changes the settings, saves them, and brings the screen into line.
 pub fn press_now(move press: sanguine.Press) needs { sanguine.World, Sys, objc.Runtime, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Stdio } {
     let s = load_settings()
-    s.press(move press, now_minute())
+    s.press(move press, sky(s))
     save_settings(s)
     let _ = sync()
 }

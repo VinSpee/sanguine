@@ -4,9 +4,61 @@ namespace sanguine
 
 pub const DAY: i64 = 1440
 
-/// From `minute` past midnight, show `mode`, until the next slot starts.
-@derive(Copy, Eq, Show, std.Json)
-pub struct Slot { pub minute: u16, pub mode: Mode }
+/// A schedule holds 1 to `MOST` slots.
+pub const MOST: u64 = 8
+
+/// How far from the sun a slot can start, in minutes each way.
+pub const FAR: i16 = 180
+
+@derive(Copy, Eq, Hash, Ord, Show, std.Json)
+pub enum Sun { Rise, Set }
+
+/// A start that follows the sun, `shift` minutes after it, or before it when `shift` is negative.
+@derive(Copy, Eq, Hash, Ord, Show, std.Json)
+pub struct SunStart { pub sun: Sun, pub shift: i16 }
+
+/// Show `mode` from `minute` past midnight, or from the sun's time, until the next slot starts.
+@derive(Copy, Eq, Hash, Ord, Show, std.Json)
+pub struct Slot {
+    /// A slot that follows the sun starts here on a date without a sun time.
+    pub minute: u16
+    pub mode: Mode
+    /// Left out while there is none, so schedules saved before there was a choice still read.
+    @std.Json(omit_empty) pub sun: Option<SunStart> = .None
+}
+
+/// What a schedule is read against: the time, and the sun as far as the caller knows it.
+pub trait Moment {
+    fn minute(m: Self) -> i64
+    /// When the sun rises or sets on `date`, in minutes past midnight. Dates are days from the start of 1970.
+    fn sun(m: Self, sun: Sun, date: i64) -> Option<i64>
+}
+
+/// A bare minute knows no sun times.
+impl Moment for i64 {
+    fn minute(m: i64) -> i64 { m }
+    fn sun(_m: i64, _sun: Sun, _date: i64) -> Option<i64> { .None }
+}
+
+/// The time and the sunrises and sunsets known around it, all in local minutes from the start of 1970.
+@derive(Eq, Show)
+pub struct Sky { pub now: i64, pub rises: Vec<i64> = [], pub sets: Vec<i64> = [] }
+
+impl Moment for Sky {
+    fn minute(m: Sky) -> i64 { m.now }
+    /// Every date has a time of its own. With one time for all of them, the change to tomorrow's time would
+    /// start a slot again minutes after it started, and end a mode picked in between. A date that nobody
+    /// gave a time takes the nearest one within a week.
+    fn sun(m: Sky, sun: Sun, date: i64) -> Option<i64> {
+        let best: Option<i64> = .None
+        for t in (if sun is .Rise { m.rises } else { m.sets }) {
+            let away = (t / DAY - date).abs()
+            let nearer = match best { .Some(b) => away < (b / DAY - date).abs(), .None => away <= 7 }
+            if nearer { best = .Some(t) }
+        }
+        if best is .Some(t) { .Some(t % DAY) } else { .None }
+    }
+}
 
 /// A mode picked by hand at local minute `at`, counted from the start of 1970.
 @derive(Copy, Eq, Hash, Ord, Show, std.Json)
@@ -20,24 +72,43 @@ pub fn start_slots() -> Vec<Slot> {
     ]
 }
 
-/// How many minutes ago, 0 to 1439, `slot` last started.
-priv fn since(slot: Slot, now: i64) -> i64 { (now - slot.minute.to_i64()) % DAY }
+/// The minute when `slot` starts on `date`. It starts once on every date, so a shift past midnight comes
+/// round to the other end of the same date.
+priv fn start_on<T: Moment>(slot: Slot, now: T, date: i64) -> i64 {
+    let minute = slot.minute.to_i64()
+    if slot.sun is .Some(s) && now.sun(s.sun, date) is .Some(t) { minute = (t + s.shift.to_i64() + DAY) % DAY }
+    date * DAY + minute
+}
 
-/// The slot that runs at `now`: the one that started most recently, yesterday's last one included.
-pub fn slot_at(slots: [Slot], now: i64) -> Option<Slot> {
+/// When `slot` last started, up to and including now.
+priv fn last_start<T: Moment>(slot: Slot, now: T) -> i64 {
+    let date = now.minute() / DAY
+    let today = start_on(slot, now, date)
+    if today <= now.minute() { today } else { start_on(slot, now, date - 1) }
+}
+
+priv fn next_start<T: Moment>(slot: Slot, now: T) -> i64 {
+    let date = now.minute() / DAY
+    let today = start_on(slot, now, date)
+    if today > now.minute() { today } else { start_on(slot, now, date + 1) }
+}
+
+/// The slot that runs at `now`: the one that started most recently, yesterday's last one included. Of two
+/// that started in the same minute, it is the first in `slots`.
+pub fn slot_at<T: Moment>(slots: [Slot], now: T) -> Option<Slot> {
     let best: Option<Slot> = .None
     for s in slots {
-        let nearer = match best { .Some(b) => since(s, now) < since(b, now), .None => true }
+        let nearer = match best { .Some(b) => last_start(s, now) > last_start(b, now), .None => true }
         if nearer { best = .Some(s) }
     }
     best
 }
 
 /// The minute, counted from the start of 1970, when the next slot starts.
-pub fn next_at(slots: [Slot], now: i64) -> Option<i64> {
+pub fn next_at<T: Moment>(slots: [Slot], now: T) -> Option<i64> {
     let best: Option<i64> = .None
     for s in slots {
-        let at = now + DAY - since(s, now)
+        let at = next_start(s, now)
         let sooner = match best { .Some(b) => at < b, .None => true }
         if sooner { best = .Some(at) }
     }
@@ -45,23 +116,100 @@ pub fn next_at(slots: [Slot], now: i64) -> Option<i64> {
 }
 
 /// Whether a slot has started after `at`, up to and including `now`.
-pub fn slot_started(slots: [Slot], at: i64, now: i64) -> bool {
+pub fn slot_started<T: Moment>(slots: [Slot], at: i64, now: T) -> bool {
     for s in slots {
-        if since(s, now) < now - at { return true }
+        if last_start(s, now) > at { return true }
     }
     false
 }
 
 /// The mode to show at `now`, or `None` with no pick and no slots. A pick lasts until the next slot starts.
-pub fn mode_at(pick: Option<Pick>, slots: [Slot], now: i64) -> Option<Mode> {
+pub fn mode_at<T: Moment>(pick: Option<Pick>, slots: [Slot], now: T) -> Option<Mode> {
     if pick is .Some(p) && !slot_started(slots, p.at, now) { return .Some(p.mode) }
     if slot_at(slots, now) is .Some(s) { .Some(s.mode) } else { .None }
 }
 
+/// The pick to go on with when the schedule is about to change: none once a slot has ended it, and else the
+/// same one from now on. So a change by itself neither ends a pick nor brings an ended one back.
+pub fn pick_kept<T: Moment>(pick: Option<Pick>, slots: [Slot], now: T) -> Option<Pick> {
+    let .Some(p) = pick else { return .None }
+    if slot_started(slots, p.at, now) { .None } else { .Some(Pick { at: now.minute(), ..p }) }
+}
+
 /// "Lamp until 10:00 PM".
-pub fn lasts(mode: Mode, slots: [Slot], now: i64) -> str {
+pub fn lasts<T: Moment>(mode: Mode, slots: [Slot], now: T) -> str {
     let end = if next_at(slots, now) is .Some(at) { clock((at % DAY).to_u16()) } else { "you change it" }
     "${mode.name()} until $end"
+}
+
+/// A change to one slot. `Follow` starts it at sunrise, at sunset, or with `None` at its clock time.
+@derive(Copy, Eq, Show)
+pub enum Edit { Show(Mode), Hour(u16), Minute(u16), Follow(Option<Sun>), Shift(i16), Remove }
+
+/// Changes the slot in place `i`. The last slot stays.
+pub fn edit(mut slots: Vec<Slot>, i: u64, change: Edit) {
+    if i >= slots.len() { return }
+    let s = slots[i]
+    match change {
+        .Show(mode) => { s.mode = mode }
+        .Hour(h) => { s.minute = h % 24 * 60 + s.minute % 60 }
+        .Minute(m) => { s.minute = s.minute / 60 * 60 + m % 60 }
+        .Follow(.None) => { s.sun = .None }
+        .Follow(.Some(sun)) => { if !(s.sun is .Some(old) && old.sun == sun) { s.sun = .Some(SunStart { sun, shift: 0 }) } }
+        .Shift(by) => { if s.sun is .Some(old) { s.sun = .Some(SunStart { shift: std.num.clamp(by, -FAR, FAR), ..old }) } }
+        .Remove => {
+            if slots.len() > 1 { let _ = slots.remove(i) ?? s }
+            return
+        }
+    }
+    slots[i] = s
+}
+
+/// Adds a slot at 11:30 PM, or whole hours earlier while another one starts in that minute today. It shows
+/// what the schedule shows then, so nothing changes on the screen until you edit it.
+pub fn add_slot(mut slots: Vec<Slot>, now: Sky) {
+    if slots.len() >= MOST { return }
+    let minute: u16 = 1410
+    let taken = [s.today(now) for s in slots]
+    while taken.contains(minute) { minute -= 60 }
+    let then = Sky { now: now.now / DAY * DAY + minute.to_i64(), ..now.clone() }
+    if slot_at(slots, then) is .Some(s) { slots.push(Slot { minute, mode: s.mode }) }
+}
+
+/// When `slot` starts today, in minutes past midnight.
+pub fn Slot.today<T: Moment>(slot: Slot, now: T) -> u16 { (start_on(slot, now, now.minute() / DAY) % DAY).to_u16() }
+
+/// Whether `slot` starts at its clock time today, because it does not follow the sun or nobody knows the
+/// sun's time.
+pub fn Slot.by_clock<T: Moment>(slot: Slot, now: T) -> bool {
+    !(slot.sun is .Some(s) && now.sun(s.sun, now.minute() / DAY) is .Some(_))
+}
+
+/// The places in `slots`, in the order of today's starts.
+pub fn by_time<T: Moment>(slots: [Slot], now: T) -> Vec<u64> {
+    let places = [i for i in 0..slots.len()]
+    places.sort_by { a, b => slots[a].today(now).cmp(slots[b].today(now)) }
+    places
+}
+
+/// When `slot` starts today: "7:00 PM", "Sunset, 5:02 PM", "30 min before sunset, 4:32 PM", or with no sun
+/// time "Sunset unknown, 7:00 PM".
+pub fn Slot.when<T: Moment>(slot: Slot, now: T) -> str {
+    let time = clock(slot.today(now))
+    let .Some(s) = slot.sun else { return time }
+    if slot.by_clock(now) { "${s.sun.name()} unknown, $time" } else { "${s.name()}, $time" }
+}
+
+pub fn Sun.name(s: Sun) -> str { if s is .Rise { "Sunrise" } else { "Sunset" } }
+
+/// "Sunset", "30 min before sunset" or "1 h 15 min after sunrise".
+pub fn SunStart.name(s: SunStart) -> str {
+    if s.shift == 0 { return s.sun.name() }
+    let by = s.shift.abs()
+    let hours = if by >= 60 { "${by / 60} h " } else { "" }
+    let minutes = if by % 60 > 0 { "${by % 60} min " } else { "" }
+    let side = if s.shift < 0 { "before" } else { "after" }
+    "$hours$minutes$side ${if s.sun is .Rise { "sunrise" } else { "sunset" }}"
 }
 
 /// "7:05 PM" for 1145.
