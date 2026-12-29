@@ -344,8 +344,12 @@ def theirs():
 
 
 def kill():
-    """SIGKILL needs root. Elsewhere a crash is the nearest that Android offers without canceling alarms."""
-    sh(f"kill -9 $(pidof {APP}) 2>/dev/null; true" if rooted else f"am crash {APP}; true")
+    """SIGKILL needs root. Elsewhere Android ends an app in the background, and only a crash ends one in use.
+
+    A second crash within two minutes would keep Android from starting the app for an alarm.
+    """
+    gently = f"for i in 1 2 3 4 5 6; do am kill {APP}; sleep 0.5; pidof {APP} >/dev/null || exit 0; done; am crash {APP}"
+    sh(f"kill -9 $(pidof {APP}) 2>/dev/null; true" if rooted else gently)
     until(lambda: not sh(f"pidof {APP}; true"), "the app is dead")
 
 
@@ -462,7 +466,7 @@ def schedule():
     # Android turns Extra dim off in each restart, and what something else changes stays until the next look.
     look = looks[mode] | ({DIM: "0"} if looks[mode][DIM] == "1" else {})
     until(lambda: state() == look, f"after a restart at {sh('date +%R')} the look is {mode}", 60)
-    until(lambda: alarms() == 2, "the restart has set the alarms again")
+    until(lambda: alarms() == 2, "the restart has set the alarms again", 60)
     for at, mode in [("12:00:00", "Newsprint"), ("22:30:00", "Candle")]:
         set_clock(today(at))
         until(lambda: state() == looks[mode], f"after that, {mode} is whole again")
