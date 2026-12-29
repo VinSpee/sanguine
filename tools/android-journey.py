@@ -386,8 +386,10 @@ def reboot():
     adb("wait-for-device")
     until(lambda: sh("getprop sys.boot_completed") == "1", "the phone is up again", 90)
     if rooted:
-        adb("root")
-        adb("wait-for-device")
+        # adbd can restart as root before its answer gets through, so the phone itself says when it has.
+        subprocess.run(["adb", "-s", serial, "root"], capture_output=True)
+        user = ["adb", "-s", serial, "shell", "id -u"]
+        until(lambda: subprocess.run(user, capture_output=True, text=True).stdout.strip() == "0", "adb is root again", 20)
 
 
 def restart():
