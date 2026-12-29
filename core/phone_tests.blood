@@ -12,10 +12,11 @@
 /// color modes, a new warmth shows only once gray goes on or off after it, and Night Light and the white
 /// balance fade in and out until then. From its `DisplayTransformManager`: Android sends the compositor
 /// its own color only when that color changes. From its `SettingsProvider`: a hidden setting goes back to
-/// the value the person gave it, and only when Sanguine was the last to write it.
-/// `tools/android-journey.py` tries them on a real one, and also a stop in the middle of `ShowTheme`,
-/// which is two calls to Android and one step here, and that a change of Android's color starts the app,
-/// which is what `woken` stands for.
+/// the value the person gave it, and only when Sanguine was the last to write it. Here Android reads each
+/// change of the gray switch before the next one, and on a phone `writeAndWait` in `Phone.kt` sees to
+/// that. `tools/android-journey.py` tries them on a real one, and also a stop in the middle of
+/// `ShowTheme`, which is two calls to Android and one step here, and that a change of Android's color
+/// starts the app, which is what `woken` stands for.
 namespace sanguine.phone.tests
 
 /// What Android's own settings do to the color: the warmth of a Night Light that is on, and the level of an
