@@ -933,6 +933,8 @@ def root_refused():
     close_tiles()
     check(says_no(), "the message stays when the app has worked for the tile")
     close_app()
+    # Android can take half a second to stop the app. Someone who is back before that never left it.
+    until(lambda: "state=STOPPED" in sh(f"dumpsys activity -p {APP} activities"), "the app is off the screen")
     open_app()
     until(lambda: find("Newsprint") and not says_no(), "the message is gone when you come back to the app")
 
