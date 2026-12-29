@@ -1,0 +1,129 @@
+package me.vinspee.sanguine
+
+import android.app.Activity
+import android.content.ActivityNotFoundException
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.ServiceConnection
+import android.content.pm.PackageManager
+import android.content.pm.PackageManager.PERMISSION_GRANTED
+import android.net.Uri
+import android.os.IBinder
+import android.os.Process
+import android.os.SystemClock
+import android.util.Log
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import rikka.shizuku.Shizuku
+import rikka.shizuku.ShizukuProvider
+
+/** Shizuku lends Sanguine the rights of Android's shell user, while it runs and the person lets it. */
+object Shell {
+    /** The names are those of `Shizuku` in `core/phone_app.blood`. */
+    enum class State { Missing, Stopped, Unasked, Denied, Ready }
+
+    private val args = Shizuku.UserServiceArgs(ComponentName(BuildConfig.APPLICATION_ID, ShellService::class.java.name))
+        .daemon(false).processNameSuffix("shell").version(BuildConfig.VERSION_CODE)
+
+    @Volatile private var service: IShell? = null
+
+    /** The Shizuku that was last asked for the service, and what opens when the service comes. */
+    private var asked: IBinder? = null
+    @Volatile private var bound = CountDownLatch(0)
+
+    private val connection = object : ServiceConnection {
+        override fun onServiceConnected(name: ComponentName, binder: IBinder) {
+            service = IShell.Stub.asInterface(binder)
+            bound.countDown()
+        }
+
+        override fun onServiceDisconnected(name: ComponentName) {
+            service = null
+        }
+    }
+
+    /** Whether the phone has Shizuku. */
+    private fun installed(context: Context) = try {
+        context.packageManager.getPackageInfo(ShizukuProvider.MANAGER_APPLICATION_ID, 0)
+        true
+    } catch (e: PackageManager.NameNotFoundException) {
+        false
+    }
+
+    private fun state(context: Context): State = try {
+        when {
+            // Shizuku acts for the phone's first user only.
+            Process.myUid() / 100_000 != 0 -> State.Missing
+            !Shizuku.pingBinder() -> if (installed(context)) State.Stopped else State.Missing
+            Shizuku.isPreV11() -> State.Missing
+            Shizuku.checkSelfPermission() == PERMISSION_GRANTED -> State.Ready
+            Shizuku.shouldShowRequestPermissionRationale() -> State.Denied
+            else -> State.Unasked
+        }
+    } catch (e: RuntimeException) {
+        // Shizuku can stop between any two of these calls.
+        Log.w("Sanguine", "Shizuku went away", e)
+        State.Stopped
+    }
+
+    /** Where Sanguine stands with Shizuku, and the shell user when it is ready. It waits, so not for the main thread. */
+    fun take(context: Context): Pair<State, IShell?> {
+        val state = state(context)
+        if (state != State.Ready) return state to null
+        val shell = service?.takeIf { it.asBinder().pingBinder() } ?: bind()
+        return if (shell == null) State.Stopped to null else state to shell
+    }
+
+    private fun bind(): IShell? {
+        service = null
+        // A service that did not come in time still answers later, so only the first run waits for it.
+        val shizuku = Shizuku.getBinder()
+        val late = shizuku == asked && bound.count == 1L
+        if (!late) bound = CountDownLatch(1)
+        asked = shizuku
+        try {
+            Shizuku.bindUserService(args, connection)
+        } catch (e: RuntimeException) {
+            Log.w("Sanguine", "Shizuku went away", e)
+            asked = null
+            return null
+        }
+        val start = SystemClock.elapsedRealtime()
+        if (!late && bound.await(BIND_MILLIS, TimeUnit.MILLISECONDS)) Log.i("Sanguine", "The shell service took ${SystemClock.elapsedRealtime() - start} ms")
+        return service
+    }
+
+    /** The person's next step with Shizuku. Its own question answers with a wake. */
+    fun next(activity: Activity) {
+        val intent = when (state(activity)) {
+            State.Missing -> Intent(Intent.ACTION_VIEW, Uri.parse("https://shizuku.rikka.app/download/"))
+            State.Stopped, State.Denied -> activity.packageManager.getLaunchIntentForPackage(ShizukuProvider.MANAGER_APPLICATION_ID)
+            State.Unasked -> return Shizuku.requestPermission(0)
+            State.Ready -> null
+        }
+        try {
+            if (intent != null) activity.startActivity(intent)
+        } catch (e: ActivityNotFoundException) {
+            Log.w("Sanguine", "This phone cannot open $intent", e)
+        }
+    }
+
+    private const val BIND_MILLIS = 5000L
+
+    /**
+     * Shizuku calls this in every app that knows it, when it starts and when the app does. A restart forgets
+     * the gray levels, so this wake is what brings them back.
+     */
+    class Provider : ShizukuProvider() {
+        override fun onCreate(): Boolean {
+            val app = context!!.applicationContext
+            // A broadcast, because Android lets a process with nothing on the screen finish that much.
+            val wake = { app.sendBroadcast(Intent(app, Wake::class.java)) }
+            Shizuku.addBinderReceivedListenerSticky { wake() }
+            Shizuku.addBinderDeadListener { wake() }
+            Shizuku.addRequestPermissionResultListener { _, _ -> wake() }
+            return super.onCreate()
+        }
+    }
+}

@@ -1,6 +1,7 @@
 package me.vinspee.sanguine
 
 import android.Manifest.permission.POST_NOTIFICATIONS
+import android.Manifest.permission.WRITE_SECURE_SETTINGS
 import android.app.Activity
 import android.app.StatusBarManager
 import android.app.StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ADDED
@@ -28,6 +29,7 @@ import java.io.FileInputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.text.Collator
+import kotlin.concurrent.thread
 import org.bloodlang.ui.BloodView
 import org.json.JSONArray
 import org.json.JSONObject
@@ -66,7 +68,7 @@ class MainActivity : Activity() {
         val mode = Engine.wanted
         Engine.wanted = null
         if (mode == null) Engine.ask(this, Core.WAKE) else Engine.ask(this, Core.SHOW, mode)
-        Engine.worker.post {
+        thread {
             val apps = apps().toString().toByteArray()
             view.post { view.postEvent(APPS, apps) }
         }
@@ -124,13 +126,17 @@ class MainActivity : Activity() {
         val facts = JSONObject(String(report))
         main.removeCallbacksAndMessages(null)
         if (!facts.getBoolean("granted") || !facts.isNull("left")) {
-            main.postDelayed({ Engine.ask(this, Core.WAKE) }, 1000)
+            // Each ask lets Shizuku try the grant again, so one that Android refused can wait longer.
+            main.postDelayed({ Engine.ask(this, Core.WAKE) }, if (facts.isNull("refused")) 1000 else 5000)
         }
     }
 
-    private fun onTap(code: Int, index: Int, text: String) {
+    private fun onTap(code: Int, value: Int, app: String) {
         when (code) {
-            SEND -> startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), null))
+            SEND -> {
+                val line = "adb shell pm grant $packageName $WRITE_SECURE_SETTINGS"
+                startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, line), null))
+            }
             ADD_TILE -> if (Build.VERSION.SDK_INT >= 33) {
                 getSystemService(StatusBarManager::class.java).requestAddTileService(
                     ComponentName(this, LookTile::class.java), getString(R.string.name), Icon.createWithResource(this, R.drawable.drop), mainExecutor,
@@ -139,17 +145,8 @@ class MainActivity : Activity() {
                     sendStanding()
                 }
             }
-            ACCESS -> {
-                val page = Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)
-                try {
-                    startActivity(Intent(page).setData(thisApp))
-                } catch (e: ActivityNotFoundException) {
-                    startActivity(page)
-                }
-            }
-            NOTICES -> if (Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf(POST_NOTIFICATIONS), 0)
-            STAY -> startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).setData(thisApp))
-            else -> Engine.ask(this, code, index, text)
+            SHIZUKU -> Shell.next(this)
+            else -> Engine.ask(this, code, value, app)
         }
     }
 
@@ -157,11 +154,12 @@ class MainActivity : Activity() {
         const val REPORT = 1
         const val HERE = 2
         const val APPS = 3
-        const val SEND = 10
-        const val ADD_TILE = 11
-        const val ACCESS = 12
-        const val NOTICES = 13
-        const val STAY = 14
+        const val SEND = 20
+        const val ADD_TILE = 21
+        const val ACCESS = 22
+        const val NOTICES = 23
+        const val STAY = 24
+        const val SHIZUKU = 25
 
         /** The screen that a tap is for. */
         var open: MainActivity? = null
@@ -177,9 +175,9 @@ class MainActivity : Activity() {
                 val stream = FileInputStream(from)
                 val tap = ByteArray(3)
                 if (stream.read(tap) == 3) {
-                    val text = ByteArray(tap[2].toUByte().toInt())
-                    if (text.isNotEmpty()) stream.read(text)
-                    open?.onTap(tap[0].toInt(), tap[1].toInt(), String(text))
+                    val app = ByteArray(tap[2].toUByte().toInt())
+                    if (app.isNotEmpty()) stream.read(app)
+                    open?.onTap(tap[0].toInt(), tap[1].toInt(), String(app))
                 }
                 EVENT_INPUT
             }

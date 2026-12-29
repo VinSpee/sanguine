@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- Only `adb shell pm grant` gives an app this one. -->
+    <!-- Only the shell user can give an app this one: `adb shell pm grant` from a computer, or Shizuku. -->
     <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" tools:ignore="ProtectedPermissions" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- Android lets an app that nobody has opened for a week have one alarm a day. The person can lift that. -->
@@ -15,6 +15,15 @@
 
     <!-- The apps to choose from are the ones that the phone can open. -->
     <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+    </queries>
+
+    <!-- Without these, Android hides Shizuku and the apps that can be gray by themselves. -->
+    <queries>
+        <package android:name="moe.shizuku.privileged.api" />
         <intent>
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
@@ -68,10 +77,11 @@
             </intent-filter>
         </receiver>
 
-        <service android:name=".Watcher" android:exported="false" android:foregroundServiceType="specialUse">
-            <property
-                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="Puts the screen's own colors back while an app that the user chose is in front." />
-        </service>
+        <!-- Shizuku finds an app by this name. The permission keeps every other app out. -->
+        <provider
+            android:name=".Shell$Provider"
+            android:authorities="${applicationId}.shizuku"
+            android:exported="true"
+            android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
     </application>
 </manifest>

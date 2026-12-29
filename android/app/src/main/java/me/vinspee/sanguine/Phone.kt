@@ -3,17 +3,20 @@ package me.vinspee.sanguine
 import android.Manifest.permission.WRITE_SECURE_SETTINGS
 import android.app.UiModeManager
 import android.content.Context
+import android.content.pm.PackageManager
 import android.content.pm.PackageManager.PERMISSION_GRANTED
 import android.content.res.Configuration
 import android.content.res.Resources
 import android.database.ContentObserver
+import android.hardware.display.DisplayManager
 import android.os.Build
 import android.os.Bundle
-import android.os.PowerManager
+import android.os.DeadObjectException
 import android.os.SystemClock
 import android.provider.Settings
 import android.system.Os
 import android.system.OsConstants
+import android.view.Display
 import java.io.File
 import java.io.FileOutputStream
 import java.time.Instant
@@ -22,6 +25,7 @@ import java.time.ZoneId
 import java.time.ZoneOffset
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import kotlin.math.roundToInt
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -36,24 +40,46 @@ class Phone(private val context: Context) {
     /** There while Sanguine has the phone in car mode. */
     private val car = File(context.noBackupFilesDir, "car")
 
+    /** The gray levels that Sanguine asked for, which Android tells nobody. */
+    private val levels = File(context.noBackupFilesDir, "levels.json")
+
     /** What this run wrote to the settings that it cannot read. */
     private val sent = mutableMapOf<String, Int>()
 
-    private val usage = Front.isAllowed(context)
-    private val front = if (usage) Front.app(context) else ""
+    /** The warmth that this run last showed as the shell user, and null once it wrote one in the plain way. */
+    private var shown: Int? = null
+
+    private var shizuku = Shell.take(context)
 
     private val granted get() = context.checkSelfPermission(WRITE_SECURE_SETTINGS) == PERMISSION_GRANTED
 
     /** `Facts` for Blood. [themed] is that this run has already asked Android to take over the theme. */
     fun report(left: Int?, refused: Int?, rooted: Boolean?, themed: Boolean, app: String): ByteArray {
+        // First, because this can find out that Shizuku is gone.
+        val rates = rates()
         val values = JSONArray()
-        for (key in KEYS) values.put((if (key in HIDDEN) sent[key] else read(key)?.toIntOrNull()) ?: JSONObject.NULL)
+        val levels = levels()
+        for (key in KEYS) {
+            val value = when (key) {
+                in HIDDEN -> sent[key]
+                LEVEL -> if (levels.has(SCREEN)) levels.getInt(SCREEN) else null
+                in RATES -> Settings.System.getString(resolver, key)?.toFloatOrNull()?.toRawBits()
+                else -> read(key)?.toIntOrNull()
+            }
+            values.put(value ?: JSONObject.NULL)
+        }
+        val tones = JSONArray()
+        for (name in levels.keys()) if (name != SCREEN) tones.put(JSONObject().put("app", name).put("gray", levels.getInt(name)))
         return JSONObject()
             .put("granted", granted)
-            .put("stages", stages())
+            .put("stages", JSONObject().put("night", night() ?: JSONObject.NULL).put("dim", DIM ?: JSONObject.NULL))
             .put("values", values)
             .put("turned", turned() ?: JSONObject.NULL)
             .put("stale", !themed && stale())
+            .put("shown", shown ?: JSONObject.NULL)
+            .put("shizuku", shizuku.first.name)
+            .put("tones", tones)
+            .put("rates", shizuku.second?.let { rates(it) } ?: JSONObject.NULL)
             .put("note", text(note) ?: JSONObject.NULL)
             .put("prefs", text(prefs) ?: JSONObject.NULL)
             .put("left", left ?: JSONObject.NULL)
@@ -67,11 +93,6 @@ class Phone(private val context: Context) {
             .put("app", app)
             .toString().toByteArray()
     }
-
-    private fun stages() = JSONObject()
-        .put("night", night() ?: JSONObject.NULL)
-        .put("dim", DIM ?: JSONObject.NULL)
-        .put("balance", has("config_displayWhiteBalanceAvailable"))
 
     /**
      * Night Light is reported to turn the screen black on Samsung phones with Android 16, whatever the phone says
@@ -106,10 +127,15 @@ class Phone(private val context: Context) {
         }
         // Android may send its own color for this change, in place of the numbers.
         sent.remove(KEYS[NUMBERS])
-        if (KEYS[key] in HIDDEN) return setHidden(KEYS[key], checkNotNull(value))
+        when (KEYS[key]) {
+            in HIDDEN -> return setHidden(KEYS[key], checkNotNull(value))
+            LEVEL -> return setLevel(SCREEN, value) { it.setLevel(null, value ?: 100) }
+            in RATES -> return setRate(KEYS[key], value)
+        }
         val before = read(TURNED)
         val old = read(KEYS[key])
         if (KEYS[key] in GRAY) writeAndWait(KEYS[key], value?.toString()) else write(KEYS[key], value?.toString())
+        if (KEYS[key] == WARMTH && value != null) shown = null
         // Blood asks only for a change. Without this, it would ask for one that Android ignores again and again.
         check(read(KEYS[key]) != old) { "${KEYS[key]} stays $old" }
         // Off and never set are one state to Android, which then notes no time.
@@ -117,6 +143,64 @@ class Phone(private val context: Context) {
         // Android notes the time a moment after the switch, and would write over the one that goes back.
         val end = SystemClock.elapsedRealtime() + 1000
         while (read(TURNED) == before && SystemClock.elapsedRealtime() < end) SystemClock.sleep(10)
+    }
+
+    private fun setRate(key: String, value: Int?) {
+        shell { it.setRate(key, value?.let { bits -> Float.fromBits(bits).toString() }) }
+        check(Settings.System.getString(resolver, key)?.toFloatOrNull()?.toRawBits() == value) { "$key does not take the change" }
+    }
+
+    /** Blood sends this one again until the setting holds [kelvin] and this run has shown it. */
+    fun showWarmth(kelvin: Int) {
+        sent.remove(KEYS[NUMBERS])
+        shell { it.showWarmth(kelvin) }
+        shown = kelvin
+    }
+
+    fun grant() {
+        shell { it.grant() }
+        check(granted) { "The permission did not arrive" }
+    }
+
+    /** Android knows no app that is gone, and has forgotten its gray. */
+    fun setTone(app: String, gray: Int) {
+        val there = runCatching { context.packageManager.getPackageInfo(app, 0) }.isSuccess
+        setLevel(app, if (gray == 0) null else gray) { if (there) it.setLevel(app, 100 - gray) }
+    }
+
+    /** Runs [ask], and takes Shizuku for gone when it does not come back from it. */
+    private fun shell(ask: (IShell) -> Unit) {
+        val shell = shizuku.second ?: throw DeadObjectException()
+        try {
+            ask(shell)
+        } catch (e: DeadObjectException) {
+            shizuku = Shell.State.Stopped to null
+            throw e
+        }
+    }
+
+    /** [SCREEN] or an app, and what Sanguine asked for since the phone started. A restart forgets every level. */
+    private fun levels(): JSONObject {
+        val file = text(levels)?.let { JSONObject(it) } ?: return JSONObject()
+        return if (file.getInt("boot") == boot()) file.getJSONObject("levels") else JSONObject()
+    }
+
+    private fun boot() = Settings.Global.getInt(resolver, Settings.Global.BOOT_COUNT, 0)
+
+    /** The file first says that nobody knows, because a stop can come before or after Android takes the level. */
+    private fun setLevel(name: String, value: Int?, ask: (IShell) -> Unit) {
+        val levels = levels()
+        for (now in listOf(UNSURE, value)) {
+            replace(this.levels, JSONObject().put("boot", boot()).put("levels", levels.put(name, now)).toString())
+            if (now == UNSURE) shell(ask)
+        }
+    }
+
+    private fun rates(shell: IShell): JSONObject? {
+        val names = rateNames ?: runCatching { shell.rateNames().toList() }.getOrNull()?.also { rateNames = it } ?: return null
+        val display = context.getSystemService(DisplayManager::class.java).getDisplay(Display.DEFAULT_DISPLAY)
+        val top = display.supportedModes.maxOf { it.refreshRate }
+        return JSONObject().put("top", top.roundToInt()).put("names", JSONArray(names))
     }
 
     /**
@@ -228,8 +312,19 @@ class Phone(private val context: Context) {
         private const val THEME = "ui_night_mode"
         private const val TURNED = "night_display_last_activated_time"
 
-        /** `KEPT` in `core/phone.blood`. */
+        /** `KEPT` and `UNSURE` in `core/phone.blood`. */
         private const val KEPT = -1
+        private const val UNSURE = -1
+
+        /** Not one of Android's settings. */
+        private const val LEVEL = "level"
+        private val RATES = setOf(ShellService.PEAK, ShellService.LOW)
+
+        /** The whole screen in `levels.json`. No app has an empty name. */
+        private const val SCREEN = ""
+
+        /** Once for each process, because it takes a while and changes only with Android itself. */
+        private var rateNames: List<String>? = null
         private const val RESET_MODE_PACKAGE_DEFAULTS = 1
         private val HIDDEN = setOf("reduce_bright_colors_level", "reduce_bright_colors_activated", "numbers")
 
@@ -249,6 +344,9 @@ class Phone(private val context: Context) {
             "display_white_balance_enabled",
             "accessibility_display_inversion_enabled",
             "numbers",
+            LEVEL,
+            ShellService.PEAK,
+            ShellService.LOW,
         )
 
         /** What Android itself was built with. An overlay for this app cannot change these. */
@@ -271,6 +369,17 @@ class Phone(private val context: Context) {
         private fun numbers(name: String, count: Int): List<Double>? =
             system(name, "array", null) { id -> getStringArray(id).mapNotNull { it.toDoubleOrNull() } }?.takeIf { it.size == count }
 
+        /** Night Light is reported to turn the screen black on Samsung phones with Android 16, whatever the phone says it has. */
+        private fun night(): JSONObject? {
+            if (!has("config_nightDisplayAvailable") || Build.MANUFACTURER.equals("samsung", true)) return null
+            val low = int("config_nightDisplayColorTemperatureMin") ?: return null
+            val high = int("config_nightDisplayColorTemperatureMax") ?: return null
+            val c = numbers("config_nightDisplayColorTemperatureCoefficients", 9) ?: return null
+            val usual = int("config_nightDisplayColorTemperatureDefault") ?: return null
+            return JSONObject().put("low", low).put("high", high).put("usual", usual)
+                .put("red", curve(c.subList(0, 3))).put("green", curve(c.subList(3, 6))).put("blue", curve(c.subList(6, 9)))
+        }
+
         /** Without a display that takes a color matrix, Extra dim's own matrix is all zeros: a black screen. */
         private fun dim(): JSONObject? {
             if (!has("config_reduceBrightColorsAvailable") || !has("config_setColorTransformAccelerated")) return null
@@ -280,7 +389,13 @@ class Phone(private val context: Context) {
             return JSONObject().put("low", low).put("high", high).put("left", curve(c))
         }
 
-        /** This never changes while Android runs. */
-        private val DIM: JSONObject? by lazy { dim() }
+        /** These never change while Android runs. */
+        private val STAGES: JSONObject by lazy {
+            // Android 12 brought the two commands. A level for the whole screen also needs a display that takes a color matrix.
+            val levels = Build.VERSION.SDK_INT >= 31
+            JSONObject().put("night", night() ?: JSONObject.NULL).put("dim", dim() ?: JSONObject.NULL)
+                .put("balance", has("config_displayWhiteBalanceAvailable"))
+                .put("level", levels && has("config_setColorTransformAccelerated")).put("tone", levels)
+        }
     }
 }

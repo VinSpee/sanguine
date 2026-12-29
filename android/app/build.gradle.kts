@@ -30,6 +30,11 @@ android {
         }
     }
 
+    buildFeatures {
+        aidl = true
+        buildConfig = true
+    }
+
     // BloodView is Java from Blood's own package. `tools/android-app.sh` puts it there.
     sourceSets["main"].java.srcDir("../ui/host/ui/android/java")
 
@@ -43,4 +48,10 @@ android {
     androidResources { noCompress += "ttf" }
     packaging { resources { excludes += listOf("kotlin/**", "kotlin-tooling-metadata.json", "META-INF/**") } }
     dependenciesInfo { includeInApk = false }
+}
+
+dependencies {
+    // Its annotations are the only part that needs AndroidX.
+    implementation("dev.rikka.shizuku:api:13.1.5") { exclude("androidx.annotation") }
+    implementation("dev.rikka.shizuku:provider:13.1.5") { exclude("androidx.annotation") }
 }

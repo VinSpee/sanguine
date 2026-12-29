@@ -4,15 +4,21 @@
     tools/android-journey.py emulator-5554 [scenario ...]
 
 It installs out/sanguine.apk and changes the emulator's color and theme settings, so it refuses a real
-phone. On an emulator that tools/android-stages.sh has prepared it also checks warmth and dimness, and on
-one that tools/android-root.sh has prepared, the looks made with root. It needs adb, ffmpeg and Google's
-Android CLI (`android`).
+phone. On an emulator that tools/android-stages.sh has prepared it also checks warmth and dimness; on one
+that has Shizuku from tools/android-shizuku.sh, what Sanguine does as the shell user; and on one that
+tools/android-root.sh has prepared, the looks made with root. It needs adb, ffmpeg and Google's Android CLI
+(`android`).
 
 Source of every check: the ask for the Android app. The grant, gray, the dark theme, the tile and putting
 back; "Keep this look?" for 15 seconds; no write to a stage the phone lacks; a changed setting belongs to
 whoever changed it; a stop between any two steps loses nothing. The ask for the schedule and the apps
 left alone: alarms and no service for the schedule, set again after a restart and a change of the clock or
 the time zone; the tile between True color and the hour's look; True color while a listed app is in front.
+Of every check whose scenario starts with "shizuku", the ask for Shizuku: "grant the tier 1 permission, so
+setup needs no computer; change warmth through the system's own setter, with no gray blink; offer any gray
+level, per app and for the whole screen; hold 60 Hz, noting the earlier values and putting them back;
+everything falls back when Shizuku is not running; a phone whose refresh keys differ shows the 60 Hz switch
+as unavailable".
 For root, the ask for the root tier: each mode's exact numbers, Darkroom included; Android's own color
 stages off first; the numbers sent again after a change of Android's color and after a restart; a choice
 between light and color values; and True color clears the numbers. For a root manager that says no, "on a
@@ -38,6 +44,12 @@ THEME = "ui_night_mode"
 INVERSION = "accessibility_display_inversion_enabled"
 KEYS = [KIND, WARMTH, GRAY, NIGHT, LEVEL, DIM, THEME, SCHEDULE, INVERSION]
 STAGE_KEYS = [WARMTH, NIGHT, LEVEL, DIM, SCHEDULE]
+PEAK, LOW = "peak_refresh_rate", "min_refresh_rate"
+RATES = [PEAK, LOW]
+SHIZUKU = "moe.shizuku.privileged.api"
+SETTINGS = "com.android.settings"
+# What the app says where a look cannot have a warmth of its own.
+ANDROIDS_WARMTH = "Every warm look has the warmth from Android's own Night Light settings"
 # After an app has died, Android connects its tile again in 5 seconds, or in 20 when memory is low. A tap waits for that.
 TILE_BACK = 30.0
 # On a very busy computer, one look at the screen takes up to 10 seconds. So no wait gives up before this many.
@@ -73,9 +85,9 @@ def until(ready, what, seconds=8.0):
 
 def state():
     """The settings, the theme that apps get, and car mode, which is how Sanguine makes Android show a theme."""
-    asks = [f"settings get secure {k}" for k in KEYS] + ["am get-config | grep -oE '(not)?night'", "dumpsys uimode | grep -o 'mCarModeEnabled=[a-z]*'"]
+    asks = [f"settings get secure {k}" for k in KEYS] + [f"settings get system {k}" for k in RATES] + ["am get-config | grep -oE '(not)?night'", "dumpsys uimode | grep -o 'mCarModeEnabled=[a-z]*'"]
     values = sh("; ".join(asks)).split("\n")
-    return {k: None if v == "null" else v for k, v in zip([*KEYS, "theme", "car"], values, strict=True)}
+    return {k: None if v == "null" else v for k, v in zip([*KEYS, *RATES, "theme", "car"], values, strict=True)}
 
 
 def shows(**want):
@@ -118,8 +130,16 @@ def wait_for(words, seconds=8.0):
     return spot
 
 
+def still(words):
+    """Where the words are once they no longer move: Android slides an app and a panel in."""
+    last = None
+    while (spot := wait_for(words)) != last:
+        last = spot
+    return spot
+
+
 def tap(words):
-    x, y = wait_for(words)
+    x, y = still(words)
     sh(f"input tap {x} {y}")
 
 
@@ -138,16 +158,12 @@ def still(words):
     return spot
 
 
-def seek(words, up=False):
-    """The middle of something that can be further down the page, or further up."""
+def reach(words, up=False):
+    """Taps something that can be further down the page, or further up."""
     end = time.monotonic() + 30
     while not find(words) and time.monotonic() < end:
         sh("input swipe 540 900 540 1700 500" if up else "input swipe 540 1700 540 900 500")
-    return still(words)
-
-
-def reach(words, up=False):
-    x, y = seek(words, up)
+    x, y = still(words)
     sh(f"input tap {x} {y}")
 
 
@@ -189,22 +205,35 @@ def true_color(before):
         until(lambda: "note.json" not in sh(f"ls /data/user/0/{APP}/no_backup"), "the note is gone")
 
 
-def colors(*spots):
-    """The colors on the composed screen around some places. Screenshots leave the looks out."""
+def record(view, seconds=1, during=lambda: None):
+    """Every frame of the composed screen while `during` runs, after ffmpeg's filter `view`. Screenshots leave the looks out."""
     with tempfile.TemporaryDirectory() as folder:
-        sh("screenrecord --time-limit 1 /data/local/tmp/look.mp4")
+        film = subprocess.Popen(["adb", "-s", serial, "shell", f"screenrecord --time-limit {seconds} /data/local/tmp/look.mp4"])
+        during()
+        if film.wait():
+            raise SystemExit("Android did not record its screen")
         adb("pull", "/data/local/tmp/look.mp4", f"{folder}/look.mp4")
-        found = []
-        for x, y in spots:
-            crop = f"crop=20:20:{x - 10}:{y - 10},scale=1:1:flags=area,format=rgb24"
-            subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", f"{folder}/look.mp4", "-vf", crop, "-f", "rawvideo", f"{folder}/rgb"], check=True)
-            found.append([round(v / 2.55) for v in pathlib.Path(f"{folder}/rgb").read_bytes()[-3:]])
-    return found
+        subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", f"{folder}/look.mp4", "-vf", f"{view},format=rgb24", "-f", "rawvideo", f"{folder}/rgb"], check=True)
+        return pathlib.Path(f"{folder}/rgb").read_bytes()
+
+
+def around(x, y):
+    """The part of the screen around a place, as one color."""
+    return f"crop=20:20:{x - 10}:{y - 10},scale=1:1:flags=area"
+
+
+def chip(words):
+    """The part of the screen inside the chip in a mode's row, as one color."""
+    return around(130, show(words, up=True)[1])
+
+
+def percents(frame):
+    return [round(v / 2.55) for v in frame]
 
 
 def color(words):
-    """The color of the chip in a mode's row."""
-    return colors((130, seek(words, up=True)[1]))[0]
+    """The color on the composed screen of the chip in a mode's row."""
+    return percents(record(chip(words))[-3:])
 
 
 def near(got, want, off=3):
@@ -213,7 +242,7 @@ def near(got, want, off=3):
 
 def drive(yes):
     """Android takes car mode from the shell's own user, and not from root."""
-    sh(("/system/xbin/su shell " if rooted else "") + f"cmd uimode car {yes}")
+    as_shell(f"cmd uimode car {yes}")
 
 
 def set_clock(at):
@@ -232,7 +261,7 @@ def fresh():
         sh("service call SurfaceFlinger 1015 i32 0")  # A scenario that failed may have left its numbers.
     sh("settings put global auto_time 0; settings put global auto_time_zone 0; cmd alarm set-timezone Etc/GMT")
     set_clock(int(time.time()))
-    sh("; ".join(f"settings delete secure {k}" for k in KEYS) + "; cmd uimode night yes; cmd uimode night no; cmd statusbar collapse")
+    sh("; ".join([f"settings delete secure {k}" for k in KEYS] + [f"settings delete system {k}" for k in RATES]) + "; cmd uimode night yes; cmd uimode night no; cmd statusbar collapse")
     drive("no")
     sh(f"settings put secure {KIND} 12; settings put secure {GRAY} 1")
     adb("install", str(APK))
@@ -412,11 +441,11 @@ def kill():
     until(lambda: not process or process != sh(f"pidof {APP}; true"), "the app is dead")
 
 
-def tap_and_kill(x, y, millis):
-    """Kills the app so long after a tap makes it write a new note."""
+def tap_and_kill(x, y, millis, victim=APP):
+    """Kills the app, or Shizuku, so long after a tap makes the app write a new note."""
     seen = f"$(stat -c %i /data/user/0/{APP}/no_backup/note.json 2>/dev/null)"
     return (
-        f"pid=$(pidof {APP}); was={seen}; end=$(($(date +%s) + 3)); "
+        f"pid=$(pidof {victim}); was={seen}; end=$(($(date +%s) + 3)); "
         f'(while [ "{seen}" = "$was" ] && [ $(date +%s) -lt $end ]; do :; done; sleep {millis / 1000}; kill -9 $pid) & '
         f"sleep 0.2; input tap {x} {y}; wait"
     )
@@ -652,6 +681,414 @@ def warmth_and_dim():
     true_color(before | {LEVEL: yours})
 
 
+def shizuku(on):
+    """Starts Shizuku as its own app says to from a computer, or stops it."""
+    pid = "$(pidof shizuku_server)"
+    if not on:
+        sh(f"kill -9 {pid} 2>/dev/null; true")
+        return until(lambda: not sh("pidof shizuku_server; true"), "Shizuku is stopped")
+    if sh("pidof shizuku_server; true"):
+        return
+    start = sh(f"pm path {SHIZUKU}").removeprefix("package:").replace("/base.apk", "/lib/arm64/libshizuku.so")
+    # From root this would be Shizuku as root, which lends more than the shell user can do.
+    as_shell(f"runcon u:r:shell:s0 sh -c {start}")
+    until(lambda: sh("pidof shizuku_server; true"), "Shizuku runs")
+
+
+def lent():
+    """What Android says about levels: whether the whole screen has one, and the one that Sanguine gave each app."""
+    lines = [line.strip() for line in sh("dumpsys color_display").splitlines()]
+    whole = lines[lines.index("Global saturation:") + 1] == "Activated: true"
+    apps = {}
+    for line in lines[lines.index("App Saturation:") + 1 : lines.index("Display white balance:")]:
+        if "." in line and line.endswith(":"):
+            name = line[:-1]
+        if level := re.search(rf"mSaturationLevels: .*\b{APP}=(\d+)", line):
+            apps[name] = int(level.group(1))
+    return whole, apps
+
+
+def let_shizuku(words):
+    """Taps the app's button for Shizuku, and answers Shizuku's own question."""
+    tap("Use Shizuku")
+    until(lambda: find("Allow all the time"), "Shizuku asks whether Sanguine may use it")
+    tap(words)
+
+
+def as_shell(line):
+    """With root adb is root, and a root manager puts its own su first."""
+    return sh(f"/system/xbin/su shell {line}" if rooted else line)
+
+
+def with_shizuku():
+    """A new install that may use Shizuku, on a phone with settings and a refresh rate of its own."""
+    fresh()
+    # A scenario that failed can leave these.
+    as_shell("cmd color_display set-saturation 100")
+    as_shell(f"cmd color_display set-layer-saturation 100 {APP} {SETTINGS}")
+    sh(f"settings put system {PEAK} 120.0; settings put system {LOW} 120.0")
+    shizuku(True)
+    open_app()
+    let_shizuku("Allow all the time")
+    show("Gray for single apps")
+    check(lent() == (False, {}), "Android has no gray level from before")
+    return settled()
+
+
+def drawn(first=""):
+    """Starts the app, and says whether its page shows anything three seconds later by the phone's own clock."""
+    with tempfile.TemporaryDirectory() as folder:
+        sh(f"{first}am start -W -n {APP}/.MainActivity; sleep 3; screencap -p /data/local/tmp/page.png")
+        adb("pull", "/data/local/tmp/page.png", f"{folder}/page.png")
+        # The top of the page, which has no part of the icon that Android shows during a start.
+        page = subprocess.run(["ffmpeg", "-loglevel", "error", "-i", f"{folder}/page.png", "-vf", "crop=1080:600:0:200,format=gray", "-f", "rawvideo", "-"], check=True, capture_output=True).stdout
+    return max(page) - min(page) > 100
+
+
+def shizuku_setup():
+    before = fresh()
+    sh(f"pm revoke {APP} android.permission.WRITE_SECURE_SETTINGS")
+    shizuku(False)
+    open_app()
+    until(lambda: find("Open Shizuku"), "without the permission, the app says to open Shizuku")
+    shizuku(True)
+    until(lambda: find("Use Shizuku"), "once Shizuku runs, the app sees it by itself")
+    let_shizuku("Deny")
+    until(lambda: find("Use Shizuku"), "after Deny, the app says that Shizuku asks first")
+    check(find("Send the line to your computer") and not find("Newsprint"), "the way with a computer is still there")
+    let_shizuku("Allow all the time")
+    until(lambda: find("Newsprint"), "the looks appear with no computer")
+    granted = sh(f"dumpsys package {APP} | grep 'WRITE_SECURE_SETTINGS: granted'")
+    check("granted=true" in granted, "Android says that the permission is there")
+    check(state() == before, "nothing else changed")
+    # Shizuku answers on another thread than the one that asks it. Some starts once missed its answer, and
+    # showed an empty screen for five seconds.
+    for _ in range(6):
+        close_app()
+        kill()
+        check(drawn(), "a cold start is ready within three seconds")
+        show("Gray for single apps")
+    if not rooted:
+        return print("  not checked without root: a phone that starts Sanguine's own service slowly")
+    close_app()
+    kill()
+    # The brackets keep the shell that runs this line from finding itself.
+    service = f"pgrep -f '{APP}:shel[l]'"
+    until(lambda: not sh(f"{service}; true"), "Sanguine's service in Shizuku ends with the app")
+    try:
+        check(not drawn(f"(until {service}; do :; done; kill -STOP $({service})) >/dev/null & "), "without the service the page is still empty then, so that check can see a slow start")
+        until(lambda: find("Newsprint"), "the app goes on without a service that takes over five seconds", 15)
+        show("Open Shizuku")
+    finally:
+        sh(f"kill -CONT $({service}); true")
+    until(lambda: find("Gray for single apps"), "once the service comes, the app uses it by itself")
+
+
+def shades(frames):
+    """The color of each frame of a record of one color."""
+    return [percents(frames[i : i + 3]) for i in range(0, len(frames), 3)]
+
+
+def off_gray(mode, white):
+    """Changes only the warmth, by picking `mode` under a white of `white`. Says what white is then, and how far
+    from gray the screen was at most on the way, as a part of full color."""
+    # Candle's chip is orange, so one frame without gray shows as a color.
+    frames = record(chip("Candle"), 6, lambda: (time.sleep(1.5), pick(mode, keep=False)))
+    after = color("True color")
+    # Android fades from one warmth to the next, so each frame's own white is somewhere between the two.
+    shades = [percents(frames[i : i + 3]) for i in range(0, len(frames), 3)]
+    low = [min(e[i] / e[0] for e in (white, after)) for i in range(3)]
+    high = [max(e[i] / e[0] for e in (white, after)) for i in range(3)]
+    return after, max(max(low[i] - f[i] / max(f[0], 1), f[i] / max(f[0], 1) - high[i]) for f in shades for i in (1, 2))
+
+
+def shizuku_warmth():
+    if not stages:
+        return print("  skipped: this emulator has no Night Light")
+    before = with_shizuku()
+    pick("Newsprint")
+    until(lambda: shows(WARMTH="4082", NIGHT="1", GRAY="1"), "Newsprint is on")
+    time.sleep(4)
+    white, off = off_gray("Lamp", color("True color"))
+    until(lambda: shows(WARMTH="2596", GRAY="1"), "Lamp changes the warmth")
+    check(near(white, [100, 72, 46]), f"the new warmth is on the screen: white is {white} percent")
+    check(off < 0.06, f"no frame lost the gray (off by {off:.2f} at most)")
+    shizuku(False)
+    until(lambda: find("Open Shizuku"), "the app sees that Shizuku stopped")
+    _, off = off_gray("Newsprint", white)
+    check(off > 0.12, f"without Shizuku the gray blinks, so this check can see it (off by {off:.2f})")
+    true_color(before)
+
+
+def chip_at(gray, white):
+    """What Candle's chip, 70/38/0 percent, comes to at a gray level, under a look whose white is `white`."""
+    light = 0.231 * 70 + 0.715 * 38
+    return [round(((100 - gray) * c + gray * light) * w / 10000) for c, w in zip([70, 38, 0], white, strict=True)]
+
+
+def is_gray_at(gray, white):
+    time.sleep(4)  # Android fades to a level for three seconds.
+    got, want = color("Candle"), chip_at(gray, white)
+    check(near(got, want, 5), f"gray at {gray} percent: Candle's chip is {got} percent, near {want}")
+
+
+def drag(percent):
+    """Drags the first gray level on the screen from the middle of its bar, and answers where it went."""
+    (left, y), (right, _) = wait_for("Less gray"), wait_for("More gray")
+    # Half a button and the gap, 34 dp of 420 dpi.
+    left, right = left + 89, right - 89
+    sh(f"input swipe {(left + right) // 2} {y} {round(left + (right - left) * percent / 100)} {y} 400")
+    until(lambda: any(find(f"Gray at {n} percent") for n in range(percent - 1, percent + 2)), f"a drag sets about {percent} percent")
+    return next(n for n in range(percent - 1, percent + 2) if find(f"Gray at {n} percent"))
+
+
+def shizuku_gray():
+    before = with_shizuku()
+    pick("Lamp")
+    pick("Dusk", keep=False)
+    until(lambda: find("Keep this look?"), "the first part gray asks")
+    tap("Keep")
+    until(lambda: find("Gray at 50 percent"), "Dusk starts half gray")
+    time.sleep(4)
+    white = color("True color")
+    check(near(white, [100, 76, 54] if stages else [100, 100, 100]), f"white is {white} percent")
+    is_gray_at(50, white)
+    tap("More gray")
+    until(lambda: find("Gray at 55 percent"), "a step more is 55 percent")
+    is_gray_at(drag(20), white)
+    is_gray_at(drag(0), white)
+    is_gray_at(drag(100), white)
+    check(shows(GRAY="1") and not lent()[0], "all gray is Android's own gray switch")
+    pick("Lamp")
+    pick("Dusk")
+    until(lambda: find("Gray at 100 percent"), "Dusk keeps the level that you gave it")
+    level = drag(70)
+    until(lambda: lent()[0], "Android has the level")
+    look = settled()
+
+    reboot()
+    until(lambda: not lent()[0], "a restart ends the level")
+    open_app()
+    until(lambda: find("Open Shizuku"), "without Shizuku, the app says what it could add")
+    check(settled()[GRAY] == "1", "70 percent is nearer to all gray, so the look has that until then")
+    # Without a level of 100 first, Android's first level after a restart turns the screen black.
+    whites = record(chip("True color"), 12, lambda: shizuku(True))
+    until(lambda: lent()[0], "once Shizuku runs, the level is back by itself")
+    darkest = min(percents(whites[i : i + 3])[0] for i in range(0, len(whites), 3))
+    check(darkest > 90, f"white never went below {darkest} percent on the way")
+    is_gray_at(level, white)
+    check(settled() == look, "the look is as it was before the restart")
+    true_color(before)
+    check(lent() == (False, {}), "Android has no gray level any more")
+
+
+def colorful(white):
+    """Opens a page of Android's Settings that has a bar of each color, and says how far from gray the most
+    colorful bar is, in percent, under a look whose white is `white`."""
+    sh("am start -W -a com.android.settings.ACCESSIBILITY_COLOR_SPACE_SETTINGS")
+    still("Purple")
+    frame = record("crop=60:1190:900:727,scale=1:8:flags=area")[-8 * 3 :]
+    bars = ([c / 2.55 / w * 100 for c, w in zip(frame[i : i + 3], white, strict=True)] for i in range(0, len(frame), 3))
+    return round(max(max(b) - min(b) for b in bars))
+
+
+def show_in_list(words):
+    """Scrolls the open list down to an app, or to the gray level of the first one that has any."""
+    for _ in range(12):
+        if spot := find(words):
+            return spot
+        sh("input swipe 540 1800 540 1200 300")
+        time.sleep(0.8)
+    check(False, f"the list has {words}")
+
+
+def shizuku_apps():
+    before = with_shizuku()
+    pick("Dusk")
+    until(lambda: find("Gray at 50 percent"), "Dusk is on")
+    drag(0)
+    time.sleep(4)
+    white = color("True color")
+    had = colorful(white)
+    check(had > 60, f"Android's Settings has colors, up to {had} percent from gray")
+
+    open_app()
+    tap("Gray for single apps")
+    show_in_list("Settings")
+    tap("Settings")
+    until(lambda: find("Gray at 100 percent"), "Settings starts all gray")
+    until(lambda: lent()[1] == {SETTINGS: 0}, "Android has the level for Settings alone")
+    has = colorful(white)
+    check(has < 10, f"Settings is gray now, at most {has} percent off")
+    open_app()
+    show_in_list("More gray")
+    level = drag(40)
+    until(lambda: lent()[1] == {SETTINGS: 100 - level}, "the level goes to Android")
+    tap("Done")
+    until(lambda: find(f"Settings at {level} percent"), "the app names the gray apps")
+    is_gray_at(0, white)
+
+    reboot()
+    check(lent()[1] == {}, "a restart ends the gray of single apps")
+    has = colorful(white)
+    check(has > 60, f"Settings has its colors again, up to {has} percent from gray")
+    open_app()
+    until(lambda: find("Open Shizuku"), "the app says that this needs Shizuku")
+    close_app()
+    shizuku(True)
+    until(lambda: lent()[1] == {SETTINGS: 100 - level}, "once Shizuku runs, the gray of Settings is back by itself", 20)
+
+    true_color(before)
+    until(lambda: lent() == (False, {}), "True color ends the gray of single apps")
+    pick("Dusk")
+    until(lambda: lent()[1] == {SETTINGS: 100 - level}, "the next look brings it back")
+    tap("Gray for single apps")
+    show_in_list("Settings")
+    tap("Settings")
+    until(lambda: lent()[1] == {}, "Settings is off the list")
+    tap("Done")
+    true_color(before)
+
+
+def rate():
+    """How often the screen draws, in Hz."""
+    return round(float(re.search(r"mActiveRenderFrameRate=([0-9.]+)", sh("dumpsys display")).group(1)))
+
+
+def shizuku_rate():
+    before = with_shizuku()
+    fast = rate()
+    if fast <= 60:
+        return print("  skipped: this emulator's screen has nothing above 60 Hz")
+    pick("Lamp")
+    tap("Hold 60 Hz")
+    until(lambda: find("Keep this look?"), "the first 60 Hz asks")
+    tap("Keep")
+    until(lambda: shows(PEAK="60.0", LOW="60.0"), "both refresh settings are at 60")
+    until(lambda: rate() == 60, f"the screen goes from {fast} Hz to 60")
+    true_color(before)
+    until(lambda: rate() == fast, f"the screen is back at {fast} Hz")
+
+    sh(f"settings delete system {PEAK}; settings delete system {LOW}")
+    before |= {PEAK: None, LOW: None}
+    pick("Newsprint")
+    until(lambda: shows(PEAK="60.0", LOW="60.0"), "the next look holds 60 Hz too, where nobody ever set a rate")
+    settled()
+    shizuku(False)
+    pick("True color", keep=False)
+    until(lambda: state() == before | {PEAK: "60.0", LOW: "60.0"}, "without Shizuku, True color puts back all but the refresh rate")
+    until(lambda: any("Set the refresh rate again too" in words for words, _ in nodes()), "the app says how to undo that by hand")
+    reboot()
+    check(shows(PEAK="60.0", LOW="60.0"), "a restart keeps the refresh rate")
+    shizuku(True)
+    until(lambda: state() == before, "once Shizuku runs, the refresh rate is unset again by itself", 20)
+
+    pick("Newsprint")
+    until(lambda: shows(PEAK="60.0", LOW="60.0"), "a look holds 60 Hz again")
+    settled()
+    sh(f"settings put system {PEAK} 90.0")
+    open_app()
+    time.sleep(2)
+    check(shows(PEAK="90.0"), "Sanguine does not write over a refresh rate that you change")
+    true_color(before | {PEAK: "90.0"})
+
+
+def shizuku_rate_unavailable():
+    before = with_shizuku()
+    pick("Lamp")
+    look = settled()
+    sh("settings put system user_refresh_rate 120")
+    try:
+        close_app()
+        kill()
+        open_app()
+        until(lambda: find("Hold 60 Hz is not available"), "the app says that this phone has a refresh setting of its own")
+        tap("Hold 60 Hz is not available")
+        time.sleep(1)
+        check(settled() == look, "a tap there changes nothing")
+        true_color(before)
+    finally:
+        sh("settings delete system user_refresh_rate")
+
+
+def shizuku_fallback():
+    before = with_shizuku()
+    pick("Dusk")
+    until(lambda: find("Gray at 50 percent"), "Dusk is half gray")
+    fast = rate() > 60
+    if fast:
+        tap("Hold 60 Hz")
+        tap("Keep")
+        until(lambda: shows(PEAK="60.0", LOW="60.0"), "it holds 60 Hz")
+    look, levels = settled(), lent()
+    held = {PEAK: look[PEAK], LOW: look[LOW]}
+
+    shizuku(False)
+    until(lambda: find("Open Shizuku"), "the app sees that Shizuku stopped")
+    check(settled() == look and lent() == levels, "the look stays as it is")
+    pick("Lamp")
+    until(lambda: shows(GRAY="1"), "a look without Shizuku still works")
+    check(all(state()[k] == v for k, v in held.items()), "and leaves the refresh rate, which it could not put back")
+    pick("True color", keep=False)
+    until(lambda: state() == before | held, "True color puts back all that needs no Shizuku")
+    until(lambda: any(words.startswith("Part of the last look is still on") for words, _ in nodes()), "and the app says that a part waits")
+    close_app()
+    shizuku(True)
+    until(lambda: state() == before and lent() == (False, {}), "once Shizuku runs, the rest goes back with the app closed", 20)
+    if not rooted:
+        return
+    check("note.json" not in sh(f"ls /data/user/0/{APP}/no_backup"), "the note is gone")
+
+    sh("logcat -c")
+    # With all that Shizuku adds, a look takes about 100 ms from its first note.
+    for stop in range(0, 100, 20):
+        open_app()
+        x, y = wait_for("Dusk")
+        sh(tap_and_kill(x, y, stop, "shizuku_server"))
+        until(lambda: find("Open Shizuku"), f"Shizuku stops {stop} ms into Dusk")
+        check(settled()[GRAY] == "0", "without it, half gray is no gray")
+        shizuku(True)
+        until(lambda: (settled(), lent()) == (look, levels), "once Shizuku runs, the look is whole", 20)
+        true_color(before)
+        until(lambda: lent() == (False, {}), "True color ends the gray level too")
+    cut = int(sh("logcat -d -s Sanguine | grep -c 'Shizuku stopped during'; true"))
+    check(cut > 0, f"{cut} of 5 stops cut off a step of the look")
+
+
+def shizuku_stops():
+    """The same as stop-between-steps, with a gray level, 60 Hz and a single app in the look."""
+    if not rooted:
+        return print("  skipped: only a rooted emulator can stop the app at a chosen moment")
+    before = with_shizuku()
+    pick("Dusk")
+    until(lambda: find("Gray at 50 percent"), "Dusk is half gray")
+    if rate() > 60:
+        tap("Hold 60 Hz")
+        tap("Keep")
+        until(lambda: shows(PEAK="60.0", LOW="60.0"), "it holds 60 Hz")
+    tap("Gray for single apps")
+    show_in_list("Settings")
+    tap("Settings")
+    until(lambda: lent()[1] != {}, "Settings is gray")
+    tap("Done")
+    both = lambda: (settled(), lent())
+    dusk, none = both(), (before, (False, {}))
+    true_color(before)
+    until(lambda: lent() == none[1], "Android has no gray level")
+    middles = 0
+    # With all that Shizuku adds, a look takes about 100 ms from its first note.
+    stops = range(0, 120, 15)
+    for stop in stops:
+        for mode, end in [("Dusk", dusk), ("True color", none)]:
+            open_app()
+            x, y = wait_for(mode)
+            sh(tap_and_kill(x, y, stop))
+            middles += (state(), lent()) not in (dusk, none)
+            open_app()
+            until(lambda: both() == end, f"killed {stop} ms into {mode}, the app finishes", 20)
+    check(middles >= 4, f"{middles} of {2 * len(stops)} kills came between two steps")
+
+
 # Red, green and blue at white in percent, and the share of gray, from the plan's table of modes.
 MODES = {
     "Newsprint": ([96, 87.7, 76.3], 1), "Dusk": ([100, 79, 53], 0.5), "Lamp": ([100, 70, 35], 1),
@@ -855,15 +1292,15 @@ def count_choice():
     use_root()
     pick("Newsprint")
     until(lambda: holds("Newsprint"), "Newsprint's numbers count color values at first")
-    seek("The left side")
+    show("The left side")
     x, top = wait_for("Phones apply exact colors in two ways")
     y = (top + wait_for("The left side")[1]) // 2
-    left, middle, right = colors((x - 330, y), (x, y), (x + 330, y))
+    left, middle, right = [percents(record(around(at, y))[-3:]) for at in (x - 330, x, x + 330)]
     check(near(left, middle) and right[0] > middle[0] + 20, f"red comes out as {middle} percent, like the left side {left}, and not like the right side {right}")
     reach("The right side")
     until(lambda: holds("Newsprint", light), "the right side sends the numbers that count light")
     until(lambda: not find("The left side"), "the squares go away after the answer")
-    seek("Compare the squares again")
+    show("Compare the squares again")
     got, off = color("True color"), [light(w) for w in MODES["Newsprint"][0]]
     check(near(got, off), f"on this display that makes white {got} percent, which is too dark")
     kill()
@@ -871,7 +1308,7 @@ def count_choice():
     time.sleep(1)
     check(holds("Newsprint", light) and not find("The left side"), "the choice stays when the app starts again, and nobody asks again")
     reach("Compare the squares again")
-    seek("The right side", up=True)
+    show("The right side", up=True)
     until(lambda: row_on("The right side"), "the squares come back, with the side that you chose")
     reach("The left side")
     until(lambda: holds("Newsprint"), "the left side sends the numbers that count color values")
@@ -1062,6 +1499,17 @@ ALL = {
     "root-refused": root_refused,
     "root-schedule": root_schedule,
 }
+# These need Shizuku on the emulator.
+LENT = {
+    "shizuku-setup": shizuku_setup,
+    "shizuku-warmth": shizuku_warmth,
+    "shizuku-gray": shizuku_gray,
+    "shizuku-apps": shizuku_apps,
+    "shizuku-rate": shizuku_rate,
+    "shizuku-rate-unavailable": shizuku_rate_unavailable,
+    "shizuku-fallback": shizuku_fallback,
+    "shizuku-stops": shizuku_stops,
+}
 
 if sh("getprop ro.kernel.qemu") != "1" and sh("getprop ro.boot.qemu") != "1":
     raise SystemExit("This changes the phone's settings, so it runs on an emulator only.")
@@ -1070,8 +1518,11 @@ sh("settings put global hide_error_dialogs 1")  # The dialog of a second crash k
 stages = sh("cmd overlay lookup android android:bool/config_nightDisplayAvailable") == "true"
 manager = "magisk" in sh("which magisk; true")
 one_warmth = "Color mode: -1" in sh("dumpsys color_display")
-for name in sys.argv[2:] or ALL:
+has_shizuku = SHIZUKU in sh(f"pm list packages {SHIZUKU}")
+if not has_shizuku:
+    print("Without Shizuku on this emulator, its scenarios are left out. tools/android-shizuku.sh installs it.")
+for name in sys.argv[2:] or [*ALL, *(LENT if has_shizuku else [])]:
     print(name, flush=True)
     began = time.monotonic()
-    ALL[name]()
+    (ALL | LENT)[name]()
     print(f"  passed in {time.monotonic() - began:.0f} s", flush=True)
