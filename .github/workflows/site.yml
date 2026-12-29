@@ -1,0 +1,45 @@
+name: site
+
+on:
+  push:
+    branches: [main]
+    paths: &paths
+      - .github/workflows/site.yml
+      - .dockerignore
+      - Dockerfile
+      - nginx.conf
+      - adb/**
+      - site/**
+      - tests/**
+      # The site's tests compare it with these.
+      - android/ui/screen.blood
+      - core/day.blood
+      - core/look.blood
+  pull_request:
+    paths: *paths
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: node --test tests/*.mjs
+
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: docker build -t sanguine-site .
+      - name: Serve the site
+        run: |
+          docker run -d --name site -p 8080:8080 sanguine-site
+          for path in healthz '' android/ android/setup.js android/adb.js android/adb.LICENSE.txt; do
+              curl -fsS --retry 5 --retry-all-errors --retry-delay 1 -o /dev/null -w "%{http_code} /$path\n" "http://localhost:8080/$path"
+          done

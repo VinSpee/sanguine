@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Set up Sanguine on Android</title>
+  <meta name="description" content="Install Sanguine on an Android phone from a browser on your computer, over USB.">
+  <link rel="icon" type="image/svg+xml" href="../favicon.svg">
+  <link rel="preload" href="../fonts/pixelify-sans.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="../fonts/instrument-sans.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="../styles.css">
+</head>
+<body>
+  <svg class="sr-svg" width="0" height="0" aria-hidden="true" focusable="false">
+    <defs>
+      <pattern id="sg-checker" width="2" height="2" patternUnits="userSpaceOnUse">
+        <path d="M0 0h1v1h-1zM1 1h1v1h-1z" fill="#CC0000"/>
+      </pattern>
+      <symbol id="drop-off" viewBox="0 0 16 16">
+        <path d="M7 0h2v2h-2zM6 2h1v2h-1zM9 2h1v2h-1zM5 4h1v2h-1zM10 4h1v2h-1zM4 6h1v1h-1zM11 6h1v1h-1zM3 7h1v2h-1zM12 7h1v2h-1zM2 9h1v4h-1zM13 9h1v4h-1zM3 13h1v1h-1zM12 13h1v1h-1zM4 14h2v1h-2zM10 14h2v1h-2zM6 15h4v1h-4z" fill="currentColor"/>
+      </symbol>
+      <symbol id="drop-peek" viewBox="0 0 16 16">
+        <path d="M7 0h2v2h-2zM6 2h1v2h-1zM9 2h1v2h-1zM5 4h1v2h-1zM10 4h1v2h-1zM4 6h1v1h-1zM11 6h1v1h-1zM3 7h1v2h-1zM12 7h1v2h-1zM2 9h1v4h-1zM13 9h1v4h-1zM3 13h1v1h-1zM12 13h1v1h-1zM4 14h2v1h-2zM10 14h2v1h-2zM6 15h4v1h-4z" fill="currentColor"/>
+        <path d="M4 8h8v4h-8zM3 9h10v3h-10z" fill="url(#sg-checker)"/>
+        <path d="M3 12h10v1h-10zM4 13h8v1h-8zM6 14h4v1h-4z" fill="#CC0000"/>
+      </symbol>
+      <symbol id="drop-on" viewBox="0 0 16 16">
+        <path d="M7 0h2v2h-2zM6 2h4v2h-4zM5 4h6v2h-6zM4 6h8v1h-8zM3 7h10v2h-10zM2 9h12v4h-12zM3 13h10v1h-10zM4 14h8v1h-8zM6 15h4v1h-4z" fill="currentColor"/>
+      </symbol>
+      <symbol id="drop-stopped" viewBox="0 0 16 16">
+        <path d="M2 2h3v1h1v1h1v1h2v-1h1v-1h1v-1h3v3h-1v1h-1v1h-1v2h1v1h1v1h1v3h-3v-1h-1v-1h-1v-1h-2v1h-1v1h-1v1h-3v-3h1v-1h1v-1h1v-2h-1v-1h-1v-1h-1z" fill="#CC0000"/>
+      </symbol>
+    </defs>
+  </svg>
+
+  <div class="page-tint">
+    <a class="skip-link" href="#main">Skip to content</a>
+
+    <header class="menubar">
+      <div class="menubar-inner">
+        <a class="brand-lockup" href="../">
+          <svg class="brand-mark" width="22" height="22" shape-rendering="crispEdges" aria-hidden="true"><use href="#drop-peek"/></svg>
+          <span class="wordmark">Sanguine</span>
+        </a>
+
+        <nav class="menubar-nav" aria-label="Page sections">
+          <a href="#set-up">Set up</a>
+          <a href="#by-hand">By hand</a>
+          <a href="#phone-makers">Phone makers</a>
+          <a href="#on-the-phone">Without a computer</a>
+        </nav>
+        <a class="source-link" href="https://github.com/VinSpee/sanguine">Source on GitHub</a>
+      </div>
+    </header>
+
+    <main id="main" class="desktop">
+      <section id="set-up" class="window" aria-labelledby="setup-heading">
+        <div class="window-titlebar" aria-hidden="true">
+          <span class="window-title">Sanguine for Android</span>
+        </div>
+        <div class="window-body">
+          <h1 id="setup-heading" class="page-hook">Set up your phone over USB.</h1>
+          <p class="prose lead">This page installs Sanguine and gives it the one permission it needs. Android gives that permission only from a computer, and you do this once.</p>
+          <p class="prose">You need a 64-bit ARM phone with Android 10 or later, a USB cable, and Chrome or Edge on a computer.</p>
+        </div>
+      </section>
+
+      <div class="two-col">
+        <section class="window" aria-labelledby="phone-heading">
+          <div class="window-titlebar">
+            <h2 class="window-title" id="phone-heading">On the phone</h2>
+          </div>
+          <div class="window-body">
+            <ol class="steps">
+              <li>Open Settings, then About phone, and tap Build number seven times.</li>
+              <li>Go back to Settings, open System, then Developer options, and turn on USB debugging.</li>
+              <li>Connect the phone to this computer with the cable.</li>
+            </ol>
+            <p class="prose">Some phones keep Developer options in another place. Search for it in Settings.</p>
+          </div>
+        </section>
+
+        <section class="window" aria-labelledby="computer-heading">
+          <div class="window-titlebar">
+            <h2 class="window-title" id="computer-heading">On this computer</h2>
+          </div>
+          <div class="window-body">
+            <p class="prose" data-setup-without>This browser cannot reach a phone over USB. Open this page in Chrome or Edge on a computer, or <a href="#by-hand">use two commands</a>.</p>
+            <div data-setup hidden>
+              <p class="prose"><button type="button" class="btn btn-main" data-setup-start>Set up my phone</button></p>
+              <ol class="setup-steps">
+                <li data-step="choose"><svg width="16" height="16" shape-rendering="crispEdges" aria-hidden="true"><use href="#drop-off"/></svg><span>Choose the phone<span class="sr-only"></span></span></li>
+                <li data-step="download"><svg width="16" height="16" shape-rendering="crispEdges" aria-hidden="true"><use href="#drop-off"/></svg><span>Download Sanguine<span class="sr-only"></span></span></li>
+                <li data-step="allow"><svg width="16" height="16" shape-rendering="crispEdges" aria-hidden="true"><use href="#drop-off"/></svg><span>Allow USB debugging on the phone<span class="sr-only"></span></span></li>
+                <li data-step="install"><svg width="16" height="16" shape-rendering="crispEdges" aria-hidden="true"><use href="#drop-off"/></svg><span>Install Sanguine<span class="sr-only"></span></span></li>
+                <li data-step="permit"><svg width="16" height="16" shape-rendering="crispEdges" aria-hidden="true"><use href="#drop-off"/></svg><span>Give the permission<span class="sr-only"></span></span></li>
+                <li data-step="open"><svg width="16" height="16" shape-rendering="crispEdges" aria-hidden="true"><use href="#drop-off"/></svg><span>Open Sanguine<span class="sr-only"></span></span></li>
+              </ol>
+              <div class="setup-words" role="status">
+                <p data-setup-words></p>
+                <p><code data-setup-said></code></p>
+              </div>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <section id="by-hand" class="window" aria-labelledby="hand-heading">
+        <div class="window-titlebar">
+          <h2 class="window-title" id="hand-heading">By hand</h2>
+        </div>
+        <div class="window-body">
+          <p class="prose">Prepare the phone the same way. Download <a href="https://github.com/VinSpee/sanguine/releases/latest/download/sanguine.apk">sanguine.apk</a> and <a href="https://developer.android.com/tools/releases/platform-tools">Android's platform tools</a>, which hold adb. Then run these two lines in the folder with sanguine.apk:</p>
+          <div class="cmd-row">
+            <pre class="cmd-code" id="hand-cmd"><code>adb install sanguine.apk
+adb shell pm grant me.vinspee.sanguine android.permission.WRITE_SECURE_SETTINGS</code></pre>
+            <button type="button" class="btn btn-copy" data-copy="#hand-cmd">Copy</button>
+          </div>
+        </div>
+      </section>
+
+      <section id="phone-makers" class="window" aria-labelledby="makers-heading">
+        <div class="window-titlebar">
+          <h2 class="window-title" id="makers-heading">Phone makers</h2>
+        </div>
+        <div class="window-body">
+          <dl class="spec-list">
+            <div class="spec-row">
+              <dt>Xiaomi</dt>
+              <dd>If the setup stops, turn on Install via USB and USB debugging (Security settings) in Developer options.</dd>
+            </div>
+            <div class="spec-row">
+              <dt>OPPO and OnePlus</dt>
+              <dd>If the setup stops, turn on Disable permission monitoring in Developer options.</dd>
+            </div>
+            <div class="spec-row">
+              <dt>Samsung</dt>
+              <dd>The setup works, but no mode is warm. These phones have a blue light filter of their own instead of Android's Night Light.</dd>
+            </div>
+          </dl>
+        </div>
+      </section>
+
+      <div class="two-col">
+        <section id="on-the-phone" class="window" aria-labelledby="tap-heading">
+          <div class="window-titlebar">
+            <h2 class="window-title" id="tap-heading">Without a computer</h2>
+          </div>
+          <div class="window-body">
+            <p class="prose">You can open <a href="https://github.com/VinSpee/sanguine/releases/latest/download/sanguine.apk">sanguine.apk</a> on the phone itself. No mode works until a computer has given the permission.</p>
+            <p class="prose">From 2027, Google extends a check of app developers to every way of installing. Sanguine is not registered for it. To install or update Sanguine by opening the file, you then need <a href="https://support.google.com/android/answer/17588095">Google's advanced flow</a>, which has a 24-hour wait. An install over USB does not.</p>
+          </div>
+        </section>
+
+        <section id="uninstall" class="window" aria-labelledby="uninstall-heading">
+          <div class="window-titlebar">
+            <h2 class="window-title" id="uninstall-heading">Before you uninstall</h2>
+          </div>
+          <div class="window-body">
+            <p class="prose">Pick True color first. Sanguine changes Android's own settings, and Android keeps them when an app is gone.</p>
+            <p class="prose"><a href="https://github.com/VinSpee/sanguine#android">What each mode changes on Android</a></p>
+          </div>
+        </section>
+      </div>
+    </main>
+
+    <footer class="site-footer">
+      <div class="footer-inner">
+        <p class="footer-main">Made by <a href="https://vinspee.me">vinspee.me</a>. <a href="../">Sanguine for the Mac</a>. <a href="https://github.com/VinSpee/sanguine/blob/main/LICENSE">MIT license</a>.</p>
+        <p class="footer-links">
+          <span>USB:</span>
+          <a href="https://github.com/yume-chan/ya-webadb">ya-webadb</a>
+          <span aria-hidden="true">&middot;</span>
+          <a href="adb.LICENSE.txt">MIT license</a>
+        </p>
+      </div>
+    </footer>
+  </div>
+
+  <script type="module" src="setup.js"></script>
+  <script defer src="https://owlee.vinspee.me/data.js" data-site="pub_ovCKIt3C1tFmZ03NEMCe" data-domains="sanguine.vinspee.me" data-exclude-search="true" data-exclude-hash="true"></script>
+</body>
+</html>

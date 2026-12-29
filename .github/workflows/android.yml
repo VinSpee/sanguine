@@ -14,9 +14,12 @@ on:
       - workspace.blood
   pull_request:
     paths: *paths
+  # release.yml calls this for a version tag.
+  workflow_call:
 
+# github.workflow would be the caller's name in a called run, and the two would then cancel each other.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: android-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:

@@ -103,8 +103,9 @@ test("the address brings back the same view", () => {
   for (const minute of [540, 1200, 1380]) walk(site.start(), 20_000 * 1440 + minute, 4, [`minute ${minute}`]);
 });
 
-// Source: the request to count visits on sanguine.vinspee.me in Owlee without cookies or extra views from URL state.
-test("the page loads Owlee after sanguine.js and nginx CSP allows only Owlee for scripts and reports", () => {
+// Source: the request to count visits on sanguine.vinspee.me in Owlee without cookies or extra views from URL state,
+// and the request for a setup page, which downloads the app from the site itself.
+test("the page loads Owlee after sanguine.js and nginx CSP allows only the site and Owlee for scripts and requests", () => {
   const html = read("site/index.html");
   const scripts = [...html.matchAll(/<script\b([^>]*)>/g)].map(([, raw]) =>
     Object.fromEntries([...raw.matchAll(/(?:^|\s)([a-z][a-z0-9-]*)(?:="([^"]*)")?/g)].map(([, k, v]) => [k, v ?? ""]))
@@ -143,6 +144,7 @@ test("the page loads Owlee after sanguine.js and nginx CSP allows only Owlee for
   assert.equal(allowsOrigin("script-src", "https://sanguine.vinspee.me/sanguine.js"), true);
   assert.equal(allowsOrigin("script-src", owlee.src), true);
   assert.equal(allowsOrigin("connect-src", reportUrl), true);
+  assert.equal(allowsOrigin("connect-src", "https://sanguine.vinspee.me/sanguine.apk"), true);
   assert.equal(allowsOrigin("script-src", "https://example.com/data.js"), false);
   assert.equal(allowsOrigin("connect-src", "https://example.com/api/receive"), false);
   assert.equal(allowsOrigin("img-src", "https://owlee.vinspee.me/pixel.gif"), false);
