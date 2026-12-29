@@ -2,6 +2,8 @@
 /// tap only asks.
 namespace sanguine.android
 
+/// Shown without `https://`, so that it fits one line on a narrow phone and is short to type on a computer.
+pub const PAGE: str = "sanguine.vinspee.me/android"
 pub const GRANT: str = "adb shell pm grant me.vinspee.sanguine android.permission.WRITE_SECURE_SETTINGS"
 
 /// The pixel font is a display face. Body and command text have their own, as in `brand/voice.md`.
@@ -9,12 +11,12 @@ pub const DISPLAY: u8 = ui.FACE_USER
 pub const BODY: u8 = ui.FACE_REGULAR
 pub const MONO: u8 = ui.FACE_MONO
 
-/// `Send` shares the line to run on a computer, and `AddTile` asks Android to add the tile. `Follow` and
+/// `Send` shares a text to use on a computer, and `AddTile` asks Android to add the tile. `Follow` and
 /// `Watch` are the two switches, and `Leave` is one app of the list. `Access` opens Android's page for usage
 /// access, `Notices` asks for notifications, `Stay` asks to run in the background, and `Choose` opens or
 /// closes the list of apps.
 @derive(Eq, Show)
-pub enum Msg { Show(sanguine.Mode), Keep, Send, AddTile, Follow, Watch, Leave(str), Access, Notices, Stay, Choose(bool) }
+pub enum Msg { Show(sanguine.Mode), Keep, Send(str), AddTile, Follow, Watch, Leave(str), Access, Notices, Stay, Choose(bool) }
 
 /// An app that the phone can open: its package and its name.
 @derive(Eq, Show, std.Json)
@@ -238,16 +240,33 @@ priv fn leave(s: Screen, mut v: ui.View<Msg>) {
     words(s, mut v, "leave", "Pick True color before you uninstall Sanguine. Android keeps these settings when an app is gone. To undo them by hand, turn off Color correction, Night Light, Extra dim and Dark theme in Android's Settings.", 14.0, BODY, s.ink().muted)
 }
 
+/// Something to use on the computer: the text in a frame, and the button that sends `send` there.
+priv fn way(s: Screen, mut v: ui.View<Msg>, text: str, label: str, filled: bool, send: str) {
+    let c = s.ink()
+    let plate = v.style(ui.Style { bg: .Some(c.surface), border: .Some(c.ink), border_w: 2.0, corners: .Sharp, pad: ui.Insets.all(14.0) })
+    v.col("plate", ui.Box { w: .Fill, h: .Hug, style: plate }) { mut v => words(s, mut v, "text", text, 14.0, MONO, c.ink) }
+    button(s, mut v, "send", label, filled, .Send(send.clone()))
+}
+
 priv fn setup(s: Screen, mut v: ui.View<Msg>) {
     let c = s.ink()
     words(s, mut v, "why", "Sanguine needs one permission to change your screen. Android gives it only from a computer, and only once.", 17.0, BODY, c.ink)
-    words(s, mut v, "one", "1. On this phone, open Settings, then Developer options, and turn on USB debugging.", 16.0, BODY, c.ink)
-    words(s, mut v, "two", "2. Connect the phone to a computer that has adb.", 16.0, BODY, c.ink)
-    words(s, mut v, "three", "3. On the computer, run this line:", 16.0, BODY, c.ink)
-    let plate = v.style(ui.Style { bg: .Some(c.surface), border: .Some(c.ink), border_w: 2.0, corners: .Sharp, pad: ui.Insets.all(14.0) })
-    v.col("plate", ui.Box { w: .Fill, h: .Hug, style: plate }) { mut v => words(s, mut v, "line", GRANT, 14.0, MONO, c.ink) }
-    button(s, mut v, "send", "Send the line to your computer", true, .Send)
-    words(s, mut v, "then", "This page moves on by itself when the permission is there.", 14.0, BODY, c.muted)
+    let part = v.style(ui.Style { pad: ui.Insets { left: 0.0, top: 8.0, right: 0.0, bottom: 0.0 } })
+    v.col("page", ui.Box { w: .Fill, h: .Hug, gap: 12.0, style: part }) { mut v =>
+        words(s, mut v, "name", "Use the setup page", 22.0, DISPLAY, c.ink)
+        v.describe_heading()
+        words(s, mut v, "how", "This web page gives the permission for you, over a USB cable. Open it in Chrome or Edge on a computer:", 16.0, BODY, c.ink)
+        way(s, mut v, PAGE, "Send the link to your computer", true, "https://$PAGE/")
+    }
+    v.col("adb", ui.Box { w: .Fill, h: .Hug, gap: 12.0, style: part }) { mut v =>
+        words(s, mut v, "name", "Or use adb", 22.0, DISPLAY, c.ink)
+        v.describe_heading()
+        words(s, mut v, "one", "1. On this phone, open Settings, then Developer options, and turn on USB debugging.", 16.0, BODY, c.ink)
+        words(s, mut v, "two", "2. Connect the phone to a computer that has adb.", 16.0, BODY, c.ink)
+        words(s, mut v, "three", "3. On the computer, run this line:", 16.0, BODY, c.ink)
+        way(s, mut v, GRANT, "Send the line to your computer", false, GRANT)
+    }
+    words(s, mut v, "then", "This screen moves on by itself when the permission is there.", 14.0, BODY, c.muted)
     leave(s, mut v)
 }
 

@@ -108,7 +108,7 @@ adb install sanguine.apk
 adb shell pm grant me.vinspee.sanguine android.permission.WRITE_SECURE_SETTINGS
 ```
 
-The permission stays through updates and ends when you uninstall the app. You can also open `sanguine.apk` on the phone itself, but no mode works until a computer has given the permission.
+The permission stays through updates and ends when you uninstall the app. You can also open `sanguine.apk` on the phone itself, but no mode works until a computer has given the permission. Until then, the app names the setup page and shows the `adb shell` line, with a button to send either to your computer.
 
 From 2027, Google extends [a check of app developers](https://developer.android.com/blog/posts/android-developer-verification-2027) to every way of installing on phones that it certifies. Sanguine is not registered for it. To install or update Sanguine by opening the file, you then need [Google's advanced flow](https://support.google.com/android/answer/17588095), which has a 24-hour wait. The setup page and the two lines above do not need it.
 

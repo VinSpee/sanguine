@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import test from "node:test";
 import { STEPS, setUp } from "../site/android/setup.js";
 
-/** The line that the app itself shows until it has its permission. */
+/** The line and the address that the app itself shows until it has its permission. */
 const screen = readFileSync(new URL("../android/ui/screen.blood", import.meta.url), "utf8");
 const GRANT = screen.match(/GRANT: str = "(.+)"/)[1];
+const PAGE = screen.match(/PAGE: str = "(.+)"/)[1];
 
 /** Runs the setup against a phone that answers as `phone` says, and keeps what the phone was asked to do. */
 async function setUpWith(phone = {}) {
@@ -45,6 +46,13 @@ test("the page installs the app, gives it the app's own permission, and opens it
   assert.deepEqual(asked.map((a) => `adb shell ${a}`).filter((a) => a.includes(" pm ")), [GRANT]);
   assert.ok(asked.indexOf("install") < asked.findIndex((a) => a.startsWith("pm ")));
   assert.equal(asked.at(-1), "close");
+});
+
+// Source: the app's setup screen names this page, and an installed copy keeps the address it was built with.
+test("the address that the app names is the setup page's own", () => {
+  const { host, pathname } = new URL(`https://${PAGE}/`);
+  assert.equal(host, "sanguine.vinspee.me");
+  assert.ok(existsSync(new URL(`../site${pathname}setup.js`, import.meta.url)));
 });
 
 // Source: the same request. A phone that refuses must not be told that it is ready.
