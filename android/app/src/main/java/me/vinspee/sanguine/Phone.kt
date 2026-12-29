@@ -62,7 +62,10 @@ class Phone(private val context: Context) {
     fun set(key: Int, value: Int?) {
         if (KEYS[key] in HIDDEN) return setHidden(KEYS[key], checkNotNull(value))
         val before = read(TURNED)
+        val old = read(KEYS[key])
         write(KEYS[key], value?.toString())
+        // Blood asks only for a change. Without this, it would ask for one that Android ignores again and again.
+        check(read(KEYS[key]) != old) { "${KEYS[key]} stays $old" }
         if (KEYS[key] != NIGHT) return
         // Android notes the time a moment after the switch, and would write over the one that goes back.
         val end = SystemClock.elapsedRealtime() + 1000
@@ -183,7 +186,7 @@ class Phone(private val context: Context) {
         private fun numbers(name: String, count: Int): List<Double>? =
             system(name, "array", null) { id -> getStringArray(id).mapNotNull { it.toDoubleOrNull() } }?.takeIf { it.size == count }
 
-        /** Samsung ships its own blue light filter, and Android's Night Light does nothing there. */
+        /** Night Light is reported to turn the screen black on Samsung phones with Android 16, whatever the phone says it has. */
         private fun night(): JSONObject? {
             if (!has("config_nightDisplayAvailable") || Build.MANUFACTURER.equals("samsung", true)) return null
             val low = int("config_nightDisplayColorTemperatureMin") ?: return null

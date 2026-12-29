@@ -55,11 +55,23 @@ object Engine {
         var ask = code
         var refused: Int? = null
         var themed = false
-        var report = ByteArray(0)
-        repeat(MOST_STEPS) {
-            report = phone.report(left(), refused, themed)
-            val order = JSONObject(String(checkNotNull(Core.next(ask, index, report)) { "Blood stopped" }))
+        var key = 0
+        var steps = 0
+        while (true) {
+            // Something else may write a setting back each time. Blood ends the run at a refusal.
+            if (steps++ == MOST_STEPS) {
+                Log.w("Sanguine", "The steps never end")
+                refused = key
+            }
+            val report = phone.report(left(), refused, themed)
+            val next = Core.next(ask, index, report)
+            if (next == null) {
+                Log.w("Sanguine", "Blood gave no answer")
+                return phone.report(left(), key, themed) to JSONObject().put("act", "none")
+            }
+            val order = JSONObject(String(next))
             ask = Core.WAKE
+            key = order.optInt("key", 0).coerceAtLeast(0)
             try {
                 when (order.getString("act")) {
                     "write" -> {
@@ -78,10 +90,9 @@ object Engine {
                 }
             } catch (e: Exception) {
                 Log.w("Sanguine", "Android refused $order", e)
-                refused = order.optInt("key", 0).coerceAtLeast(0)
+                refused = key
             }
         }
-        error("The steps never end")
     }
 
     private fun startQuestion(app: Context) {
