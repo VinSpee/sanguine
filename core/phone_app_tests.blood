@@ -1,0 +1,173 @@
+/// Every order of taps, answers, ends of the 15 seconds and restarts, run against the real
+/// `sanguine.phone.serve`, one order at a time as the Kotlin side does it.
+///
+/// Source: the ask for the Android app, "the first use of each stage asks 'Keep this look?' and puts
+/// back after 15 seconds without an answer", and "never write Night Light or Extra dim when the stage is
+/// unavailable (that write blacked the emulator's screen)".
+namespace sanguine.phone.app_tests
+
+@derive(Copy, Eq, Hash, Ord, Show)
+priv struct Case {
+    phone: sanguine.phone.Phone
+    /// The hidden settings that this run wrote.
+    sent: [Option<i32>; 8]
+    note: Option<sanguine.phone.Note>
+    /// Whether the app shows the question and its 15 seconds are running.
+    asking: bool
+    /// The stages of every look the person kept, as this test sees it.
+    kept: [bool; 4]
+    pick: sanguine.Mode
+    proven: [bool; 4]
+}
+
+/// `Gone` is the end of the 15 seconds: from then on nobody is asking. `Stop` loses what a run knows of
+/// its own, and together they are a crash or a restart.
+@derive(Copy, Eq, Hash, Ord, Show)
+priv enum Event { Show(sanguine.Mode), Keep, Tap, Step, Gone, Stop }
+
+/// `modes` are the ones this run taps. All six at once on a phone with every stage are too many states.
+priv struct Trial { modes: Vec<sanguine.Mode>, night: bool, dim: bool, start: sanguine.phone.Phone }
+
+/// Android's own numbers over 40 kelvin only, because each state searches them for the nearest white. That
+/// still gives the looks two different warmths.
+priv fn stages(m: Trial) -> sanguine.phone.Stages {
+    let stock = sanguine.phone.tests.STOCK
+    sanguine.phone.Stages {
+        night: if m.night && stock.night is .Some(n) { .Some(sanguine.phone.NightLight { low: 4042, ..n }) } else { .None }
+        dim: if m.dim { stock.dim } else { .None }
+    }
+}
+
+priv fn facts(m: Trial, c: Case) -> sanguine.phone.Facts {
+    let proven = [s for s in sanguine.phone.STAGES if c.proven[place(s)]]
+    let left: Option<i32> = if c.asking { .Some(9) } else { .None }
+    let phone = c.phone
+    for k in sanguine.phone.KEYS { if k.hidden() { phone.values[k.index()] = c.sent[k.index()] } }
+    sanguine.phone.Facts { granted: true, stages: stages(m), phone, note: c.note, prefs: sanguine.phone.Prefs { pick: c.pick, proven }, left, refused: .None }
+}
+
+priv fn place(s: sanguine.phone.Stage) -> u64 {
+    match s { .Gray => 0, .NightLight => 1, .ExtraDim => 2, .DarkTheme => 3 }
+}
+
+/// Carries out one order, or returns false at `Rest` and `Open`.
+priv fn turn(m: Trial, mut c: Case, ask: sanguine.phone.Ask) -> bool {
+    match sanguine.phone.serve(ask, facts(m, c)) {
+        .Do { step, question } => {
+            match step {
+                .Write(n) => {
+                    c.note = .Some(n)
+                    if question { c.asking = true } else if !n.trial { c.asking = false }
+                }
+                .Set { key, to } => {
+                    c.phone.values[key.index()] = if to == .Some(sanguine.phone.KEPT) { m.start.get(key) } else { to }
+                    if key.hidden() { c.sent[key.index()] = to }
+                    if key is .Theme { c.phone.stale = true }
+                    if key is .Night { c.phone.turned = .Some(-1) }
+                }
+                .ShowTheme => { c.phone.stale = false }
+                .Turned(at) => { c.phone.turned = at }
+                .Erase => { c.note = .None }
+            }
+        }
+        .Save(p) => {
+            c.pick = p.pick
+            for s in p.proven { c.proven[place(s)] = true }
+        }
+        _ => return false
+    }
+    true
+}
+
+impl verify.Named<Event> for Trial {
+    fn action_name(_m: Self, a: Event) -> str { "$a" }
+}
+
+impl verify.Model<Case, Event> for Trial {
+    fn init(m: Self, mut out: Vec<Case>) {
+        out.push(Case { phone: m.start, sent: sanguine.phone.tests.UNSET, note: .None, asking: false, kept: [false; 4], pick: .Lamp, proven: [false; 4] })
+    }
+
+    fn actions(m: Self, _c: Case, mut out: Vec<Event>) {
+        for mode in m.modes { out.push(.Show(mode)) }
+        for e in [Event.Keep, .Tap, .Step, .Gone, .Stop] { out.push(e) }
+    }
+
+    fn step(m: Self, c0: Case, a: Event) -> Option<Case> {
+        let c = c0
+        match a {
+            .Show(mode) => {
+                c.sent = sanguine.phone.tests.UNSET
+                if !turn(m, mut c, .Show(mode)) { return .None }
+            }
+            .Tap => {
+                c.sent = sanguine.phone.tests.UNSET
+                if !turn(m, mut c, .Tap) { return .None }
+            }
+            .Step => { if !turn(m, mut c, .Wake) { return .None } }
+            .Gone => {
+                if !c.asking { return .None }
+                c.asking = false
+            }
+            .Stop => {
+                if c.sent == sanguine.phone.tests.UNSET { return .None }
+                c.sent = sanguine.phone.tests.UNSET
+            }
+            .Keep => {
+                c.sent = sanguine.phone.tests.UNSET
+                if !c.asking || !turn(m, mut c, .Keep) { return .None }
+                if c.note is .Some(n) && stages(m).look(n.mode) is .Sets(want) {
+                    for s in sanguine.phone.stages_of(want) { c.kept[place(s)] = true }
+                }
+            }
+        }
+        .Some(c)
+    }
+
+    fn check(m: Self, c0: Case, mut out: Vec<verify.FailureId>) {
+        for (k, has) in [(sanguine.phone.Key.Warmth, m.night), (.Night, m.night), (.DimLevel, m.dim), (.Dim, m.dim)] {
+            if !has && c0.phone.get(k) != m.start.get(k) { out.push(verify.FailureId.invariant("question", .Custom("writes a stage the phone lacks"))) }
+        }
+        let end = c0
+        let steps: i64 = 0
+        while turn(m, mut end, .Wake) {
+            steps += 1
+            if steps > 40 { return out.push(verify.FailureId.invariant("question", .Custom("never rests"))) }
+        }
+        if end.asking { return }
+        if end.note is .None && end.phone != m.start { out.push(verify.FailureId.invariant("question", .Custom("not as you had it"))) }
+        if end.note is .Some(n) && stages(m).look(n.mode) is .Sets(want) {
+            for s in sanguine.phone.stages_of(want) {
+                if !end.kept[place(s)] { out.push(verify.FailureId.invariant("question", .Custom("a look nobody kept stays"))) }
+            }
+        }
+    }
+}
+
+priv fn explore(move m: Trial) needs { std.test.Asserts } {
+    let sp = verify.spec<Trial, Case, Event>(move m)
+    let space = sp.explore(.{ name: "keep this look", max_states: .Some(2_000_000) })
+    assert space.states_len() > 100
+}
+
+priv const FRESH: sanguine.phone.Phone = sanguine.phone.Phone { values: sanguine.phone.tests.UNSET, turned: .None, stale: false }
+
+test "a look nobody kept goes back, between the looks that use every stage and one" {
+    explore(Trial { modes: [sanguine.Mode.TrueColor, .Candle, .Lamp], night: true, dim: true, start: FRESH })
+}
+
+test "a look nobody kept goes back, between looks with and without gray" {
+    explore(Trial { modes: [sanguine.Mode.TrueColor, .Dusk, .Newsprint], night: true, dim: true, start: FRESH })
+}
+
+test "a look nobody kept goes back, and no missing stage is written, without Night Light and Extra dim" {
+    explore(Trial { modes: sanguine.MODES.to_vec(), night: false, dim: false, start: FRESH })
+}
+
+test "a look nobody kept goes back, and no missing stage is written, without Extra dim" {
+    explore(Trial { modes: [sanguine.Mode.TrueColor, .Dusk, .Candle, .Darkroom], night: true, dim: false, start: FRESH })
+}
+
+test "a look nobody kept goes back, and no missing stage is written, without Night Light" {
+    explore(Trial { modes: sanguine.MODES.to_vec(), night: false, dim: true, start: FRESH })
+}

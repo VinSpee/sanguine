@@ -1,0 +1,149 @@
+/// What the Android app does with a tap, a wake or an answer. The Kotlin side reads the phone's `Facts`,
+/// calls `serve`, carries out the one `Order` it gets and calls again with `Wake`, until the order is
+/// `Rest`. So a stop between two orders is the same as no stop.
+namespace sanguine.phone
+
+/// `Tap` is the tile. `Wake` is everything else that starts the app, and the end of the 15 seconds.
+@derive(Copy, Eq, Hash, Ord, Show)
+pub enum Ask { Wake, Show(sanguine.Mode), Keep, Tap }
+
+/// `pick` is the look that the tile turns on. `proven` holds the stages of every look the person kept.
+@derive(Eq, Show, std.Json)
+pub struct Prefs { pub pick: sanguine.Mode = .Lamp, pub proven: Vec<Stage> = [] }
+
+/// `left` is how many seconds are left to answer "Keep this look?", and `None` when nobody is asking.
+/// `refused` is the setting that Android just refused to change.
+@derive(Eq, Show)
+pub struct Facts {
+    pub granted: bool
+    pub stages: Stages
+    pub phone: Phone
+    pub note: Option<Note>
+    pub prefs: Prefs
+    pub left: Option<i32>
+    pub refused: Option<Key>
+}
+
+/// `Rest` ends the run. `ask` is a tap on the tile that needs the app: there is a question to answer or
+/// the app is not set up.
+@derive(Eq, Show)
+pub enum Order {
+    /// `question` starts the 15 seconds.
+    Do { step: Step, question: bool }
+    Save(Prefs)
+    Open(sanguine.Mode)
+    Rest
+}
+
+/// The look that is on, if any. A look on its way out is not on.
+pub fn Facts.on(f: Facts) -> sanguine.Mode {
+    match f.note { .Some(n) => n.mode, .None => .TrueColor }
+}
+
+/// A look is on that nobody has kept or refused yet. The 15 seconds can run on after the answer.
+pub fn Facts.waiting(f: Facts) -> bool { f.note is .Some(n) && n.trial && !(n.mode is .TrueColor) }
+
+pub fn Facts.unproven(f: Facts, m: sanguine.Mode) -> Vec<Stage> {
+    match f.stages.look(m) {
+        .Sets(want) => [s for s in stages_of(want) if !f.prefs.proven.contains(s)]
+        _ => []
+    }
+}
+
+priv fn Facts.show(f: Facts, m: sanguine.Mode) -> Order {
+    let .Sets(want) = f.stages.look(m) else { return .Rest }
+    let trial = f.unproven(m).len() > 0
+    match pick(m, trial, want, f.note, f.phone) {
+        .Some(n) => .Do { step: .Write(n), question: trial }
+        .None => .Rest
+    }
+}
+
+pub fn serve(ask: Ask, f: Facts) -> Order {
+    if !f.granted { return if ask is .Tap { .Open(.TrueColor) } else { .Rest } }
+    if f.refused is .Some(_) { return .Rest }
+    // A question that nobody can see any more has no answer to wait for.
+    let waiting = f.waiting()
+    match ask {
+        .Show(m) => return f.show(m)
+        .Keep => {
+            if waiting && f.left is .Some(_) && f.note is .Some(n) {
+                return .Do { step: .Write(Note { trial: false, ..n }), question: false }
+            }
+        }
+        .Tap => {
+            if !(f.on() is .TrueColor) { return f.show(.TrueColor) }
+            let m = f.prefs.pick
+            return if f.unproven(m).len() > 0 || !(f.stages.look(m) is .Sets(_)) { .Open(m) } else { f.show(m) }
+        }
+        .Wake => {}
+    }
+    if waiting && f.left is .None { return f.show(.TrueColor) }
+    if next(f.note, f.phone) is .Some(step) { return .Do { step, question: false } }
+    if !waiting && !(f.on() is .TrueColor) {
+        let more = f.unproven(f.on())
+        if more.len() > 0 || f.prefs.pick != f.on() {
+            let proven = f.prefs.proven.clone()
+            for s in more { proven.push(s) }
+            return .Save(Prefs { pick: f.on(), proven })
+        }
+    }
+    .Rest
+}
+
+/// `Facts` as the Kotlin side sends them. `note` and `prefs` are the text of the two files.
+@derive(std.Json)
+priv struct Report {
+    granted: bool
+    stages: Stages
+    values: Vec<Option<i32>>
+    turned: Option<i64>
+    stale: bool
+    note: Option<str>
+    prefs: Option<str>
+    left: Option<i32>
+    refused: Option<i32>
+}
+
+pub fn Facts.decode(text: str) -> Option<Facts> {
+    let r = try { std.json.decode<Report>(text)? } catch { std.json.Bad { .. } => return .None }
+    if r.values.len() != 8 { return .None }
+    let phone = Phone { values: [Option<i32>.None; 8], turned: r.turned, stale: r.stale }
+    for i in 0..8 { phone.values[i] = r.values[i] }
+    let note = if r.note is .Some(t) { Note.decode(t) } else { Option<Note>.None }
+    let prefs = Prefs {}
+    if r.prefs is .Some(t) {
+        prefs = try { std.json.decode<Prefs>(t)? } catch { std.json.Bad { .. } => Prefs {} }
+    }
+    let refused: Option<Key> = if r.refused is .Some(i) && i >= 0 && i < 8 { .Some(KEYS[i.to_u64()]) } else { .None }
+    .Some(Facts { granted: r.granted, stages: r.stages, phone, note, prefs, left: r.left, refused })
+}
+
+/// An `Order` as the Kotlin side reads it. `key` counts from 0 in `KEYS` order. `on` and `name` are what
+/// the tile shows.
+@derive(std.Json)
+priv struct Command { act: str, key: i32 = -1, value: Option<i64> = .None, text: str = "", question: bool = false, on: bool = false, name: str = "" }
+
+/// `code` is the ask: 0 wake, 1 show the mode `index`, 2 keep, 3 the tile.
+pub fn command(code: i32, index: i32, report: str) -> str {
+    let .Some(f) = Facts.decode(report) else { return std.json.encode<Command>(Command { act: "rest" }) }
+    let ask: Ask = match code {
+        1 => if index >= 0 && index < 6 { .Show(sanguine.MODES[index.to_u64()]) } else { .Wake }
+        2 => .Keep
+        3 => .Tap
+        _ => .Wake
+    }
+    let out = match serve(ask, f) {
+        .Do { step, question } => match step {
+            .Write(n) => Command { act: "write", text: n.encode(), question }
+            .Erase => Command { act: "erase" }
+            .Set { key, to } => Command { act: "set", key: key.index().to_i32(), value: if to is .Some(v) { .Some(v.to_i64()) } else { .None } }
+            .ShowTheme => Command { act: "theme" }
+            .Turned(at) => Command { act: "turned", value: at }
+        }
+        .Save(p) => Command { act: "save", text: std.json.encode<Prefs>(p) }
+        .Open(m) => Command { act: "open", value: .Some(m.index().to_i64()) }
+        .Rest => Command { act: "rest", on: !(f.on() is .TrueColor), name: f.on().name() }
+    }
+    std.json.encode<Command>(out)
+}
