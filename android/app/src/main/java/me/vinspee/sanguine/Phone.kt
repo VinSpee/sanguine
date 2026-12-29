@@ -1,0 +1,213 @@
+package me.vinspee.sanguine
+
+import android.Manifest.permission.WRITE_SECURE_SETTINGS
+import android.app.UiModeManager
+import android.content.Context
+import android.content.pm.PackageManager.PERMISSION_GRANTED
+import android.content.res.Configuration
+import android.content.res.Resources
+import android.os.Build
+import android.os.Bundle
+import android.os.SystemClock
+import android.provider.Settings
+import android.system.Os
+import android.system.OsConstants
+import java.io.File
+import java.io.FileOutputStream
+import java.time.Instant
+import java.time.LocalDateTime
+import java.time.ZoneId
+import java.time.ZoneOffset
+import org.json.JSONArray
+import org.json.JSONObject
+
+/** The phone's settings and Sanguine's two files, for one run. It reads and writes, and decides nothing. */
+class Phone(private val context: Context) {
+    private val resolver = context.contentResolver
+    private val modes = context.getSystemService(UiModeManager::class.java)
+    private val note = File(context.noBackupFilesDir, "note.json")
+    private val prefs = File(context.noBackupFilesDir, "prefs.json")
+
+    /** There while Sanguine has the phone in car mode. */
+    private val car = File(context.noBackupFilesDir, "car")
+
+    /** What this run wrote to the settings that it cannot read. */
+    private val sent = mutableMapOf<String, Int>()
+
+    private val granted get() = context.checkSelfPermission(WRITE_SECURE_SETTINGS) == PERMISSION_GRANTED
+
+    /** `Facts` for Blood. [themed] is that this run has already asked Android to take over the theme. */
+    fun report(left: Int?, refused: Int?, themed: Boolean): ByteArray {
+        val values = JSONArray()
+        for (key in KEYS) values.put((if (key in HIDDEN) sent[key] else read(key)?.toIntOrNull()) ?: JSONObject.NULL)
+        return JSONObject()
+            .put("granted", granted)
+            .put("stages", STAGES)
+            .put("values", values)
+            .put("turned", turned() ?: JSONObject.NULL)
+            .put("stale", !themed && stale())
+            .put("note", text(note) ?: JSONObject.NULL)
+            .put("prefs", text(prefs) ?: JSONObject.NULL)
+            .put("left", left ?: JSONObject.NULL)
+            .put("refused", refused ?: JSONObject.NULL)
+            .toString().toByteArray()
+    }
+
+    private fun read(key: String): String? = Settings.Secure.getString(resolver, key)
+
+    private fun write(key: String, value: String?) {
+        check(Settings.Secure.putString(resolver, key, value)) { key }
+    }
+
+    fun set(key: Int, value: Int?) {
+        if (KEYS[key] in HIDDEN) return setHidden(KEYS[key], checkNotNull(value))
+        val before = read(TURNED)
+        val old = read(KEYS[key])
+        write(KEYS[key], value?.toString())
+        // Blood asks only for a change. Without this, it would ask for one that Android ignores again and again.
+        check(read(KEYS[key]) != old) { "${KEYS[key]} stays $old" }
+        if (KEYS[key] != NIGHT) return
+        // Android notes the time a moment after the switch, and would write over the one that goes back.
+        val end = SystemClock.elapsedRealtime() + 1000
+        while (read(TURNED) == before && SystemClock.elapsedRealtime() < end) SystemClock.sleep(10)
+    }
+
+    /**
+     * Android refuses to read these settings to an app. For each one it keeps the value that a system app
+     * last wrote, and a reset puts that back if this app was the last to write it, under the same tag.
+     */
+    private fun setHidden(key: String, value: Int) {
+        val extras = Bundle().apply { putString("_tag", key) }
+        if (value == KEPT) {
+            extras.putInt("_reset_mode", RESET_MODE_PACKAGE_DEFAULTS)
+            resolver.call(Settings.Secure.CONTENT_URI, "RESET_secure", null, extras)
+        } else {
+            extras.putString(Settings.NameValueTable.VALUE, value.toString())
+            resolver.call(Settings.Secure.CONTENT_URI, "PUT_secure", key, extras)
+        }
+        sent[key] = value
+    }
+
+    /** Android keeps the local time as text. Android 8 and earlier kept milliseconds, and it still reads both. */
+    private fun turned(): Long? {
+        val text = read(TURNED) ?: return null
+        val millis = text.toLongOrNull()
+        val time = if (millis != null) LocalDateTime.ofInstant(Instant.ofEpochMilli(millis), ZoneId.systemDefault())
+        else runCatching { LocalDateTime.parse(text) }.getOrNull() ?: return null
+        return time.toInstant(ZoneOffset.UTC).toEpochMilli()
+    }
+
+    fun setTurned(at: Long?) =
+        write(TURNED, at?.let { LocalDateTime.ofInstant(Instant.ofEpochMilli(it), ZoneOffset.UTC).toString() })
+
+    /** A phone in a real car mode takes the theme over when it leaves the car, so it is never stale there. */
+    private fun stale(): Boolean {
+        if (modes.currentModeType == Configuration.UI_MODE_TYPE_CAR) return false
+        val written = read(THEME)?.toIntOrNull() ?: system("config_defaultNightMode", "integer", 1) { getInteger(it) }
+        return modes.nightMode != written
+    }
+
+    /** Android reads the theme setting again only when car mode ends. */
+    fun showTheme() {
+        car.createNewFile()
+        modes.enableCarMode(0)
+        leaveCar()
+    }
+
+    /**
+     * Android keeps car mode on when the app that started it stops, and lets any app end it. So the file says
+     * whether a stop came in the middle of [showTheme], or the phone is in a real car.
+     */
+    fun leaveCar() {
+        if (!car.exists()) return
+        modes.disableCarMode(0)
+        car.delete()
+    }
+
+    fun writeNote(text: String) = replace(note, text)
+
+    fun writePrefs(text: String) = replace(prefs, text)
+
+    fun eraseNote() = check(note.delete() || !note.exists())
+
+    private fun text(file: File) = if (file.exists()) file.readText() else null
+
+    /** The file is whole and on the disk before this returns, so no change comes before its note. */
+    private fun replace(file: File, text: String) {
+        val next = File(file.path + ".new")
+        FileOutputStream(next).use {
+            it.write(text.toByteArray())
+            it.fd.sync()
+        }
+        Os.rename(next.path, file.path)
+        val folder = Os.open(file.parent, OsConstants.O_RDONLY, 0)
+        try {
+            Os.fsync(folder)
+        } finally {
+            Os.close(folder)
+        }
+    }
+
+    private companion object {
+        const val NIGHT = "night_display_activated"
+        const val THEME = "ui_night_mode"
+        const val TURNED = "night_display_last_activated_time"
+
+        /** `KEPT` in `core/phone.blood`. */
+        const val KEPT = -1
+        const val RESET_MODE_PACKAGE_DEFAULTS = 1
+        val HIDDEN = setOf("reduce_bright_colors_level", "reduce_bright_colors_activated")
+
+        /** In the order of `KEYS` in `core/phone.blood`. */
+        val KEYS = listOf(
+            "accessibility_display_daltonizer",
+            "night_display_color_temperature",
+            "accessibility_display_daltonizer_enabled",
+            NIGHT,
+            "reduce_bright_colors_level",
+            "reduce_bright_colors_activated",
+            THEME,
+            "night_display_auto_mode",
+        )
+
+        /** What Android itself was built with. An overlay for this app cannot change these. */
+        private fun <T> system(name: String, type: String, missing: T, read: Resources.(Int) -> T): T {
+            val resources = Resources.getSystem()
+            val id = resources.getIdentifier(name, type, "android")
+            return if (id == 0) missing else resources.read(id)
+        }
+
+        private fun has(name: String) = system(name, "bool", false) { getBoolean(it) }
+
+        private fun int(name: String) = system(name, "integer", null) { getInteger(it) }
+
+        private fun curve(numbers: List<Double>) = JSONObject().put("a", numbers[0]).put("b", numbers[1]).put("c", numbers[2])
+
+        private fun numbers(name: String, count: Int): List<Double>? =
+            system(name, "array", null) { id -> getStringArray(id).mapNotNull { it.toDoubleOrNull() } }?.takeIf { it.size == count }
+
+        /** Night Light is reported to turn the screen black on Samsung phones with Android 16, whatever the phone says it has. */
+        private fun night(): JSONObject? {
+            if (!has("config_nightDisplayAvailable") || Build.MANUFACTURER.equals("samsung", true)) return null
+            val low = int("config_nightDisplayColorTemperatureMin") ?: return null
+            val high = int("config_nightDisplayColorTemperatureMax") ?: return null
+            val c = numbers("config_nightDisplayColorTemperatureCoefficients", 9) ?: return null
+            return JSONObject().put("low", low).put("high", high)
+                .put("red", curve(c.subList(0, 3))).put("green", curve(c.subList(3, 6))).put("blue", curve(c.subList(6, 9)))
+        }
+
+        /** Without a display that takes a color matrix, Extra dim's own matrix is all zeros: a black screen. */
+        private fun dim(): JSONObject? {
+            if (!has("config_reduceBrightColorsAvailable") || !has("config_setColorTransformAccelerated")) return null
+            val low = int("config_reduceBrightColorsStrengthMin") ?: return null
+            val high = int("config_reduceBrightColorsStrengthMax") ?: return null
+            val c = numbers("config_reduceBrightColorsCoefficients", 3) ?: return null
+            return JSONObject().put("low", low).put("high", high).put("left", curve(c))
+        }
+
+        /** These never change while Android runs. */
+        val STAGES: JSONObject by lazy {
+            JSONObject().put("night", night() ?: JSONObject.NULL).put("dim", dim() ?: JSONObject.NULL)
+        }
+    }
+}

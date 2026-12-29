@@ -1,0 +1,282 @@
+/// The looks on an Android phone, made only from Android's own settings, and the rule that puts them back.
+///
+/// `pick` is the only place that takes a setting. `next` then looks at the phone and at the note on disk
+/// and names the one next step. It keeps nothing in memory, so a stop between any two steps loses
+/// nothing: the next wake asks `next` again and carries on. `phone_tests.blood` runs every order of steps.
+namespace sanguine.phone
+
+/// A setting Sanguine changes, in the order it writes them. Warmth comes before gray, because Android
+/// 16 applies a new warmth only when gray goes on or off. Night Light's schedule comes last: when it
+/// is back, Android itself works out whether Night Light should be on.
+@derive(Copy, Eq, Hash, Ord, Show, std.Json)
+pub enum Key { GrayKind, Warmth, Gray, Night, DimLevel, Dim, Theme, Schedule }
+
+pub const KEYS: [Key; 8] = [.GrayKind, .Warmth, .Gray, .Night, .DimLevel, .Dim, .Theme, .Schedule]
+
+pub fn Key.index(k: Key) -> u64 {
+    match k { .GrayKind => 0, .Warmth => 1, .Gray => 2, .Night => 3, .DimLevel => 4, .Dim => 5, .Theme => 6, .Schedule => 7 }
+}
+
+/// Android lets no app read these two. It does keep the value that a system app last gave each one, and
+/// puts that back for the app that last wrote it, so what they were and whose they are is Android's to know.
+pub fn Key.hidden(k: Key) -> bool { k is .DimLevel || k is .Dim }
+
+/// The value for a hidden setting that stands for the one Android kept.
+pub const KEPT: i32 = -1
+
+/// What the phone says now, in `KEYS` order. `None` is a setting that nobody ever set. A hidden setting
+/// is what this run has written, and `None` when it has written nothing. `turned` is when Night Light
+/// last went on or off, which its schedule reads. `stale` is a theme that is written and that Android
+/// has not taken over yet.
+@derive(Copy, Eq, Hash, Ord, Show)
+pub struct Phone { pub values: [Option<i32>; 8], pub turned: Option<i64>, pub stale: bool }
+
+pub fn Phone.get(p: Phone, k: Key) -> Option<i32> { p.values[k.index()] }
+
+/// A setting that is Sanguine's: what it was, what Sanguine last wrote, and what it is about to write.
+/// `last` and `next` differ only until the write is done. For a hidden setting `was` is `KEPT`, and a
+/// `last` that differs is `None`.
+@derive(Copy, Eq, Hash, Ord, Show)
+pub struct Held { pub was: Option<i32>, pub last: Option<i32>, pub next: Option<i32> }
+
+/// Another value means that something else changed the setting, and it is no longer Sanguine's.
+priv fn Held.owns(h: Held, now: Option<i32>) -> bool { now == h.last || now == h.next }
+
+/// To Android, a gray switch that nobody ever set is off.
+priv fn gray_on(v: Option<i32>) -> bool { v is .Some(x) && x != 0 }
+
+/// A new warmth shows only when gray goes on or off after it. `Owed` is a warmth that waits for that.
+/// `Back` is a gray switch moved away for no other reason, and where it goes back to.
+@derive(Copy, Eq, Hash, Ord, Show, std.Json)
+pub enum Flip { Done, Owed, Back { to: Option<i32> } }
+
+/// The note on disk. It exists from before the first change until everything is back. `mode` is the look
+/// it leads to, and `TrueColor` means it is putting things back. `trial` is there until the person keeps
+/// the look. `turned` is `Phone.turned` from before Sanguine.
+@derive(Copy, Eq, Hash, Ord, Show)
+pub struct Note { pub mode: sanguine.Mode, pub trial: bool, pub flip: Flip, pub turned: Option<i64>, pub held: [Option<Held>; 8] }
+
+/// `Turned` sets `Phone.turned`, and `ShowTheme` makes Android take over the theme that is written.
+@derive(Copy, Eq, Hash, Ord, Show)
+pub enum Step {
+    Write(Note)
+    Set { key: Key, to: Option<i32> }
+    ShowTheme
+    Turned(Option<i64>)
+    Erase
+}
+
+/// The note to write when the person picks `mode`. `want` is what the look sets, in `KEYS` order, all
+/// `None` for true color. `None` means there is nothing to put back.
+pub fn pick(mode: sanguine.Mode, trial: bool, want: [Option<i32>; 8], note: Option<Note>, phone: Phone) -> Option<Note> {
+    if mode is .TrueColor && note is .None { return .None }
+    let held: [Option<Held>; 8] = [Option<Held>.None; 8]
+    let ours: [bool; 8] = [false; 8]
+    for k in KEYS {
+        let i = k.index()
+        let now: Option<i32> = if k.hidden() { .None } else { phone.values[i] }
+        let was: Option<i32> = if k.hidden() { .Some(KEPT) } else { now }
+        if note is .Some(n) && n.held[i] is .Some(h) && (k.hidden() || h.owns(now)) {
+            ours[i] = true
+            was = h.was
+        }
+        if want[i] is .Some(v) {
+            held[i] = .Some(Held { was, last: now, next: .Some(v) })
+        } else if ours[i] {
+            held[i] = .Some(Held { was, last: now, next: was })
+        }
+    }
+    let warms = held[Key.Warmth.index()] is .Some(h) && h.last != h.next
+    let owed = note is .Some(n) && n.flip != .Done
+    let flip: Flip = if warms || owed { .Owed } else { .Done }
+    let gray = Key.Gray.index()
+    if flip is .Owed && held[gray] is .None {
+        let now = phone.values[gray]
+        held[gray] = .Some(Held { was: now, last: now, next: now })
+    }
+    let turned = if note is .Some(n) && ours[Key.Night.index()] { n.turned } else { phone.turned }
+    .Some(Note { mode, trial, flip, turned, held })
+}
+
+/// The next step towards what the note says. `None` means there is nothing left to do.
+pub fn next(note: Option<Note>, phone: Phone) -> Option<Step> {
+    let .Some(n) = note else { return .None }
+    for k in KEYS {
+        // The time goes back with the switch, and before the schedule that reads it.
+        if k is .Schedule && n.held[Key.Night.index()] is .Some(night) {
+            let back = night.next == night.was && phone.get(.Night) == night.was
+            if back && phone.turned != n.turned { return .Some(.Turned(n.turned)) }
+        }
+        let .Some(h) = n.held[k.index()] else { continue }
+        let now = phone.get(k)
+        if k is .Gray && now == h.next {
+            let moved: Option<(Option<i32>, Flip)> = match n.flip {
+                .Done => .None
+                .Owed => {
+                    // Gray that has just gone on or off for the look itself has shown the warmth.
+                    if gray_on(h.last) != gray_on(h.next) { .None } else {
+                        let away: Option<i32> = .Some(if gray_on(now) { 0 } else { 1 })
+                        .Some((away, .Back { to: now }))
+                    }
+                }
+                .Back { to } => .Some((to, .Done))
+            }
+            if moved is .Some((to, flip)) {
+                let held = n.held
+                held[k.index()] = .Some(Held { was: h.was, last: now, next: to })
+                return .Some(.Write(Note { flip, held, ..n }))
+            }
+        }
+        if k is .Theme && now == h.next && phone.stale { return .Some(.ShowTheme) }
+        // Nothing says whether an earlier run got to write a hidden setting. To write it twice is safe.
+        if h.last == h.next || now == h.next || (!k.hidden() && now != h.last) { continue }
+        return .Some(.Set { key: k, to: h.next })
+    }
+    if n.mode is .TrueColor { return .Some(.Erase) }
+    // What is back as it was, and what something else has changed, leaves the note.
+    let held = n.held
+    for k in KEYS {
+        if held[k.index()] is .Some(h) {
+            let theirs = !k.hidden() && phone.get(k) != h.next
+            held[k.index()] = if h.next == h.was || theirs { .None } else { .Some(Held { last: h.next, ..h }) }
+        }
+    }
+    // When something else has moved the gray switch, the new warmth may still wait for the next look.
+    let shown = n.held[Key.Gray.index()] is .Some(h) && phone.get(.Gray) == h.next
+    let settled = Note { flip: if shown { .Done } else { n.flip }, held, ..n }
+    if settled == n { .None } else { .Some(.Write(settled)) }
+}
+
+/// One held setting in the file, under its name, so that a later version can add settings.
+@derive(Copy, std.Json)
+priv struct Line { key: Key, was: Option<i32>, last: Option<i32>, next: Option<i32> }
+
+@derive(std.Json)
+priv struct File { mode: sanguine.Mode, trial: bool, flip: Flip, turned: Option<i64>, held: Vec<Line> }
+
+/// The text of the note on disk.
+pub fn Note.encode(n: Note) -> str {
+    let held: Vec<Line> = []
+    for k in KEYS {
+        if n.held[k.index()] is .Some(h) { held.push(Line { key: k, was: h.was, last: h.last, next: h.next }) }
+    }
+    std.json.encode<File>(File { mode: n.mode, trial: n.trial, flip: n.flip, turned: n.turned, held })
+}
+
+pub fn Note.decode(text: str) -> Option<Note> {
+    let f = try { std.json.decode<File>(text)? } catch { std.json.Bad { .. } => return .None }
+    let held: [Option<Held>; 8] = [Option<Held>.None; 8]
+    for l in f.held { held[l.key.index()] = .Some(Held { was: l.was, last: l.last, next: l.next }) }
+    .Some(Note { mode: f.mode, trial: f.trial, flip: f.flip, turned: f.turned, held })
+}
+
+/// `x` squared times `a`, plus `x` times `b`, plus `c`. Android's color stages are written this way.
+@derive(Copy, Eq, Show, std.Json)
+pub struct Curve { pub a: f64, pub b: f64, pub c: f64 }
+
+priv fn Curve.at(c: Curve, x: f64) -> f64 { std.num.clamp(c.a * x * x + c.b * x + c.c, 0.0, 1.0) }
+
+/// The phone's own Night Light: its coolest and warmest temperatures in kelvin, and white at each one.
+@derive(Copy, Eq, Show, std.Json)
+pub struct NightLight { pub low: i32, pub high: i32, pub red: Curve, pub green: Curve, pub blue: Curve }
+
+/// The phone's own Extra dim: the strengths, in percent, that its levels 0 and 100 stand for, and how
+/// much light each strength leaves.
+@derive(Copy, Eq, Show, std.Json)
+pub struct ExtraDim { pub low: i32, pub high: i32, pub left: Curve }
+
+/// The color stages this phone has. Gray and the dark theme are on every phone.
+@derive(Copy, Eq, Show, std.Json)
+pub struct Stages { pub night: Option<NightLight>, pub dim: Option<ExtraDim> }
+
+pub fn NightLight.white(n: NightLight, kelvin: i32) -> sanguine.Rgb {
+    let t = kelvin.to_f64()
+    sanguine.Rgb { r: n.red.at(t), g: n.green.at(t), b: n.blue.at(t) }
+}
+
+/// Android drops the fraction of the strength.
+pub fn ExtraDim.light(d: ExtraDim, level: i32) -> f64 {
+    d.left.at((d.low + (d.high - d.low) * level / 100).to_f64() / 100.0)
+}
+
+priv fn brightest(w: sanguine.Rgb) -> f64 { std.num.max(w.r, std.num.max(w.g, w.b)) }
+
+/// The warmth whose white lands nearest the color of `white`. Its brightness is Extra dim's part.
+priv fn NightLight.nearest(n: NightLight, white: sanguine.Rgb) -> i32 {
+    let top = brightest(white)
+    let best = n.low
+    let least = 4.0
+    for t in n.low..=n.high {
+        let w = n.white(t)
+        let (r, g, b) = (w.r - white.r / top, w.g - white.g / top, w.b - white.b / top)
+        let off = r * r + g * g + b * b
+        if off < least {
+            least = off
+            best = t
+        }
+    }
+    best
+}
+
+/// The level that leaves the light nearest to `light`, or `None` when no dimming is nearer.
+priv fn ExtraDim.nearest(d: ExtraDim, light: f64) -> Option<i32> {
+    let best: Option<i32> = .None
+    let least = std.f64.abs(1.0 - light)
+    for level in 0i32..=100 {
+        let off = std.f64.abs(d.light(level) - light)
+        if off < least {
+            least = off
+            best = .Some(level)
+        }
+    }
+    best
+}
+
+/// What a mode comes to on this phone. `Sets` holds the settings it wants, in `KEYS` order.
+@derive(Copy, Eq, Show)
+pub enum Look { Sets([Option<i32>; 8]), NeedsRoot, NeedsNightLight }
+
+/// The nearest this phone gets to `m` with its own settings. Android's gray is all or nothing, so a mode
+/// that is half gray gets none. A stage the phone lacks is left out: writing it turned the screen black.
+pub fn Stages.look(s: Stages, m: sanguine.Mode) -> Look {
+    let want: [Option<i32>; 8] = [Option<i32>.None; 8]
+    if m is .TrueColor { return .Sets(want) }
+    // Night Light never takes away the green.
+    if m is .Darkroom { return .NeedsRoot }
+    let gray = m.start().gray == 100
+    if !gray && s.night is .None { return .NeedsNightLight }
+    if gray { want[Key.GrayKind.index()] = .Some(0) }
+    want[Key.Gray.index()] = .Some(if gray { 1 } else { 0 })
+    if s.night is .Some(n) {
+        want[Key.Warmth.index()] = .Some(n.nearest(m.white()))
+        want[Key.Night.index()] = .Some(1)
+        want[Key.Schedule.index()] = .Some(0)
+    }
+    if s.dim is .Some(d) && d.nearest(brightest(m.white())) is .Some(level) {
+        want[Key.DimLevel.index()] = .Some(level)
+        want[Key.Dim.index()] = .Some(1)
+    }
+    if m.dark() { want[Key.Theme.index()] = .Some(2) }
+    .Sets(want)
+}
+
+/// A part of the screen's look that the person is asked about the first time it is used.
+@derive(Copy, Eq, Show, std.Json)
+pub enum Stage { Gray, NightLight, ExtraDim, DarkTheme }
+
+pub const STAGES: [Stage; 4] = [.Gray, .NightLight, .ExtraDim, .DarkTheme]
+
+/// The name inside a sentence.
+pub fn Stage.name(s: Stage) -> str {
+    match s { .Gray => "gray", .NightLight => "Night Light", .ExtraDim => "Extra dim", .DarkTheme => "the dark theme" }
+}
+
+/// The stages that `want` switches on.
+pub fn stages_of(want: [Option<i32>; 8]) -> Vec<Stage> {
+    [s for s in STAGES if match s {
+        .Gray => want[Key.Gray.index()] == .Some(1)
+        .NightLight => want[Key.Night.index()] == .Some(1)
+        .ExtraDim => want[Key.Dim.index()] == .Some(1)
+        .DarkTheme => want[Key.Theme.index()] == .Some(2)
+    }]
+}

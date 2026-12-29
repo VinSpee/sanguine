@@ -1,0 +1,53 @@
+#!/bin/sh
+# Turns on Night Light and Extra dim in a plain Android 16 emulator, whose own build has neither. Then
+# tools/android-journey.py can check warmth and dimness there. The emulator needs an image without Google
+# Play and the flag -writable-system. Its argument is the emulator's serial, such as emulator-5554.
+set -eu
+cd "$(dirname "$0")/.."
+serial=$1
+sdk="${ANDROID_HOME:-$HOME/Library/Android/sdk}"
+tools=$(ls -d "$sdk"/build-tools/* | sort -V | tail -n 1)
+adb() { command adb -s "$serial" "$@"; }
+
+work=out/android-stages
+rm -rf "$work"
+mkdir -p "$work/res/values"
+cat >"$work/AndroidManifest.xml" <<'XML'
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="me.vinspee.sanguine.stages">
+    <application android:hasCode="false" />
+    <overlay android:targetPackage="android" android:isStatic="true" android:priority="1" />
+</manifest>
+XML
+# Android reads the warmth again only on a phone that offers a choice of color modes.
+cat >"$work/res/values/values.xml" <<'XML'
+<resources>
+    <bool name="config_setColorTransformAccelerated">true</bool>
+    <bool name="config_nightDisplayAvailable">true</bool>
+    <bool name="config_reduceBrightColorsAvailable">true</bool>
+    <integer-array name="config_availableColorModes">
+        <item>0</item>
+        <item>1</item>
+    </integer-array>
+</resources>
+XML
+"$tools/aapt2" compile --dir "$work/res" -o "$work/res.zip"
+"$tools/aapt2" link -I "$sdk/platforms/android-36/android.jar" --manifest "$work/AndroidManifest.xml" -o "$work/stages.apk" "$work/res.zip"
+"$tools/apksigner" sign --ks "$HOME/.android/debug.keystore" --ks-pass pass:android "$work/stages.apk"
+
+restart() {
+    adb reboot
+    adb wait-for-disconnect
+    adb wait-for-device
+    until [ "$(adb shell getprop sys.boot_completed 2>/dev/null)" = 1 ]; do sleep 1; done
+    adb root >/dev/null
+    adb wait-for-device
+}
+adb root >/dev/null
+adb wait-for-device
+adb remount >/dev/null 2>&1
+restart
+adb remount >/dev/null 2>&1
+adb push "$work/stages.apk" /product/overlay/sanguine-stages.apk >/dev/null
+restart
+[ "$(adb shell cmd overlay lookup android android:bool/config_nightDisplayAvailable)" = true ]
+echo "Night Light and Extra dim are on in $serial"

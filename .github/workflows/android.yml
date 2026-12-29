@@ -1,0 +1,58 @@
+name: android
+
+on:
+  push:
+    branches: [main]
+    paths: &paths
+      - .github/workflows/android.yml
+      - android/**
+      - core/**
+      - pkg/jni/**
+      - tools/android-app.sh
+      - tools/blood.sh
+      - package.lock
+      - workspace.blood
+  pull_request:
+    paths: *paths
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+# tools/android-journey.py is not here. The app is built for arm64 only, and no hosted runner can start an
+# arm64 Android emulator. Run it on a Mac before a change to the app is merged.
+jobs:
+  core:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            out/blood-*
+            ~/.cache/blood
+          key: blood-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/blood.sh', 'package.lock') }}
+      - run: tools/blood.sh test core
+
+  apk:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            out/blood-*
+            ~/.cache/blood
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: apk-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/blood.sh', 'package.lock', 'android/**/*.kts', 'android/gradle/**') }}
+      - run: JAVA_HOME=$JAVA_HOME_17_arm64 tools/android-app.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sanguine.apk
+          path: out/sanguine.apk
+          if-no-files-found: error
+          retention-days: 7

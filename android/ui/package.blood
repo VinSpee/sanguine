@@ -1,0 +1,30 @@
+/// The Android app's screens, and the two doors between Blood and Kotlin: `Core.next` and the BloodView.
+///
+/// `host/` is not in the repository. `tools/android-app.sh` copies it from the `ui.android` package that
+/// `package.lock` names, because the compiler builds C sources only from the package that lists them.
+Package {
+    name: "sanguine.android"
+    entry: "sanguine.android.main"
+    caps: []
+    deps: [
+        Dep { name: "sanguine" }
+        Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
+        Dep { name: "ui.android", source: .Blood, allow_ffi: true }
+        Dep { name: "jni", allow_ffi: true }
+    ]
+    ffi: Ffi {
+        symbols: ["JNI_OnLoad", "Java_me_vinspee_sanguine_Core_next", "blood_android_*", "write"]
+        common: Link {
+            c_sources: [
+                "host/ui/android/host/native_activity.c"
+                "host/ui/android/host/vulkan_android.c"
+                "host/ui/android/host/vulkan_text_android.c"
+                "host/ui/android/host/text_android.c"
+                "host/ui/android/host/text_atlas_android.c"
+            ]
+            include_dirs: ["host/ui", "host/ui/android"]
+            c_flags: ["-std=c23", "-Oz", "-DBLOOD_ANDROID_VIEW"]
+            libs: ["android", "log", "m", "dl"]
+        }
+    }
+}
