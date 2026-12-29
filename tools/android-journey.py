@@ -101,6 +101,12 @@ def tap(words):
     sh(f"input tap {x} {y}")
 
 
+def allow():
+    """Presses the button in a dialog of Android's own, which some images write in capitals."""
+    until(lambda: find("Allow") or find("ALLOW"), "Android asks to allow it")
+    tap("Allow" if find("Allow") else "ALLOW")
+
+
 def still(words):
     """The middle of something, once it no longer moves."""
     last = None
@@ -411,6 +417,10 @@ def watched():
 
 def schedule():
     before = fresh()
+    if stages:
+        # After a restart, Android gives back an Extra dim level only if the person had moved it before.
+        dim_in_settings(SWITCH, 300, 700, SWITCH)
+        before = settled()
     set_clock(today("18:00:00"))
     looks = {}
     for mode in ["Newsprint", "Lamp", "Candle"]:
@@ -419,7 +429,7 @@ def schedule():
     reach("Schedule")
     until(lambda: state() == looks["Newsprint"], "at 6 PM the schedule shows Newsprint")
     reach("Let it run in the background")
-    tap("ALLOW")
+    allow()
     until(lambda: sh(f"am get-standby-bucket {APP}") == "5", "Android does not hold back the alarms of an app that nobody opens")
     until(lambda: not find("Let it run in the background"), "the app no longer asks for that")
     close_app()
@@ -444,11 +454,18 @@ def schedule():
     kill()
     sh("cmd alarm set-timezone Etc/GMT+8")
     until(lambda: state() == looks["Candle"], "a time zone where it is night changes the look to Candle")
+    # After a restart with the clock ahead, Android does not say which app is in front until that time comes.
+    set_clock(int(time.time()))
     reboot()
     hour = int(sh("date +%H"))
     mode = "Newsprint" if 7 <= hour < 19 else "Lamp" if 19 <= hour < 22 else "Candle"
-    until(lambda: state() == looks[mode], f"after a restart at {sh('date +%R')} the look is {mode}", 60)
+    # Android turns Extra dim off in each restart, and what something else changes stays until the next look.
+    look = looks[mode] | ({DIM: "0"} if looks[mode][DIM] == "1" else {})
+    until(lambda: state() == look, f"after a restart at {sh('date +%R')} the look is {mode}", 60)
     until(lambda: alarms() == 2, "the restart has set the alarms again")
+    for at, mode in [("12:00:00", "Newsprint"), ("22:30:00", "Candle")]:
+        set_clock(today(at))
+        until(lambda: state() == looks[mode], f"after that, {mode} is whole again")
     open_app()
     reach("Schedule")
     until(lambda: alarms() == 0, "without the schedule there is no alarm")
@@ -460,7 +477,7 @@ def left_alone():
     pick("Newsprint")
     look = settled()
     reach("Apps left alone")
-    tap("Allow")
+    allow()
     reach("Open usage access")
     tap("Permit access to app usage data")
     until(lambda: sh(f"appops get {APP} GET_USAGE_STATS").startswith("GET_USAGE_STATS: allow"), "Android's own page gives usage access")
