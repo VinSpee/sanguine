@@ -8,7 +8,7 @@ import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 import org.json.JSONObject
 
-/** The Quick Settings tile. A tap goes between True color and the last look. */
+/** The Quick Settings tile. A tap goes between True color and the look of the hour, or the last look without the schedule. */
 class LookTile : TileService() {
     override fun onTileAdded() = setAdded(this, true)
 

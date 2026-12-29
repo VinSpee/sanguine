@@ -9,11 +9,14 @@ needs adb, ffmpeg and Google's Android CLI (`android`).
 
 Source of every check: the ask for the Android app. The grant, gray, the dark theme, the tile and putting
 back; "Keep this look?" for 15 seconds; no write to a stage the phone lacks; a changed setting belongs to
-whoever changed it; a stop between any two steps loses nothing.
+whoever changed it; a stop between any two steps loses nothing. The ask for the schedule and the apps
+left alone: alarms and no service for the schedule, set again after a restart and a change of the clock or
+the time zone; the tile between True color and the hour's look; True color while a listed app is in front.
 """
 
 import json
 import pathlib
+import re
 import subprocess
 import sys
 import tempfile
@@ -98,6 +101,30 @@ def tap(words):
     sh(f"input tap {x} {y}")
 
 
+def allow():
+    """Presses the button in a dialog of Android's own, which some images write in capitals."""
+    until(lambda: find("Allow") or find("ALLOW"), "Android asks to allow it")
+    tap("Allow" if find("Allow") else "ALLOW")
+
+
+def still(words):
+    """The middle of something, once it no longer moves."""
+    last = None
+    while (spot := wait_for(words)) != last:
+        last = spot
+        time.sleep(0.3)
+    return spot
+
+
+def reach(words, up=False):
+    """Taps something that can be further down the page, or further up."""
+    end = time.monotonic() + 30
+    while not find(words) and time.monotonic() < end:
+        sh("input swipe 540 900 540 1700 500" if up else "input swipe 540 1700 540 900 500")
+    x, y = still(words)
+    sh(f"input tap {x} {y}")
+
+
 def open_app():
     sh(f"am start -W -n {APP}/.MainActivity")
 
@@ -108,7 +135,7 @@ def close_app():
 
 def pick(mode, keep=True):
     open_app()
-    tap(mode)
+    reach(mode, up=True)
     if keep:
         time.sleep(0.5)
         if find("Keep this look?"):
@@ -152,9 +179,20 @@ def drive(yes):
     sh(("su shell " if rooted else "") + f"cmd uimode car {yes}")
 
 
+def set_clock(at):
+    """Android tells the app of a new clock, as it does when the person sets it."""
+    sh(f"cmd alarm set-time {at}000")
+
+
+def today(time_of_day):
+    return sh(f"date -d \"$(date +%Y-%m-%d) {time_of_day}\" +%s")
+
+
 def fresh():
     """A new install with the permission, on a phone with settings of its own."""
     subprocess.run(["adb", "-s", serial, "uninstall", APP], capture_output=True)
+    sh("settings put global auto_time 0; settings put global auto_time_zone 0; cmd alarm set-timezone Etc/GMT")
+    set_clock(int(time.time()))
     sh("; ".join(f"settings delete secure {k}" for k in KEYS) + "; cmd uimode night yes; cmd uimode night no; cmd statusbar collapse")
     drive("no")
     sh(f"settings put secure {KIND} 12; settings put secure {GRAY} 1")
@@ -257,11 +295,7 @@ def open_tiles():
     while not find("Display brightness") and time.monotonic() < end:
         sh("cmd statusbar expand-settings")
         time.sleep(0.5)
-    last = None
-    while (spot := wait_for("Sanguine")) != last:
-        last = spot
-        time.sleep(0.3)
-    return spot
+    return still("Sanguine")
 
 
 def close_tiles():
@@ -310,8 +344,12 @@ def theirs():
 
 
 def kill():
-    """SIGKILL needs root. Elsewhere a crash is the nearest that Android offers without canceling alarms."""
-    sh(f"kill -9 $(pidof {APP}) 2>/dev/null; true" if rooted else f"am crash {APP}; true")
+    """SIGKILL needs root. Elsewhere Android ends an app in the background, and only a crash ends one in use.
+
+    A second crash within two minutes would keep Android from starting the app for an alarm.
+    """
+    gently = f"for i in 1 2 3 4 5 6; do am kill {APP}; sleep 0.5; pidof {APP} >/dev/null || exit 0; done; am crash {APP}"
+    sh(f"kill -9 $(pidof {APP}) 2>/dev/null; true" if rooted else gently)
     until(lambda: not sh(f"pidof {APP}; true"), "the app is dead")
 
 
@@ -352,18 +390,127 @@ def stop_between_steps():
     check(middles >= 4, count) if rooted else print(f"  not checked without root: {count}", flush=True)
 
 
-def restart():
-    before = fresh()
-    pick("Newsprint")
-    look = settled()
+def reboot():
     adb("reboot")
     adb("wait-for-disconnect")
     adb("wait-for-device")
     until(lambda: sh("getprop sys.boot_completed") == "1", "the phone is up again", 90)
     if rooted:
-        adb("root")
-        adb("wait-for-device")
+        # adbd can restart as root before its answer gets through, so the phone itself says when it has.
+        subprocess.run(["adb", "-s", serial, "root"], capture_output=True)
+        user = ["adb", "-s", serial, "shell", "id -u"]
+        until(lambda: subprocess.run(user, capture_output=True, text=True).stdout.strip() == "0", "adb is root again", 20)
+
+
+def restart():
+    before = fresh()
+    pick("Newsprint")
+    look = settled()
+    reboot()
     check(settled() == look, "the look stays through a restart")
+    true_color(before)
+
+
+def alarms():
+    return len(re.findall(rf"RTC_WAKEUP #\d+: Alarm\{{.* {APP}\}}", sh("dumpsys alarm")))
+
+
+def watched():
+    return f"{APP}/.Watcher" in sh(f"dumpsys activity services {APP}")
+
+
+def schedule():
+    before = fresh()
+    if stages:
+        # After a restart, Android gives back an Extra dim level only if the person had moved it before.
+        dim_in_settings(SWITCH, 300, 700, SWITCH)
+        before = settled()
+    set_clock(today("18:00:00"))
+    looks = {}
+    for mode in ["Newsprint", "Lamp", "Candle"]:
+        pick(mode)
+        looks[mode] = settled()
+    reach("Schedule")
+    until(lambda: state() == looks["Newsprint"], "at 6 PM the schedule shows Newsprint")
+    reach("Let it run in the background")
+    allow()
+    until(lambda: sh(f"am get-standby-bucket {APP}") == "5", "Android does not hold back the alarms of an app that nobody opens")
+    until(lambda: not find("Let it run in the background"), "the app no longer asks for that")
+    close_app()
+    kill()
+    set_clock(today("22:30:00"))
+    until(lambda: state() == looks["Candle"], "a new clock changes the look to Candle, with the app not running")
+    set_clock(today("06:59:30"))
+    kill()
+    check(state() == looks["Candle"], "half a minute before 7 AM the look is still Candle")
+    until(lambda: state() == looks["Newsprint"], "an alarm changes the look to Newsprint, with the app not running", 90)
+    print(f"  the alarm came at {sh('date +%T')}", flush=True)
+    check(not watched(), "no service runs for the schedule")
+
+    sh(f"cmd statusbar add-tile {TILE}")
+    x, y = open_tiles()
+    sh(f"input tap {x} {y}")
+    until(lambda: state() == before, "a tap on the tile goes to True color")
+    sh(f"input tap {x} {y}")
+    until(lambda: state() == looks["Newsprint"], "the next tap goes back to the look of the hour")
+    close_tiles()
+
+    kill()
+    sh("cmd alarm set-timezone Etc/GMT+8")
+    until(lambda: state() == looks["Candle"], "a time zone where it is night changes the look to Candle")
+    # After a restart with the clock ahead, Android does not say which app is in front until that time comes.
+    set_clock(int(time.time()))
+    reboot()
+    hour = int(sh("date +%H"))
+    mode = "Newsprint" if 7 <= hour < 19 else "Lamp" if 19 <= hour < 22 else "Candle"
+    # Android turns Extra dim off in each restart, and what something else changes stays until the next look.
+    look = looks[mode] | ({DIM: "0"} if looks[mode][DIM] == "1" else {})
+    until(lambda: state() == look, f"after a restart at {sh('date +%R')} the look is {mode}", 60)
+    until(lambda: alarms() == 2, "the restart has set the alarms again", 60)
+    for at, mode in [("12:00:00", "Newsprint"), ("22:30:00", "Candle")]:
+        set_clock(today(at))
+        until(lambda: state() == looks[mode], f"after that, {mode} is whole again")
+    open_app()
+    reach("Schedule")
+    until(lambda: alarms() == 0, "without the schedule there is no alarm")
+    true_color(before)
+
+
+def left_alone():
+    before = fresh()
+    pick("Newsprint")
+    look = settled()
+    reach("Apps left alone")
+    allow()
+    reach("Open usage access")
+    tap("Permit access to app usage data")
+    until(lambda: sh(f"appops get {APP} GET_USAGE_STATS").startswith("GET_USAGE_STATS: allow"), "Android's own page gives usage access")
+    check(not watched(), "nothing watches while no app is on the list")
+    open_app()
+    reach("Choose apps")
+    reach("Clock")
+    tap("Done")
+    until(watched, "the watch starts with the first app on the list")
+    clock = "am start -W -a android.intent.action.SHOW_ALARMS"
+    for _ in range(2):
+        sh(clock)
+        until(lambda: state() == before, "an app on the list is in front, in true color")
+        close_app()
+        until(lambda: state() == look, "the look is back when the app is not in front")
+    kill()
+    until(watched, "Android starts the watch again after a stop", 60)
+    sh(clock)
+    until(lambda: state() == before, "the app on the list is in true color again")
+    close_app()
+    until(lambda: state() == look, "the look is back")
+    sh("cmd statusbar expand-notifications")
+    tap("True color")
+    sh("cmd statusbar collapse")
+    until(lambda: state() == before, "the button of the notification goes to True color")
+    pick("Newsprint")
+    until(lambda: state() == look, "Newsprint is on")
+    reach("Apps left alone")
+    until(lambda: not watched(), "without the switch nothing watches")
     true_color(before)
 
 
@@ -456,6 +603,8 @@ ALL = {
     "stop-between-steps": stop_between_steps,
     "car-mode": car_mode,
     "restart": restart,
+    "schedule": schedule,
+    "left-alone": left_alone,
     "warmth-and-dim": warmth_and_dim,
 }
 

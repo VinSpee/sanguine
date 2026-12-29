@@ -59,16 +59,11 @@ pub enum Press {
     Comfort(Comfort)
 }
 
+/// The slots at work: none while the schedule is off.
+priv fn Settings.times(s: Settings) -> Vec<Slot> { if s.follow { s.slots.clone() } else { [] } }
+
 /// The mode you or the schedule chose, before the shortcut and the apps left alone.
-pub fn Settings.mode(s: Settings, now: i64) -> Mode {
-    let scheduled = if s.follow { slot_at(s.slots, now) } else { Option<Slot>.None }
-    match (s.pick, scheduled) {
-        (.Some(p), .Some(slot)) => if slot_started(s.slots, p.at, now) { slot.mode } else { p.mode }
-        (.Some(p), .None) => p.mode
-        (.None, .Some(slot)) => slot.mode
-        (.None, .None) => .Newsprint
-    }
-}
+pub fn Settings.mode(s: Settings, now: i64) -> Mode { mode_at(s.pick, s.times(), now) ?? .Newsprint }
 
 pub fn Settings.leaves(s: Settings, app: str) -> bool { app != "" && s.leave.contains(app) }
 
@@ -121,7 +116,5 @@ pub fn Settings.words(s: Settings, now: i64, front: str, app: str) -> str {
     if !s.on { return "Off" }
     if s.leaves(front) { return "True color while $app is in front" }
     if s.peek { return "True color until you press the shortcut again" }
-    let name = s.mode(now).name()
-    if s.follow && next_start(s.slots, now) is .Some(m) { return "$name until ${clock(m)}" }
-    "$name until you change it"
+    lasts(s.mode(now), s.times(), now)
 }

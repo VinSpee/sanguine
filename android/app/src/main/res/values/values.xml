@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="name">Sanguine</string>
+    <string name="apps">Apps left alone</string>
+    <string name="true_color">True color</string>
     <color name="ground">#F2F1EE</color>
     <item name="screen" type="id" />
     <style name="Sanguine" parent="@android:style/Theme.DeviceDefault.DayNight">

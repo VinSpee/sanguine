@@ -31,9 +31,10 @@ pub fn next(env: u64, _core: u64, code: i32, index: i32, report: u64) -> u64 {
 }
 
 /// The codes of `BloodView.postEvent`: a report for the screen, and how the Activity stands, which is
-/// the pipe's number, then whether it is dark, then whether Android can add the tile.
+/// the pipe's number, then whether it is dark, then whether Android can add the tile. Last, the apps.
 priv const REPORT: i32 = 1
 priv const HERE: i32 = 2
+priv const APPS: i32 = 3
 
 struct Host {
     surface: ui.android.Surface<sanguine.android.Msg>
@@ -80,16 +81,32 @@ priv fn Host.hear(mut h: Host, code: i32, data: [u8]) {
         h.screen.dark = data[4] == 1
         h.screen.can_add_tile = data[5] == 1
     }
+    if code == APPS {
+        let text = try { std.text.from_utf8_slice(data)? } catch { std.Malformed => "" }
+        h.screen.apps = try { std.json.decode<Vec<sanguine.android.App>>(text)? } catch { std.json.Bad { .. } => [] }
+    }
     h.surface.inner.window.invalidate()
 }
 
-/// The code and the mode that `Core.next` takes. 4 and 5 are the Activity's own.
-priv fn wire(m: sanguine.android.Msg) -> [u8; 2] {
+/// The code and the mode that `Core.next` takes, then the length of an app's package and the package.
+/// Codes from 10 are the Activity's own.
+priv fn wire(m: sanguine.android.Msg) -> Vec<u8> {
     match m {
-        .Show(mode) => [1, mode.index().to_u8()]
-        .Keep => [2, 0]
-        .Send => [4, 0]
-        .AddTile => [5, 0]
+        .Show(mode) => [1, mode.index().to_u8(), 0]
+        .Keep => [2, 0, 0]
+        .Follow => [4, 0, 0]
+        .Watch => [5, 0, 0]
+        .Leave(app) => {
+            let out: Vec<u8> = [6, 0, app.len().to_u8()]
+            for b in std.bytes.of_str(app) { out.push(b) }
+            out
+        }
+        .Send => [10, 0, 0]
+        .AddTile => [11, 0, 0]
+        .Access => [12, 0, 0]
+        .Notices => [13, 0, 0]
+        .Stay => [14, 0, 0]
+        .Choose(_) => []
     }
 }
 
@@ -127,7 +144,8 @@ pub fn event(handle: u64, kind: u32, mods: u32, a: i32, b: i32, now_ns: u64, red
     }
     for m in h.screen.asked { let _ = Pipe.put(h.pipe, wire(m)) }
     h.screen.asked = []
-    let flags = h.surface.requests(0, false)
+    let back = if h.screen.choosing { ui.android.REQ_BACK } else { 0 }
+    let flags = h.surface.requests(0, false) | back
     std.hot.box_put<Host>(handle, move h)
     flags
 }

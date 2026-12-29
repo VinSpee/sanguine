@@ -116,7 +116,11 @@ A mode is made only from settings that Android has itself. Android keeps them wh
 
 These numbers are for Android's own Night Light. Other phones have other limits, and the app works out the warmth whose white is nearest to the mode's. Darkroom needs root, because Night Light cannot take away green. Android's gray is all or nothing, so Dusk has none.
 
-The first time a mode uses one of these four, the app asks "Keep this look?" and goes back after 15 seconds without an answer. The Quick Settings tile switches between True color and the last mode. Hold it to open the app.
+The first time a mode uses one of these four, the app asks "Keep this look?" and goes back after 15 seconds without an answer. The Quick Settings tile switches between True color and the last mode, or the mode for the hour while the schedule is on. Hold it to open the app.
+
+Turn on **Schedule** to get Newsprint from 7:00 AM, Lamp from 7:00 PM and Candle from 10:00 PM. A mode you pick by hand lasts until the next of these times. A mode takes part once you have picked it and kept it, because nobody may be there to answer when its time comes. Nothing runs in between: Android wakes the app at each time, after a restart and when the clock or the time zone changes.
+
+Turn on **Apps left alone** and choose apps to see them in true color while they are in front. This needs Android's usage access, which tells Sanguine which app is in front. Sanguine keeps no record of it. A notification stays there meanwhile, with a button for True color.
 
 True color puts every setting back the way it was, by the same rule as [on the Mac](#putting-your-settings-back): a setting that something else has changed stays as it is. `core/phone.blood` holds the rule, and `core/phone_tests.blood` and `core/phone_app_tests.blood` run it through every order of steps and stops within the limits in those files. Pick True color before you uninstall the app, because Android keeps the settings.
 
@@ -125,15 +129,20 @@ True color puts every setting back the way it was, by the same rule as [on the M
 - On a phone without Night Light or Extra dim, the app leaves that part out and says so. It never writes the settings of a part that Android says is missing, because that can turn the screen black. Samsung phones have a blue light filter of their own instead of Night Light, so no mode is warm there.
 - If your phone's theme changes by itself at sunset or on a schedule, Android can hold Candle's dark theme back until the screen next turns off. It does this after a change of that schedule while the screen is on.
 - When a mode changes only the warmth, the gray blinks once. Android shows a new warmth only when gray goes on or off.
+- The times of the schedule are fixed. Android can start a mode up to 10 minutes late, or up to an hour late while the phone lies idle, because exact times need a permission that Android keeps for alarm clocks and calendars.
+- If you do not open Sanguine for 8 days, Android 13 and later let the schedule start only one mode a day, unless the phone is charging. Choose **Let it run in the background** under the schedule to keep them all.
+- From Android 15, usage access is locked for an app that you installed from a downloaded file. To unlock it, open Sanguine's App info in Android's Settings, then the menu at the top, and choose Allow restricted settings.
+- An app left alone can take a second or two to get its colors. While two apps share the screen, only the one you used last counts.
+- If you force Sanguine to stop in Android's Settings, the schedule and the apps left alone stop until you open it again.
 
 ## Work on it
 
 ```sh
-tools/blood.sh check core app   # compile
-tools/blood.sh test core        # tests, which never touch the screen
+tools/blood.sh check core app       # compile
+tools/blood.sh test core --release  # tests, which never touch the screen
 tools/prove.sh ~/Applications/Sanguine.app
-tools/dmg.sh                    # builds out/Sanguine.dmg
-tools/android-app.sh            # builds out/sanguine.apk
+tools/dmg.sh                        # builds out/Sanguine.dmg
+tools/android-app.sh                # builds out/sanguine.apk
 ```
 
 `tools/prove.sh` changes the colors of the real screen and ends the app in several ways. It checks Night Shift, the theme, the comfort switches and the note itself; watch the screen for the colors.

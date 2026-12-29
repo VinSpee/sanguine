@@ -40,7 +40,7 @@ pub fn Phone.get(p: Phone, k: Key) -> Option<i32> { p.values[k.index()] }
 pub struct Held { pub was: Option<i32>, pub last: Option<i32>, pub next: Option<i32> }
 
 /// Another value means that something else changed the setting, and it is no longer Sanguine's.
-priv fn Held.owns(h: Held, now: Option<i32>) -> bool { now == h.last || now == h.next }
+pub fn Held.owns(h: Held, now: Option<i32>) -> bool { now == h.last || now == h.next }
 
 /// To Android, a gray switch that nobody ever set is off.
 priv fn gray_on(v: Option<i32>) -> bool { v is .Some(x) && x != 0 }
@@ -52,9 +52,9 @@ pub enum Flip { Done, Owed, Back { to: Option<i32> } }
 
 /// The note on disk. It exists from before the first change until everything is back. `mode` is the look
 /// it leads to, and `TrueColor` means it is putting things back. `trial` is there until the person keeps
-/// the look. `turned` is `Phone.turned` from before Sanguine.
+/// the look. `turned` is `Phone.turned` from before Sanguine. `picks` is `Prefs.picks` when it was written.
 @derive(Copy, Eq, Hash, Ord, Show)
-pub struct Note { pub mode: sanguine.Mode, pub trial: bool, pub flip: Flip, pub turned: Option<i64>, pub held: [Option<Held>; 8] }
+pub struct Note { pub mode: sanguine.Mode, pub trial: bool, pub flip: Flip, pub turned: Option<i64>, pub held: [Option<Held>; 8], pub picks: i64 = 0 }
 
 /// `Turned` sets `Phone.turned`, and `ShowTheme` makes Android take over the theme that is written.
 @derive(Copy, Eq, Hash, Ord, Show)
@@ -66,7 +66,7 @@ pub enum Step {
     Erase
 }
 
-/// The note to write when the person picks `mode`. `want` is what the look sets, in `KEYS` order, all
+/// The note to write to get to `mode`. `want` is what the look sets, in `KEYS` order, all
 /// `None` for true color. `None` means there is nothing to put back.
 pub fn pick(mode: sanguine.Mode, trial: bool, want: [Option<i32>; 8], note: Option<Note>, phone: Phone) -> Option<Note> {
     if mode is .TrueColor && note is .None { return .None }
@@ -152,7 +152,7 @@ pub fn next(note: Option<Note>, phone: Phone) -> Option<Step> {
 priv struct Line { key: Key, was: Option<i32>, last: Option<i32>, next: Option<i32> }
 
 @derive(std.Json)
-priv struct File { mode: sanguine.Mode, trial: bool, flip: Flip, turned: Option<i64>, held: Vec<Line> }
+priv struct File { mode: sanguine.Mode, trial: bool, flip: Flip, turned: Option<i64>, held: Vec<Line>, picks: i64 = 0 }
 
 /// The text of the note on disk.
 pub fn Note.encode(n: Note) -> str {
@@ -160,14 +160,14 @@ pub fn Note.encode(n: Note) -> str {
     for k in KEYS {
         if n.held[k.index()] is .Some(h) { held.push(Line { key: k, was: h.was, last: h.last, next: h.next }) }
     }
-    std.json.encode<File>(File { mode: n.mode, trial: n.trial, flip: n.flip, turned: n.turned, held })
+    std.json.encode<File>(File { mode: n.mode, trial: n.trial, flip: n.flip, turned: n.turned, held, picks: n.picks })
 }
 
 pub fn Note.decode(text: str) -> Option<Note> {
     let f = try { std.json.decode<File>(text)? } catch { std.json.Bad { .. } => return .None }
     let held: [Option<Held>; 8] = [Option<Held>.None; 8]
     for l in f.held { held[l.key.index()] = .Some(Held { was: l.was, last: l.last, next: l.next }) }
-    .Some(Note { mode: f.mode, trial: f.trial, flip: f.flip, turned: f.turned, held })
+    .Some(Note { mode: f.mode, trial: f.trial, flip: f.flip, turned: f.turned, held, picks: f.picks })
 }
 
 /// `x` squared times `a`, plus `x` times `b`, plus `c`. Android's color stages are written this way.

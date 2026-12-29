@@ -283,7 +283,7 @@ test "a note reads back as it was written" {
     held[7] = .Some(sanguine.phone.Held { was: .Some(2), last: .Some(0), next: .None })
     for flip in [sanguine.phone.Flip.Done, .Owed, .Back { to: .None }, .Back { to: .Some(1) }] {
         for turned in [Option<i64>.None, .Some(1766988000123)] {
-            let n = sanguine.phone.Note { mode: .Candle, trial: true, flip, turned, held }
+            let n = sanguine.phone.Note { mode: .Candle, trial: true, flip, turned, held, picks: 7 }
             assert sanguine.phone.Note.decode(n.encode()) == .Some(n)
         }
     }

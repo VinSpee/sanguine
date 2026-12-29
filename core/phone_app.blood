@@ -3,16 +3,36 @@
 /// `Rest`. So a stop between two orders is the same as no stop.
 namespace sanguine.phone
 
-/// `Tap` is the tile. `Wake` is everything else that starts the app, and the end of the 15 seconds.
-@derive(Copy, Eq, Hash, Ord, Show)
-pub enum Ask { Wake, Show(sanguine.Mode), Keep, Tap }
+/// What the person does. `Tap` is the tile, `Follow` and `Watch` are the switches of the schedule and of the
+/// apps left alone, and `Leave` puts an app on that list or takes it off. `Wake` is everything else that
+/// starts the app: a time of the schedule, a restart, another app in front, the end of the 15 seconds.
+@derive(Eq, Show)
+pub enum Ask { Wake, Show(sanguine.Mode), Keep, Tap, Follow, Watch, Leave(str) }
 
-/// `pick` is the look that the tile turns on. `proven` holds the stages of every look the person kept.
+/// What the person chose. The look to show is worked out from this, the clock and the app in front each
+/// time, so nothing has to remember which one is on.
 @derive(Eq, Show, std.Json)
-pub struct Prefs { pub pick: sanguine.Mode = .Lamp, pub proven: Vec<Stage> = [] }
+pub struct Prefs {
+    /// The look that the tile turns on while the schedule is off.
+    pub pick: sanguine.Mode = .Lamp
+    /// The stages of every look the person kept.
+    pub proven: Vec<Stage> = []
+    /// The mode picked by hand. `None` once a time of the schedule has ended it.
+    pub chosen: Option<sanguine.Pick> = .None
+    /// Goes up with each pick. A note with another number is from before the last pick.
+    pub picks: i64 = 0
+    pub follow: bool = false
+    pub watch: bool = false
+    /// The packages of the apps to show in true color while they are in front.
+    pub leave: Vec<str> = []
+    /// The settings that something else changed while they were Sanguine's. Only a pick takes them again.
+    pub theirs: Vec<Key> = []
+}
 
 /// `left` is how many seconds are left to answer "Keep this look?", and `None` when nobody is asking.
-/// `refused` is the setting that Android just refused to change.
+/// `refused` is the setting that Android just refused to change. `now` is in local minutes from the start
+/// of 1970. `usage` is whether Android says which app is in front, and `front` is its package, or empty.
+/// `limited` is that Android holds alarms back when the person has not opened the app for a while.
 @derive(Eq, Show)
 pub struct Facts {
     pub granted: bool
@@ -22,6 +42,10 @@ pub struct Facts {
     pub prefs: Prefs
     pub left: Option<i32>
     pub refused: Option<Key>
+    pub now: i64
+    pub usage: bool
+    pub front: str
+    pub limited: bool = false
 }
 
 /// `Rest` ends the run. `Open` is a tap on the tile that needs the app: there is a question to answer or
@@ -41,7 +65,7 @@ pub fn Facts.on(f: Facts) -> sanguine.Mode {
 }
 
 /// A look is on that nobody has kept or refused yet. The 15 seconds can run on after the answer.
-pub fn Facts.waiting(f: Facts) -> bool { f.note is .Some(n) && n.trial && !(n.mode is .TrueColor) }
+pub fn Facts.waiting(f: Facts) -> bool { f.note is .Some(n) && n.trial && n.picks == f.prefs.picks }
 
 pub fn Facts.unproven(f: Facts, m: sanguine.Mode) -> Vec<Stage> {
     match f.stages.look(m) {
@@ -50,48 +74,133 @@ pub fn Facts.unproven(f: Facts, m: sanguine.Mode) -> Vec<Stage> {
     }
 }
 
+priv fn Facts.can(f: Facts, m: sanguine.Mode) -> bool { f.stages.look(m) is .Sets(_) }
+
+/// The slots at work: none while the schedule is off. One whose look needs an answer first waits for it,
+/// because nobody may be there to answer when it starts.
+pub fn Facts.slots(f: Facts) -> Vec<sanguine.Slot> {
+    if f.prefs.follow { [s for s in sanguine.start_slots() if f.unproven(s.mode).len() == 0] } else { [] }
+}
+
+/// What the person or the schedule chose, before the apps left alone.
+pub fn Facts.chosen(f: Facts) -> sanguine.Mode {
+    let m = sanguine.mode_at(f.prefs.chosen, f.slots(), f.now) ?? .TrueColor
+    if f.can(m) { m } else { .TrueColor }
+}
+
+/// A chosen look makes way for the app in front.
+pub fn Facts.paused(f: Facts) -> bool {
+    f.prefs.watch && f.prefs.leave.contains(f.front) && !(f.chosen() is .TrueColor)
+}
+
+/// The look that the tile turns on. While no look of the schedule has its answer, that is the hour's own.
+priv fn Facts.usual(f: Facts) -> sanguine.Mode {
+    let slots = f.slots()
+    if slots.len() == 0 { slots = sanguine.start_slots() }
+    if f.prefs.follow && sanguine.slot_at(slots, f.now) is .Some(s) { s.mode } else { f.prefs.pick }
+}
+
+/// The settings after the person picks `m`. To pick the look of the hour goes back to the schedule.
+priv fn Facts.picked(f: Facts, m: sanguine.Mode) -> Prefs {
+    let scheduled = sanguine.mode_at(.None, f.slots(), f.now) == .Some(m)
+    let p = f.prefs.clone()
+    p.chosen = if scheduled { .None } else { .Some(sanguine.Pick { mode: m, at: f.now }) }
+    if !(m is .TrueColor) && f.unproven(m).len() == 0 { p.pick = m }
+    p.picks += 1
+    p.theirs = []
+    p
+}
+
+/// The pick that still counts. One from a clock that has since gone back counts from now.
+priv fn Facts.standing(f: Facts) -> Option<sanguine.Pick> {
+    match f.prefs.chosen {
+        .Some(p) => if sanguine.slot_started(f.slots(), p.at, f.now) { .None } else { .Some(sanguine.Pick { at: std.num.min(p.at, f.now), ..p }) }
+        // A look from before there was a schedule is one that the person picked.
+        .None => if f.prefs.follow || f.on() is .TrueColor { .None } else { .Some(sanguine.Pick { mode: f.on(), at: f.now }) }
+    }
+}
+
+/// `Prefs.theirs` with what something else has changed since.
+priv fn Facts.theirs(f: Facts) -> Vec<Key> {
+    let out = f.prefs.theirs.clone()
+    let .Some(n) = f.note else { return out }
+    for k in KEYS {
+        let taken = !k.hidden() && n.held[k.index()] is .Some(h) && !h.owns(f.phone.get(k))
+        if taken && !out.contains(k) { out.push(k) }
+    }
+    out
+}
+
 priv fn Facts.show(f: Facts, m: sanguine.Mode) -> Order {
     let .Sets(want) = f.stages.look(m) else { return .Rest }
+    for k in f.prefs.theirs { want[k.index()] = .None }
     let trial = f.unproven(m).len() > 0
     match pick(m, trial, want, f.note, f.phone) {
-        .Some(n) => .Do { step: .Write(n), question: trial }
+        .Some(n) => .Do { step: .Write(Note { picks: f.prefs.picks, ..n }), question: trial }
         .None => .Rest
     }
 }
 
-pub fn serve(ask: Ask, f: Facts) -> Order {
+pub fn serve(move ask: Ask, f: Facts) -> Order {
     if !f.granted { return if ask is .Tap { .Open(.TrueColor) } else { .Rest } }
     if f.refused is .Some(_) { return .Rest }
-    // A question that nobody can see any more has no answer to wait for.
     let waiting = f.waiting()
     match ask {
-        .Show(m) => return f.show(m)
+        .Show(m) => return if f.can(m) { .Save(f.picked(m)) } else { .Rest }
         .Keep => {
-            if waiting && f.left is .Some(_) && f.note is .Some(n) {
-                return .Do { step: .Write(Note { trial: false, ..n }), question: false }
+            if waiting && f.left is .Some(_) {
+                let kept = f.clone()
+                for s in f.unproven(f.on()) { kept.prefs.proven.push(s) }
+                return .Save(kept.picked(f.on()))
             }
         }
         .Tap => {
-            if !(f.on() is .TrueColor) { return f.show(.TrueColor) }
-            let m = f.prefs.pick
-            return if f.unproven(m).len() > 0 || !(f.stages.look(m) is .Sets(_)) { .Open(m) } else { f.show(m) }
+            if !(f.chosen() is .TrueColor) { return .Save(f.picked(.TrueColor)) }
+            let m = f.usual()
+            return if f.unproven(m).len() > 0 || !f.can(m) { .Open(m) } else { .Save(f.picked(m)) }
+        }
+        .Follow => {
+            if f.prefs.follow {
+                // Turning the schedule off keeps the mode that is showing.
+                let m = f.chosen()
+                let pick = if m is .TrueColor { f.prefs.pick } else { m }
+                return .Save(Prefs { follow: false, chosen: .Some(sanguine.Pick { mode: m, at: f.now }), pick, ..f.prefs.clone() })
+            }
+            let on = f.clone()
+            on.prefs.follow = true
+            return .Save(on.picked(on.usual()))
+        }
+        .Watch => return .Save(Prefs { watch: !f.prefs.watch, ..f.prefs.clone() })
+        .Leave(app) => {
+            let p = f.prefs.clone()
+            if p.leave.contains(app) { p.leave.retain { a => a != app } } else { p.leave.push(move app) }
+            return .Save(p)
         }
         .Wake => {}
     }
-    if waiting && f.left is .None { return f.show(.TrueColor) }
-    if next(f.note, f.phone) is .Some(step) { return .Do { step, question: false } }
-    if !waiting && !(f.on() is .TrueColor) {
-        let more = f.unproven(f.on())
-        if more.len() > 0 || f.prefs.pick != f.on() {
-            let proven = f.prefs.proven.clone()
-            for s in more { proven.push(s) }
-            return .Save(Prefs { pick: f.on(), proven })
+    // `next` drops from the note what something else has changed, so that is saved first.
+    let old = f.note is .Some(n) && n.picks != f.prefs.picks
+    let theirs = f.theirs()
+    if !old && theirs != f.prefs.theirs { return .Save(Prefs { theirs, ..f.prefs.clone() }) }
+    if waiting {
+        // A question that nobody can see any more has no answer to wait for. Its look goes, and the pick
+        // still ends when it would have.
+        if f.left is .None {
+            let at = if f.prefs.chosen is .Some(p) { p.at } else { f.now }
+            return .Save(Prefs { chosen: .Some(sanguine.Pick { mode: .TrueColor, at }), picks: f.prefs.picks + 1, ..f.prefs.clone() })
         }
+    } else {
+        let chosen = f.standing()
+        if chosen != f.prefs.chosen { return .Save(Prefs { chosen, ..f.prefs.clone() }) }
+        let m = if f.paused() { sanguine.Mode.TrueColor } else { f.chosen() }
+        if old || m != f.on() { return f.show(m) }
     }
+    if next(f.note, f.phone) is .Some(step) { return .Do { step, question: false } }
     .Rest
 }
 
-/// `Facts` as the Kotlin side sends them. `note` and `prefs` are the text of the two files.
+/// `Facts` as the Kotlin side sends them. `note` and `prefs` are the text of the two files. `app` is the
+/// package that an `Ask.Leave` is about.
 @derive(std.Json)
 priv struct Report {
     granted: bool
@@ -103,10 +212,18 @@ priv struct Report {
     prefs: Option<str>
     left: Option<i32>
     refused: Option<i32>
+    now: i64
+    usage: bool
+    front: str
+    limited: bool
+    app: str
 }
 
 pub fn Facts.decode(text: str) -> Option<Facts> {
-    let r = try { std.json.decode<Report>(text)? } catch { std.json.Bad { .. } => return .None }
+    try { std.json.decode<Report>(text)?.facts() } catch { std.json.Bad { .. } => .None }
+}
+
+priv fn Report.facts(r: Report) -> Option<Facts> {
     if r.values.len() != 8 { return .None }
     let phone = Phone { values: [Option<i32>.None; 8], turned: r.turned, stale: r.stale }
     for i in 0..8 { phone.values[i] = r.values[i] }
@@ -116,21 +233,57 @@ pub fn Facts.decode(text: str) -> Option<Facts> {
         prefs = try { std.json.decode<Prefs>(t)? } catch { std.json.Bad { .. } => Prefs {} }
     }
     let refused: Option<Key> = if r.refused is .Some(i) && i >= 0 && i < 8 { .Some(KEYS[i.to_u64()]) } else { .None }
-    .Some(Facts { granted: r.granted, stages: r.stages, phone, note, prefs, left: r.left, refused })
+    .Some(Facts { granted: r.granted, stages: r.stages, phone, note, prefs, left: r.left, refused, now: r.now, usage: r.usage, front: r.front.clone(), limited: r.limited })
+}
+
+/// Why the screen looks as it does, in one line.
+pub fn Facts.words(f: Facts) -> str {
+    if f.paused() { return "True color while an app you left alone is in front" }
+    sanguine.lasts(f.chosen(), f.slots(), f.now)
 }
 
 /// An `Order` as the Kotlin side reads it. `key` counts from 0 in `KEYS` order. `on` and `name` are what
-/// the tile shows.
+/// the tile shows. `alarm` is when the next look of the schedule starts, in local minutes from the start of
+/// 1970, and nothing is to start when it is missing. `watch` is whether to look out for the apps left alone,
+/// and `words` is what the notification says meanwhile.
 @derive(std.Json)
-priv struct Command { act: str, key: i32 = -1, value: Option<i64> = .None, text: str = "", question: bool = false, on: bool = false, name: str = "" }
+priv struct Command {
+    act: str
+    key: i32 = -1
+    value: Option<i64> = .None
+    text: str = ""
+    question: bool = false
+    on: bool = false
+    name: str = ""
+    alarm: Option<i64> = .None
+    watch: bool = false
+    words: str = ""
+}
 
-/// `code` is the ask: 0 wake, 1 show the mode `index`, 2 keep, 3 the tile.
+priv fn Facts.rest(f: Facts) -> Command {
+    let paused = f.paused()
+    Command {
+        act: "rest"
+        on: paused || !(f.on() is .TrueColor)
+        name: if paused { "App left alone" } else { f.on().name() }
+        alarm: if f.granted { sanguine.next_at(f.slots(), f.now) } else { .None }
+        watch: f.granted && f.usage && f.prefs.watch && f.prefs.leave.len() > 0
+        words: f.words()
+    }
+}
+
+/// `code` is the ask: 0 wake, 1 show the mode `index`, 2 keep, 3 the tile, 4 the schedule, 5 the switch of
+/// the apps left alone, 6 one app of that list.
 pub fn command(code: i32, index: i32, report: str) -> str {
-    let .Some(f) = Facts.decode(report) else { return std.json.encode<Command>(Command { act: "rest" }) }
+    let r = try { std.json.decode<Report>(report)? } catch { std.json.Bad { .. } => return std.json.encode<Command>(Command { act: "none" }) }
+    let .Some(f) = r.facts() else { return std.json.encode<Command>(Command { act: "none" }) }
     let ask: Ask = match code {
         1 => if index >= 0 && index < 6 { .Show(sanguine.MODES[index.to_u64()]) } else { .Wake }
         2 => .Keep
         3 => .Tap
+        4 => .Follow
+        5 => .Watch
+        6 => .Leave(r.app)
         _ => .Wake
     }
     let out = match serve(ask, f) {
@@ -143,7 +296,7 @@ pub fn command(code: i32, index: i32, report: str) -> str {
         }
         .Save(p) => Command { act: "save", text: std.json.encode<Prefs>(p) }
         .Open(m) => Command { act: "open", value: .Some(m.index().to_i64()) }
-        .Rest => Command { act: "rest", on: !(f.on() is .TrueColor), name: f.on().name() }
+        .Rest => f.rest()
     }
     std.json.encode<Command>(out)
 }

@@ -1,4 +1,5 @@
-/// What the app shows. It keeps no state of its own: every wake sends new `Facts`, and a tap only asks.
+/// What the app shows. Its only state of its own is which page is open: every wake sends new `Facts`, and a
+/// tap only asks.
 namespace sanguine.android
 
 pub const GRANT: str = "adb shell pm grant me.vinspee.sanguine android.permission.WRITE_SECURE_SETTINGS"
@@ -8,9 +9,16 @@ pub const DISPLAY: u8 = ui.FACE_USER
 pub const BODY: u8 = ui.FACE_REGULAR
 pub const MONO: u8 = ui.FACE_MONO
 
-/// `Send` shares the line to run on a computer, and `AddTile` asks Android to add the tile.
-@derive(Copy, Eq, Show)
-pub enum Msg { Show(sanguine.Mode), Keep, Send, AddTile }
+/// `Send` shares the line to run on a computer, and `AddTile` asks Android to add the tile. `Follow` and
+/// `Watch` are the two switches, and `Leave` is one app of the list. `Access` opens Android's page for usage
+/// access, `Notices` asks for notifications, `Stay` asks to run in the background, and `Choose` opens or
+/// closes the list of apps.
+@derive(Eq, Show)
+pub enum Msg { Show(sanguine.Mode), Keep, Send, AddTile, Follow, Watch, Leave(str), Access, Notices, Stay, Choose(bool) }
+
+/// An app that the phone can open: its package and its name.
+@derive(Eq, Show, std.Json)
+pub struct App { pub id: str, pub name: str }
 
 pub struct Screen {
     pub facts: Option<sanguine.phone.Facts> = .None
@@ -20,6 +28,9 @@ pub struct Screen {
     pub insets: ui.android.Insets = ui.android.Insets.zero()
     /// The person's own text size in Android's settings.
     pub scale: f32 = 1.0
+    pub apps: Vec<App> = []
+    /// The list of apps is open.
+    pub choosing: bool = false
     pub asked: Vec<Msg> = []
 }
 
@@ -84,7 +95,7 @@ priv fn words(s: Screen, mut v: ui.View<Msg>, key: str, text: str, size: f32, fa
 
 /// A button in one bit: filled when it is the step to take, outlined when it is not. A button's own label
 /// never wraps, so the label is drawn over it and the button keeps it for a screen reader.
-priv fn button(s: Screen, mut v: ui.View<Msg>, key: str, label: str, filled: bool, msg: Msg) {
+priv fn button(s: Screen, mut v: ui.View<Msg>, key: str, label: str, filled: bool, move msg: Msg) {
     let c = s.ink()
     let (back, front) = if filled { (c.ink, c.surface) } else { (c.surface, c.ink) }
     v.stack(key, ui.Box { w: .Fill, h: .Hug, min_h: 52.0 }) { mut v =>
@@ -92,7 +103,7 @@ priv fn button(s: Screen, mut v: ui.View<Msg>, key: str, label: str, filled: boo
             bg: .Some(back), pressed_bg: .Some(back), border: .Some(c.ink), border_w: 2.0
             corners: .Sharp, color: .Some(ui.Color.clear()), pressed_color: .Some(ui.Color.clear()), transition: .Snap
         })
-        v.button_box("press", label, .Fill, .Fill, under, msg)
+        v.button_box("press", label, .Fill, .Fill, under, move msg)
         let over = v.style(ui.Style { pad: ui.Insets.xy(16.0, 14.0), focus_for: v.last_id() })
         v.col("face", ui.Box { w: .Fill, h: .Hug, style: over }) { mut v =>
             v.decorative()
@@ -128,6 +139,93 @@ priv fn row(s: Screen, f: sanguine.phone.Facts, mut v: ui.View<Msg>, m: sanguine
                 words(s, mut v, "name", m.name(), 18.0, BODY, front)
                 words(s, mut v, "parts", say, 14.0, BODY, quiet)
             }
+        }
+    }
+}
+
+/// A switch, filled while it is on. The button under the words carries them all for a screen reader.
+priv fn switch(s: Screen, mut v: ui.View<Msg>, key: str, ix: u64, name: str, say: str, on: bool, move msg: Msg) {
+    let c = s.ink()
+    let (back, front, quiet) = if on { (c.ink, c.surface, c.surface) } else { (c.surface, c.ink, c.muted) }
+    v.stack_at(key, ix, ui.Box { w: .Fill, h: .Hug, min_h: 52.0 }) { mut v =>
+        let under = v.style(ui.Style {
+            bg: .Some(back), pressed_bg: .Some(back), border: .Some(c.ink), border_w: 2.0
+            corners: .Sharp, color: .Some(ui.Color.clear()), pressed_color: .Some(ui.Color.clear()), transition: .Snap
+        })
+        v.button_box("press", if say == "" { name } else { "$name. $say" }, .Fill, .Fill, under, move msg)
+        let owner = v.last_id()
+        v.describe_switch(on)
+        let over = v.style(ui.Style { pad: ui.Insets.xy(14.0, 12.0), focus_for: owner })
+        v.row("face", ui.Box { w: .Fill, h: .Hug, gap: 14.0, align: .Center, style: over }) { mut v =>
+            v.decorative()
+            v.col("words", ui.Box { w: .Fill, h: .Hug, gap: 2.0 }) { mut v =>
+                words(s, mut v, "name", name, 18.0, BODY, front)
+                if say != "" { words(s, mut v, "say", say, 14.0, BODY, quiet) }
+            }
+            let font = s.font(18.0, BODY)
+            v.text_box("state", if on { "On" } else { "Off" }, .Hug, .Hug, v.style(ui.Style { color: .Some(front), font, transition: .Snap }))
+        }
+    }
+}
+
+/// "Newsprint at 7:00 AM, Lamp at 7:00 PM, Candle at 10:00 PM."
+priv fn times() -> str {
+    "${std.text.join(["${slot.mode.name()} at ${sanguine.clock(slot.minute)}" for slot in sanguine.start_slots()], ", ")}."
+}
+
+/// The looks of the schedule that wait for their answer, or an empty text.
+pub fn waits(f: sanguine.phone.Facts) -> str {
+    let names = [slot.mode.name() for slot in sanguine.start_slots() if f.unproven(slot.mode).len() > 0]
+    if names.len() == 0 { return "" }
+    let verb = if names.len() == 1 { "waits" } else { "wait" }
+    let last = names.pop() ?? ""
+    let all = if names.len() == 0 { last } else { "${std.text.join(names, ", ")} and $last" }
+    "$all $verb until you pick and keep ${if verb == "waits" { "it" } else { "them" }} once."
+}
+
+priv fn schedule(s: Screen, f: sanguine.phone.Facts, mut v: ui.View<Msg>) {
+    let c = s.ink()
+    let on = f.prefs.follow
+    switch(s, mut v, "switch", 0, "Schedule", times(), on, .Follow)
+    if !on { return }
+    words(s, mut v, "until", "${f.words()}.", 16.0, BODY, c.ink)
+    if waits(f) != "" { words(s, mut v, "waits", waits(f), 16.0, BODY, c.ink) }
+    words(s, mut v, "late", "Android can start a look 10 minutes late, or an hour late while the phone lies idle.", 14.0, BODY, c.muted)
+    if f.limited {
+        words(s, mut v, "limited", "If you do not open Sanguine for a week, Android holds back most looks of the schedule. It does not when Sanguine can run in the background.", 16.0, BODY, c.ink)
+        button(s, mut v, "stay", "Let it run in the background", true, .Stay)
+    }
+}
+
+/// The names of the apps on the list, as a sentence.
+pub fn chosen(s: Screen, f: sanguine.phone.Facts) -> str {
+    let names = [a.name.clone() for a in s.apps if f.prefs.leave.contains(a.id)]
+    if names.len() == 0 { "No app is on the list." } else { "On the list: ${std.text.join(names, ", ")}." }
+}
+
+priv fn alone(s: Screen, f: sanguine.phone.Facts, mut v: ui.View<Msg>) {
+    let c = s.ink()
+    let on = f.prefs.watch
+    switch(s, mut v, "switch", 1, "Apps left alone", "True color while an app on your list is in front.", on, .Watch)
+    if !on { return }
+    if !f.usage {
+        words(s, mut v, "access", "Sanguine needs usage access to see which app is in front. Android gives it on its own page. Sanguine keeps no record of the apps you use.", 16.0, BODY, c.ink)
+        button(s, mut v, "allow", "Open usage access", true, .Access)
+        words(s, mut v, "locked", "If Android says that this setting is restricted, open Sanguine's App info in Android's Settings, then the menu at the top, and choose Allow restricted settings.", 14.0, BODY, c.muted)
+    }
+    words(s, mut v, "chosen", chosen(s, f), 16.0, BODY, c.ink)
+    button(s, mut v, "choose", "Choose apps", false, .Choose(true))
+}
+
+priv fn picker(s: Screen, f: sanguine.phone.Facts, mut v: ui.View<Msg>) {
+    words(s, mut v, "title", "Apps left alone", 28.0, DISPLAY, s.ink().ink)
+    v.describe_heading()
+    words(s, mut v, "why", "Your screen shows True color while one of the apps that you turn on here is in front.", 16.0, BODY, s.ink().ink)
+    button(s, mut v, "done", "Done", true, .Choose(false))
+    v.col("apps", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
+        for i in 0..s.apps.len() {
+            let app = s.apps[i]
+            switch(s, mut v, "app", i, app.name, "", f.prefs.leave.contains(app.id), .Leave(app.id.clone()))
         }
     }
 }
@@ -169,6 +267,8 @@ priv fn looks(s: Screen, f: sanguine.phone.Facts, mut v: ui.View<Msg>) {
     }
     let gap = missing(f)
     if gap != "" { words(s, mut v, "missing", gap, 14.0, BODY, c.muted) }
+    schedule(s, f, mut v)
+    alone(s, f, mut v)
     if s.can_add_tile { button(s, mut v, "tile", "Add the Quick Settings tile", false, .AddTile) }
     leave(s, mut v)
 }
@@ -181,6 +281,10 @@ impl ui.App<Msg> for Screen {
         v.col("root", ui.Box { w: .Fill, h: .Fill, style: root }) { mut v =>
             let .Some(f) = s.facts else { return }
             let pad = v.style(ui.Style { pad: ui.Insets.xy(20.0, 24.0) })
+            if s.choosing && f.granted && !f.waiting() {
+                v.key(.Escape, ui.Mods {}, .Choose(false))
+                return v.scroll("list", ui.Box { w: .Fill, h: .Fill, gap: 16.0, style: pad }) { mut v => picker(s, f, mut v) }
+            }
             v.scroll("page", ui.Box { w: .Fill, h: .Fill, gap: 16.0, style: pad }) { mut v =>
                 if f.granted && f.waiting() && f.left is .Some(left) { return question(s, f, left, mut v) }
                 words(s, mut v, "title", "Sanguine", 32.0, DISPLAY, c.ink)
@@ -190,5 +294,13 @@ impl ui.App<Msg> for Screen {
         }
     }
 
-    fn on(mut s: Self, msg: Msg, mut _cmds: ui.Cmds<Msg>) { s.asked.push(msg) }
+    fn on(mut s: Self, msg: Msg, mut _cmds: ui.Cmds<Msg>) {
+        if msg is .Choose(open) {
+            s.choosing = open
+            return
+        }
+        s.asked.push(msg.clone())
+        // The notification has a button for True color, so turning this switch on asks to show it.
+        if msg is .Watch && s.facts is .Some(f) && !f.prefs.watch { s.asked.push(.Notices) }
+    }
 }

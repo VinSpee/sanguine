@@ -34,16 +34,24 @@ XML
 "$tools/aapt2" link -I "$sdk/platforms/android-36/android.jar" --manifest "$work/AndroidManifest.xml" -o "$work/stages.apk" "$work/res.zip"
 "$tools/apksigner" sign --ks "$HOME/.android/debug.keystore" --ks-pass pass:android "$work/stages.apk"
 
+# Asks the phone itself, because adbd can restart as root before its answer gets through.
+root() {
+    adb root >/dev/null 2>&1 || true
+    tries=0
+    until [ "$(adb shell id -u 2>/dev/null)" = 0 ]; do
+        tries=$((tries + 1))
+        [ "$tries" -lt 20 ] || { echo "$serial gives no root. Use an image without Google Play." >&2; exit 1; }
+        sleep 1
+    done
+}
 restart() {
     adb reboot
     adb wait-for-disconnect
     adb wait-for-device
     until [ "$(adb shell getprop sys.boot_completed 2>/dev/null)" = 1 ]; do sleep 1; done
-    adb root >/dev/null
-    adb wait-for-device
+    root
 }
-adb root >/dev/null
-adb wait-for-device
+root
 adb remount >/dev/null 2>&1
 restart
 adb remount >/dev/null 2>&1

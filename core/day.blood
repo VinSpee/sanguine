@@ -9,7 +9,7 @@ pub const DAY: i64 = 1440
 pub struct Slot { pub minute: u16, pub mode: Mode }
 
 /// A mode picked by hand at local minute `at`, counted from the start of 1970.
-@derive(Copy, Eq, Show, std.Json)
+@derive(Copy, Eq, Hash, Ord, Show, std.Json)
 pub struct Pick { pub mode: Mode, pub at: i64 }
 
 pub fn start_slots() -> Vec<Slot> {
@@ -33,14 +33,15 @@ pub fn slot_at(slots: [Slot], now: i64) -> Option<Slot> {
     best
 }
 
-/// When the next slot starts, in minutes past midnight.
-pub fn next_start(slots: [Slot], now: i64) -> Option<u16> {
-    let best: Option<Slot> = .None
+/// The minute, counted from the start of 1970, when the next slot starts.
+pub fn next_at(slots: [Slot], now: i64) -> Option<i64> {
+    let best: Option<i64> = .None
     for s in slots {
-        let sooner = match best { .Some(b) => since(s, now) > since(b, now), .None => true }
-        if sooner { best = .Some(s) }
+        let at = now + DAY - since(s, now)
+        let sooner = match best { .Some(b) => at < b, .None => true }
+        if sooner { best = .Some(at) }
     }
-    match best { .Some(s) => .Some(s.minute), .None => .None }
+    best
 }
 
 /// Whether a slot has started after `at`, up to and including `now`.
@@ -49,6 +50,18 @@ pub fn slot_started(slots: [Slot], at: i64, now: i64) -> bool {
         if since(s, now) < now - at { return true }
     }
     false
+}
+
+/// The mode to show at `now`, or `None` with no pick and no slots. A pick lasts until the next slot starts.
+pub fn mode_at(pick: Option<Pick>, slots: [Slot], now: i64) -> Option<Mode> {
+    if pick is .Some(p) && !slot_started(slots, p.at, now) { return .Some(p.mode) }
+    if slot_at(slots, now) is .Some(s) { .Some(s.mode) } else { .None }
+}
+
+/// "Lamp until 10:00 PM".
+pub fn lasts(mode: Mode, slots: [Slot], now: i64) -> str {
+    let end = if next_at(slots, now) is .Some(at) { clock((at % DAY).to_u16()) } else { "you change it" }
+    "${mode.name()} until $end"
 }
 
 /// "7:05 PM" for 1145.
