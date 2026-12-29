@@ -206,16 +206,26 @@ def fresh():
     return settled()
 
 
+def sends(button, text):
+    """The sheet covers the app, so a text that both show counts only once the button is out of sight."""
+    reach(button)
+    until(lambda: find(text) and not find(button), f'"{button}" opens Android\'s share sheet with {text}')
+    sh("input keyevent BACK")
+    until(lambda: find(button), "Back closes the share sheet")
+
+
 def grant():
     before = fresh()
     sh(f"pm revoke {APP} android.permission.WRITE_SECURE_SETTINGS")
     open_app()
-    until(lambda: find(f"adb shell pm grant {APP} android.permission.WRITE_SECURE_SETTINGS"), "the setup screen shows the adb line")
+    until(lambda: find("sanguine.vinspee.me/android"), "the setup screen names the setup page")
+    sends("Send the link to your computer", "https://sanguine.vinspee.me/android/")
+    sends("Send the line to your computer", f"adb shell pm grant {APP} android.permission.WRITE_SECURE_SETTINGS")
     close_app()
     sh(f"cmd statusbar add-tile {TILE}")
     x, y = open_tiles()
     sh(f"input tap {x} {y}")
-    until(lambda: find("Send the line to your computer"), "a tap on the tile opens the setup screen")
+    until(lambda: find("Send the link to your computer"), "a tap on the tile opens the setup screen")
     check(state() == before, "nothing changed without the permission")
     adb("shell", "pm", "grant", APP, "android.permission.WRITE_SECURE_SETTINGS")
     until(lambda: find("Newsprint"), "the looks appear by themselves after the grant")

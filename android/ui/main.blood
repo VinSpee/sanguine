@@ -88,20 +88,22 @@ priv fn Host.hear(mut h: Host, code: i32, data: [u8]) {
     h.surface.inner.window.invalidate()
 }
 
-/// The code and the mode that `Core.next` takes, then the length of an app's package and the package.
-/// Codes from 10 are the Activity's own.
+priv fn texted(code: u8, text: str) -> Vec<u8> {
+    let out: Vec<u8> = [code, 0, text.len().to_u8()]
+    for b in std.bytes.of_str(text) { out.push(b) }
+    out
+}
+
+/// The code and the mode that `Core.next` takes, then the length of a text and the text: an app's package,
+/// or what to send to a computer. Codes from 10 are the Activity's own.
 priv fn wire(m: sanguine.android.Msg) -> Vec<u8> {
     match m {
         .Show(mode) => [1, mode.index().to_u8(), 0]
         .Keep => [2, 0, 0]
         .Follow => [4, 0, 0]
         .Watch => [5, 0, 0]
-        .Leave(app) => {
-            let out: Vec<u8> = [6, 0, app.len().to_u8()]
-            for b in std.bytes.of_str(app) { out.push(b) }
-            out
-        }
-        .Send => [10, 0, 0]
+        .Leave(app) => texted(6, app)
+        .Send(text) => texted(10, text)
         .AddTile => [11, 0, 0]
         .Access => [12, 0, 0]
         .Notices => [13, 0, 0]
