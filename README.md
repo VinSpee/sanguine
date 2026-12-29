@@ -8,7 +8,7 @@ Six modes. One menu. No window.
 
 Website: [sanguine.vinspee.me](https://sanguine.vinspee.me)
 
-Sanguine is a menu bar app for the Mac that tints, grays and dims the whole screen. It is written in [Blood](https://github.com/anomalyco/blood) and has no Swift, Objective-C or C of its own.
+Sanguine is a menu bar app for the Mac that tints, grays and dims the whole screen. It is written in [Blood](https://github.com/anomalyco/blood) and has no Swift, Objective-C or C of its own. There is also [an Android app](#android) with the same modes, as near as Android's own settings get to them.
 
 ## Modes
 
@@ -97,6 +97,35 @@ The screen's colors, Night Shift, the theme, dithering and the evenness correcti
 - Other apps that change the display's colors, such as f.lux, will conflict with it.
 - If a schedule turns Night Shift or the theme on or off in the same second that Sanguine restores it, that setting can end up in the earlier state until its next change.
 
+## Android
+
+The Android app needs Android 10 or later and a 64-bit ARM phone. There is no download yet, so build it with `tools/android-app.sh` and install it with `adb install out/sanguine.apk`. The app then shows this line. Run it once, on a computer that the phone is connected to:
+
+```sh
+adb shell pm grant me.vinspee.sanguine android.permission.WRITE_SECURE_SETTINGS
+```
+
+A mode is made only from settings that Android has itself. Android keeps them when the app is closed and when the phone restarts, except Extra dim, which it turns off at each restart.
+
+| Mode | Gray | Night Light | Extra dim | Dark theme |
+| --- | --- | --- | --- | --- |
+| Newsprint | on | 4082 K | | |
+| Dusk | off | 3022 K | | |
+| Lamp | on | 2596 K | | |
+| Candle | on | 2596 K | level 10 | on |
+
+These numbers are for Android's own Night Light. Other phones have other limits, and the app works out the warmth whose white is nearest to the mode's. Darkroom needs root, because Night Light cannot take away green. Android's gray is all or nothing, so Dusk has none.
+
+The first time a mode uses one of these four, the app asks "Keep this look?" and goes back after 15 seconds without an answer. The Quick Settings tile switches between True color and the last mode. Hold it to open the app.
+
+True color puts every setting back the way it was, by the same rule as [on the Mac](#putting-your-settings-back): a setting that something else has changed stays as it is. `core/phone.blood` holds the rule, and `core/phone_tests.blood` and `core/phone_app_tests.blood` run it through every order of steps and stops within the limits in those files. Pick True color before you uninstall the app, because Android keeps the settings.
+
+- Android lets no app read Extra dim. Sanguine asks Android to put back the value that you set in Android's Settings or Quick Settings. If another app or `adb` set it, or if you have changed it only once ever, Extra dim goes back to off and its normal level.
+- If you turn off Extra dim while Candle is on, Sanguine cannot tell and still shows Candle.
+- On a phone without Night Light or Extra dim, the app leaves that part out and says so. It never writes the settings of a part that Android says is missing, because that can turn the screen black. Samsung phones have a blue light filter of their own instead of Night Light, so no mode is warm there.
+- If your phone's theme changes by itself at sunset or on a schedule, Android can hold Candle's dark theme back until the screen next turns off. It does this after a change of that schedule while the screen is on.
+- When a mode changes only the warmth, the gray blinks once. Android shows a new warmth only when the gray setting changes.
+
 ## Work on it
 
 ```sh
@@ -104,9 +133,18 @@ tools/blood.sh check core app   # compile
 tools/blood.sh test core        # tests, which never touch the screen
 tools/prove.sh ~/Applications/Sanguine.app
 tools/dmg.sh                    # builds out/Sanguine.dmg
+tools/android-app.sh            # builds out/sanguine.apk
 ```
 
 `tools/prove.sh` changes the colors of the real screen and ends the app in several ways. It checks Night Shift, the theme, the comfort switches and the note itself; watch the screen for the colors.
+
+`tools/android-app.sh` needs the Android SDK with its NDK, and a JDK 17. The app's decisions are in `core/phone.blood` and `core/phone_app.blood` and its screen is in `android/ui`, all in Blood. The Kotlin in `android/app` reads the phone and carries out one step at a time. `tools/android-journey.py` uses the app on an arm64 Android 16 emulator as a person does and reads the settings after each step. It is not part of CI, so run it before you merge a change to the app. Most emulators have no Night Light or Extra dim. `tools/android-stages.sh` turns both on in one with a system image without Google Play:
+
+```sh
+emulator -avd <name> -writable-system
+tools/android-stages.sh emulator-5554
+tools/android-journey.py emulator-5554
+```
 
 To release, set `VERSION` in `core/about.blood`, merge, and push a tag that matches it, such as `v0.1.0`. The tag builds `Sanguine.dmg` and publishes it in a GitHub release. A tag that does not match the version publishes nothing.
 
@@ -120,4 +158,4 @@ docker build -t sanguine-site .                      # nginx serving site/ on po
 docker run --rm -p 8080:8080 sanguine-site           # http://localhost:8080, health at /healthz
 ```
 
-`pkg/objc` is an unchanged copy from Blood 0.0.23 with its own MIT license. Sanguine is under the MIT license in `LICENSE`.
+`pkg/objc` and `pkg/jni` are unchanged copies from Blood 0.0.23 with their own MIT license. Sanguine is under the MIT license in `LICENSE`.
