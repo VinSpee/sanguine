@@ -24,7 +24,7 @@ pub struct Facts {
     pub refused: Option<Key>
 }
 
-/// `Rest` ends the run. `ask` is a tap on the tile that needs the app: there is a question to answer or
+/// `Rest` ends the run. `Open` is a tap on the tile that needs the app: there is a question to answer or
 /// the app is not set up.
 @derive(Eq, Show)
 pub enum Order {

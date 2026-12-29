@@ -124,7 +124,7 @@ True color puts every setting back the way it was, by the same rule as [on the M
 - If you turn off Extra dim while Candle is on, Sanguine cannot tell and still shows Candle.
 - On a phone without Night Light or Extra dim, the app leaves that part out and says so. It never writes the settings of a part that Android says is missing, because that can turn the screen black. Samsung phones have a blue light filter of their own instead of Night Light, so no mode is warm there.
 - If your phone's theme changes by itself at sunset or on a schedule, Android can hold Candle's dark theme back until the screen next turns off. It does this after a change of that schedule while the screen is on.
-- When a mode changes only the warmth, the gray blinks once. Android shows a new warmth only when the gray setting changes.
+- When a mode changes only the warmth, the gray blinks once. Android shows a new warmth only when gray goes on or off.
 
 ## Work on it
 

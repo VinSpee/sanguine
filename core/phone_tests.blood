@@ -6,7 +6,7 @@
 /// Sanguine's last value belongs to whoever changed it; a stop between any two steps loses nothing".
 ///
 /// The model takes two facts about Android 16 as given. From its `ColorDisplayService`: a new warmth
-/// shows only once the gray switch moves after it. From its `SettingsProvider`: a hidden setting goes back
+/// shows only once gray goes on or off after it. From its `SettingsProvider`: a hidden setting goes back
 /// to the value the person gave it, and only when Sanguine was the last to write it.
 /// `tools/android-journey.py` tries both on a real one, and a stop in the middle of `ShowTheme`, which is
 /// two calls to Android and one step here.
@@ -50,12 +50,16 @@ priv fn seen(c: Case) -> sanguine.phone.Phone {
     p
 }
 
+/// To Android, a gray switch that nobody ever set is off.
+priv fn gray_on(v: Option<i32>) -> bool { v is .Some(x) && x != 0 }
+
 /// Night Light turns at a time of its own each time, as Android notes it. Sanguine's turns are all one
 /// time, which never belongs to the person.
 priv fn write(mut c: Case, k: sanguine.phone.Key, to: Option<i32>, turned: Option<i64>) {
+    let flips = k is .Gray && gray_on(c.phone.get(.Gray)) != gray_on(to)
     c.phone.values[k.index()] = to
     if k is .Night { c.phone.turned = turned }
-    if k is .Gray { c.shown = c.phone.get(.Warmth) }
+    if flips { c.shown = c.phone.get(.Warmth) }
 }
 
 priv fn take(mut c: Case, step: sanguine.phone.Step) {
@@ -99,7 +103,16 @@ priv fn looks_ours(c: Case, k: sanguine.phone.Key, to: Option<i32>) -> bool {
     !k.hidden() && c.note is .Some(n) && n.held[k.index()] is .Some(h) && (to == h.last || to == h.next)
 }
 
-priv fn waits(c: Case) -> bool { c.note is .Some(n) && n.flip is .Owed }
+/// The person's own gray change to `to` shows no new warmth: it comes before the warmth, or gray stays as
+/// it was. Gray is then theirs to leave alone, and the warmth waits for the next look.
+priv fn too_early(c: Case, to: Option<i32>) -> bool {
+    let .Some(n) = c.note else { return false }
+    match n.flip {
+        .Done => false
+        .Owed => true
+        .Back { .. } => c.shown != c.phone.get(.Warmth) && gray_on(c.phone.get(.Gray)) == gray_on(to)
+    }
+}
 
 impl verify.Named<Event> for PutBack {
     fn action_name(_m: Self, a: Event) -> str { "$a" }
@@ -142,8 +155,7 @@ impl verify.Model<Case, Event> for PutBack {
             }
             .Change { key, to } => {
                 if c.changes == m.changes || (c.phone.get(key) == to && !c.ours[key.index()]) || looks_ours(c, key, to) { return .None }
-                // The person's own gray change comes too early to show a warmth that is still to be written.
-                if key is .Gray && waits(c) { return .None }
+                if key is .Gray && too_early(c, to) { return .None }
                 c.changes += 1
                 write(mut c, key, to, .Some(c.changes.to_i64()))
                 if key is .Warmth { c.shown = to }

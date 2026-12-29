@@ -1,4 +1,4 @@
-/// Everything Sanguine decides, with no access to the Mac: the modes, the schedule, and the put-back rule.
+/// Everything Sanguine decides, with no access to the Mac or the phone: the modes, the schedule, and the put-back rule of each.
 Package {
     name: "sanguine"
     caps: []

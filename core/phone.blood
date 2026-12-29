@@ -6,7 +6,7 @@
 namespace sanguine.phone
 
 /// A setting Sanguine changes, in the order it writes them. Warmth comes before gray, because Android
-/// 16 applies a new warmth only when the gray switch moves. Night Light's schedule comes last: when it
+/// 16 applies a new warmth only when gray goes on or off. Night Light's schedule comes last: when it
 /// is back, Android itself works out whether Night Light should be on.
 @derive(Copy, Eq, Hash, Ord, Show, std.Json)
 pub enum Key { GrayKind, Warmth, Gray, Night, DimLevel, Dim, Theme, Schedule }
@@ -42,7 +42,10 @@ pub struct Held { pub was: Option<i32>, pub last: Option<i32>, pub next: Option<
 /// Another value means that something else changed the setting, and it is no longer Sanguine's.
 priv fn Held.owns(h: Held, now: Option<i32>) -> bool { now == h.last || now == h.next }
 
-/// A new warmth shows only when the gray switch moves after it. `Owed` is a warmth that waits for that.
+/// To Android, a gray switch that nobody ever set is off.
+priv fn gray_on(v: Option<i32>) -> bool { v is .Some(x) && x != 0 }
+
+/// A new warmth shows only when gray goes on or off after it. `Owed` is a warmth that waits for that.
 /// `Back` is a gray switch moved away for no other reason, and where it goes back to.
 @derive(Copy, Eq, Hash, Ord, Show, std.Json)
 pub enum Flip { Done, Owed, Back { to: Option<i32> } }
@@ -110,9 +113,9 @@ pub fn next(note: Option<Note>, phone: Phone) -> Option<Step> {
             let moved: Option<(Option<i32>, Flip)> = match n.flip {
                 .Done => .None
                 .Owed => {
-                    // A gray switch that has just moved for the look itself has shown the warmth.
-                    if h.last != h.next { .None } else {
-                        let away: Option<i32> = .Some(if now is .Some(v) && v != 0 { 0 } else { 1 })
+                    // Gray that has just gone on or off for the look itself has shown the warmth.
+                    if gray_on(h.last) != gray_on(h.next) { .None } else {
+                        let away: Option<i32> = .Some(if gray_on(now) { 0 } else { 1 })
                         .Some((away, .Back { to: now }))
                     }
                 }
