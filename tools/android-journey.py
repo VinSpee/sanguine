@@ -923,9 +923,10 @@ def root_refused():
     until(lambda: not says_no(), "and the app does not say that anything was refused")
     sh(f"cmd statusbar add-tile {TILE}")
     close_app()
+    kill()
     x, y = open_tiles()
     sh(f"input tap {x} {y}")
-    until(says_no, "a tap on the tile opens the app, which says why there is no look")
+    until(says_no, "with the app not running, a tap on the tile opens it, and it says why there is no look")
     check(untouched(), "nothing changed")
 
     let_in(True)

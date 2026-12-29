@@ -48,7 +48,7 @@ class MainActivity : Activity() {
         view.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
             override fun onViewAttachedToWindow(v: View) {
                 sendStanding()
-                Engine.ask(this@MainActivity, Core.WAKE)
+                askEngine()
             }
 
             override fun onViewDetachedFromWindow(v: View) {}
@@ -63,9 +63,9 @@ class MainActivity : Activity() {
         super.onResume()
         Engine.screen = ::show
         sendStanding()
-        val mode = Engine.wanted
-        Engine.wanted = null
-        if (mode == null) Engine.ask(this, Core.WAKE) else Engine.ask(this, Core.SHOW, mode)
+        // A new view takes no report until Android attaches it, which comes after this and asks then. A second ask
+        // would replace the report of the first, and with it the reason why a look was refused.
+        if (view.isAttachedToWindow) askEngine()
         Engine.worker.post {
             val apps = apps().toString().toByteArray()
             view.post { view.postEvent(APPS, apps) }
@@ -94,6 +94,12 @@ class MainActivity : Activity() {
     override fun onConfigurationChanged(config: Configuration) {
         super.onConfigurationChanged(config)
         sendStanding()
+    }
+
+    private fun askEngine() {
+        val mode = Engine.wanted
+        Engine.wanted = null
+        if (mode == null) Engine.ask(this, Core.WAKE) else Engine.ask(this, Core.SHOW, mode)
     }
 
     /** `HERE` in `android/ui/main.blood`. */
