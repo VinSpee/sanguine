@@ -1,36 +1,65 @@
-/// The looks on an Android phone, made only from Android's own settings, and the rule that puts them back.
+/// The looks on an Android phone, and the rule that puts them back. A look is made from Android's own
+/// settings, or on a rooted phone from the mode's exact nine numbers.
 ///
 /// `pick` is the only place that takes a setting. `next` then looks at the phone and at the note on disk
 /// and names the one next step. It keeps nothing in memory, so a stop between any two steps loses
 /// nothing: the next wake asks `next` again and carries on. `phone_tests.blood` runs every order of steps.
 namespace sanguine.phone
 
-/// A setting Sanguine changes, in the order it writes them. Warmth comes before gray, because Android
-/// 16 applies a new warmth only when gray goes on or off. A phone without color modes has a rule of its
-/// own: see `NightLight.fixed`. Night Light's schedule comes last: when it
-/// is back, Android itself works out whether Night Light should be on.
+/// A setting Sanguine changes. `Balance` is Android's own fitting of white to the light in the room.
+/// `Numbers` is no setting: it is the nine numbers that Android's compositor holds, and `Numbers.code` is
+/// its value.
 @derive(Copy, Eq, Hash, Ord, Show, std.Json)
-pub enum Key { GrayKind, Warmth, Gray, Night, DimLevel, Dim, Theme, Schedule }
+pub enum Key { GrayKind, Warmth, Gray, Night, DimLevel, Dim, Theme, Schedule, Balance, Inversion, Numbers }
 
-pub const KEYS: [Key; 8] = [.GrayKind, .Warmth, .Gray, .Night, .DimLevel, .Dim, .Theme, .Schedule]
+pub const KEYS: [Key; 11] = [.GrayKind, .Warmth, .Gray, .Night, .DimLevel, .Dim, .Theme, .Schedule, .Balance, .Inversion, .Numbers]
 
 pub fn Key.index(k: Key) -> u64 {
-    match k { .GrayKind => 0, .Warmth => 1, .Gray => 2, .Night => 3, .DimLevel => 4, .Dim => 5, .Theme => 6, .Schedule => 7 }
+    match k {
+        .GrayKind => 0, .Warmth => 1, .Gray => 2, .Night => 3, .DimLevel => 4, .Dim => 5, .Theme => 6, .Schedule => 7
+        .Balance => 8, .Inversion => 9, .Numbers => 10
+    }
 }
 
-/// Android lets no app read these two. It does keep the value that a system app last gave each one, and
-/// puts that back for the app that last wrote it, so what they were and whose they are is Android's to know.
-pub fn Key.hidden(k: Key) -> bool { k is .DimLevel || k is .Dim }
+/// Android lets no app read these. For the two of Extra dim it does keep the value that a system app last
+/// gave each one, and puts that back for the app that last wrote it, so what they were and whose they are
+/// is Android's to know.
+pub fn Key.hidden(k: Key) -> bool { k is .DimLevel || k is .Dim || k is .Numbers }
 
-/// The value for a hidden setting that stands for the one Android kept.
+/// The value for a hidden setting that stands for the one Android kept, and for `Numbers`, Android's own.
 pub const KEPT: i32 = -1
 
+/// The mode's exact numbers, and what this phone's display counts.
+@derive(Copy, Eq, Show)
+pub struct Numbers { pub mode: sanguine.Mode, pub counts: sanguine.Counts }
+
+pub fn Numbers.code(n: Numbers) -> i32 { n.mode.index().to_i32() * 2 + (if n.counts is .Light { 1 } else { 0 }) }
+
+/// The shell command that hands the numbers of `code` to Android's compositor, which takes them only from
+/// root. `KEPT` takes the last ones away. The compositor reads a table of four by four, column by column:
+/// where drawn red goes, then green, then blue, then what is added to each.
+pub fn numbers_line(code: i32) -> str {
+    let call = "service call SurfaceFlinger 1015 i32"
+    if code < 0 || code >= 12 { return "$call 0" }
+    let m = sanguine.MODES[(code / 2).to_u64()]
+    let n = m.blend(m.start(), if code % 2 == 1 { .Light } else { .Values })
+    let line = "$call 1"
+    for from in 0..4 {
+        for to in 0..4 {
+            let x = if from < 3 && to < 3 { n[to * 3 + from] } else if from == to { 1.0 } else { 0.0 }
+            line = "$line f $x"
+        }
+    }
+    line
+}
+
 /// What the phone says now, in `KEYS` order. `None` is a setting that nobody ever set. A hidden setting
-/// is what this run has written, and `None` when it has written nothing. `turned` is when Night Light
-/// last went on or off, which its schedule reads. `stale` is a theme that is written and that Android
-/// has not taken over yet.
+/// is what this run has written, and `None` when it has written nothing. `Numbers` is `None` again once the
+/// run writes any other setting, because Android may then send its own color in their place. `turned` is when
+/// Night Light last went on or off, which its schedule reads. `stale` is a theme that is written and that
+/// Android has not taken over yet.
 @derive(Copy, Eq, Hash, Ord, Show)
-pub struct Phone { pub values: [Option<i32>; 8], pub turned: Option<i64>, pub stale: bool }
+pub struct Phone { pub values: [Option<i32>; 11], pub turned: Option<i64>, pub stale: bool }
 
 pub fn Phone.get(p: Phone, k: Key) -> Option<i32> { p.values[k.index()] }
 
@@ -46,16 +75,37 @@ pub fn Held.owns(h: Held, now: Option<i32>) -> bool { now == h.last || now == h.
 /// To Android, a gray switch that nobody ever set is off.
 priv fn gray_on(v: Option<i32>) -> bool { v is .Some(x) && x != 0 }
 
-/// A new warmth shows only when gray goes on or off after it. `Owed` is a warmth that waits for that.
-/// `Back` is a gray switch moved away for no other reason, and where it goes back to.
+/// Android works its color out again only when gray goes on or off. `Owed` is something that waits for
+/// that: a new warmth, a Night Light that would fade out for seconds, or Android's own color after a look
+/// made of numbers. `Back` is a gray switch moved away for no other reason, and where it and its kind go
+/// back to.
 @derive(Copy, Eq, Hash, Ord, Show, std.Json)
-pub enum Flip { Done, Owed, Back { to: Option<i32> } }
+pub enum Flip { Done, Owed, Back { to: Option<i32>, kind: Option<i32> } }
 
 /// The note on disk. It exists from before the first change until everything is back. `mode` is the look
 /// it leads to, and `TrueColor` means it is putting things back. `trial` is there until the person keeps
 /// the look. `turned` is `Phone.turned` from before Sanguine. `picks` is `Prefs.picks` when it was written.
 @derive(Copy, Eq, Hash, Ord, Show)
-pub struct Note { pub mode: sanguine.Mode, pub trial: bool, pub flip: Flip, pub turned: Option<i64>, pub held: [Option<Held>; 8], pub picks: i64 = 0 }
+pub struct Note { pub mode: sanguine.Mode, pub trial: bool, pub flip: Flip, pub turned: Option<i64>, pub held: [Option<Held>; 11], pub picks: i64 = 0 }
+
+/// The numbers that the look sends to the compositor. `None` is a look without any.
+pub fn Note.numbers(n: Note) -> Option<i32> {
+    if n.held[Key.Numbers.index()] is .Some(h) && h.next != .Some(KEPT) { h.next } else { .None }
+}
+
+/// The order in which `next` writes. The compositor holds one table, and Android puts its own there at every
+/// change of its color settings. So a look sends its numbers after all its other changes, and takes them
+/// away before any. Warmth comes before gray, because Android 16 applies a new warmth only when gray goes
+/// on or off. A phone without color modes has a rule of its own: see `NightLight.fixed`. When Night Light's
+/// schedule is back, Android itself works out whether Night Light should be on, so on the way back the
+/// schedule comes last.
+priv fn Note.order(n: Note) -> [Key; 11] {
+    if n.numbers() is .Some(_) {
+        [.Night, .DimLevel, .Dim, .Balance, .Inversion, .Schedule, .GrayKind, .Warmth, .Gray, .Theme, .Numbers]
+    } else {
+        [.Numbers, .GrayKind, .Warmth, .Gray, .Night, .DimLevel, .Dim, .Theme, .Balance, .Inversion, .Schedule]
+    }
+}
 
 /// `Turned` sets `Phone.turned`, and `ShowTheme` makes Android take over the theme that is written.
 @derive(Copy, Eq, Hash, Ord, Show)
@@ -69,10 +119,10 @@ pub enum Step {
 
 /// The note to write to get to `mode`. `want` is what the look sets, in `KEYS` order, all
 /// `None` for true color. `None` means there is nothing to put back.
-pub fn pick(mode: sanguine.Mode, trial: bool, want: [Option<i32>; 8], note: Option<Note>, phone: Phone) -> Option<Note> {
+pub fn pick(mode: sanguine.Mode, trial: bool, want: [Option<i32>; 11], note: Option<Note>, phone: Phone) -> Option<Note> {
     if mode is .TrueColor && note is .None { return .None }
-    let held: [Option<Held>; 8] = [Option<Held>.None; 8]
-    let ours: [bool; 8] = [false; 8]
+    let held: [Option<Held>; 11] = [Option<Held>.None; 11]
+    let ours: [bool; 11] = [false; 11]
     for k in KEYS {
         let i = k.index()
         let now: Option<i32> = if k.hidden() { .None } else { phone.values[i] }
@@ -89,11 +139,18 @@ pub fn pick(mode: sanguine.Mode, trial: bool, want: [Option<i32>; 8], note: Opti
     }
     let warms = held[Key.Warmth.index()] is .Some(h) && h.last != h.next
     let owed = note is .Some(n) && n.flip != .Done
-    let flip: Flip = if warms || owed { .Owed } else { .Done }
-    let gray = Key.Gray.index()
-    if flip is .Owed && held[gray] is .None {
-        let now = phone.values[gray]
-        held[gray] = .Some(Held { was: now, last: now, next: now })
+    // While Night Light or the white balance fades, Android sends its own color again and again. Nobody can
+    // read whether one does, so the first look made of numbers always ends that.
+    let sent = note is .Some(n) && n.numbers() is .Some(_)
+    let fades = [k for k in [Key.Night, .Balance] if want[k.index()] == .Some(0) && phone.get(k) != .Some(0)].len() > 0
+    let comes = want[Key.Numbers.index()] is .Some(_) && (!sent || fades)
+    let goes = want[Key.Numbers.index()] is .None && ours[Key.Numbers.index()]
+    let flip: Flip = if warms || owed || comes || goes { .Owed } else { .Done }
+    if flip is .Owed {
+        for k in [Key.GrayKind, .Gray] {
+            let now = phone.get(k)
+            if held[k.index()] is .None { held[k.index()] = .Some(Held { was: now, last: now, next: now }) }
+        }
     }
     let turned = if note is .Some(n) && ours[Key.Night.index()] { n.turned } else { phone.turned }
     .Some(Note { mode, trial, flip, turned, held })
@@ -102,7 +159,7 @@ pub fn pick(mode: sanguine.Mode, trial: bool, want: [Option<i32>; 8], note: Opti
 /// The next step towards what the note says. `None` means there is nothing left to do.
 pub fn next(note: Option<Note>, phone: Phone) -> Option<Step> {
     let .Some(n) = note else { return .None }
-    for k in KEYS {
+    for k in n.order() {
         // The time goes back with the switch, and before the schedule that reads it.
         if k is .Schedule && n.held[Key.Night.index()] is .Some(night) {
             let back = night.next == night.was && phone.get(.Night) == night.was
@@ -110,25 +167,45 @@ pub fn next(note: Option<Note>, phone: Phone) -> Option<Step> {
         }
         let .Some(h) = n.held[k.index()] else { continue }
         let now = phone.get(k)
-        if k is .Gray && now == h.next {
-            let moved: Option<(Option<i32>, Flip)> = match n.flip {
-                .Done => .None
-                .Owed => {
-                    // Gray that has just gone on or off for the look itself has shown the warmth.
-                    if gray_on(h.last) != gray_on(h.next) { .None } else {
+        if k is .Gray && n.held[Key.GrayKind.index()] is .Some(kind) {
+            let moved: Option<(Option<i32>, Option<i32>, Flip)> = match n.flip {
+                .Owed if now == h.next => {
+                    // Gray that has just gone on or off for the look itself has done it. After numbers, only
+                    // kind 0 does: Android sends its color again when that one's table comes or goes.
+                    let clears = n.held[Key.Numbers.index()] is .Some(_) && n.numbers() is .None
+                    if gray_on(h.last) != gray_on(h.next) && (!clears || kind.next == .Some(0)) { .None } else {
                         let away: Option<i32> = .Some(if gray_on(now) { 0 } else { 1 })
-                        .Some((away, .Back { to: now }))
+                        .Some((away, .Some(0), .Back { to: now, kind: kind.next }))
                     }
                 }
-                .Back { to } => .Some((to, .Done))
+                .Back { to, kind } if now == h.next => .Some((to, kind, .Done))
+                // The person has moved the switch in the meantime. It stays, and only the kind goes back.
+                .Back { kind, .. } if !h.owns(now) => .Some((h.next, kind, .Owed))
+                _ => .None
             }
-            if moved is .Some((to, flip)) {
+            if moved is .Some((to, as_kind, flip)) {
                 let held = n.held
-                held[k.index()] = .Some(Held { was: h.was, last: now, next: to })
+                held[k.index()] = .Some(Held { was: h.was, last: if h.owns(now) { now } else { h.last }, next: to })
+                if phone.get(.GrayKind) == kind.next {
+                    held[Key.GrayKind.index()] = .Some(Held { was: kind.was, last: kind.next, next: as_kind })
+                }
                 return .Some(.Write(Note { flip, held, ..n }))
             }
         }
         if k is .Theme && now == h.next && phone.stale { return .Some(.ShowTheme) }
+        if k is .Numbers {
+            // Nobody can read which table the compositor holds, so each run sends the numbers once more.
+            if h.next != .Some(KEPT) || h.last != h.next {
+                if now != h.next { return .Some(.Set { key: k, to: h.next }) }
+            }
+            // To take them away a second time would take away what Android has sent since.
+            if h.next == .Some(KEPT) && h.last != h.next {
+                let held = n.held
+                held[k.index()] = .Some(Held { last: h.next, ..h })
+                return .Some(.Write(Note { held, ..n }))
+            }
+            continue
+        }
         // Nothing says whether an earlier run got to write a hidden setting. To write it twice is safe.
         if h.last == h.next || now == h.next || (!k.hidden() && now != h.last) { continue }
         return .Some(.Set { key: k, to: h.next })
@@ -166,7 +243,7 @@ pub fn Note.encode(n: Note) -> str {
 
 pub fn Note.decode(text: str) -> Option<Note> {
     let f = try { std.json.decode<File>(text)? } catch { std.json.Bad { .. } => return .None }
-    let held: [Option<Held>; 8] = [Option<Held>.None; 8]
+    let held: [Option<Held>; 11] = [Option<Held>.None; 11]
     for l in f.held { held[l.key.index()] = .Some(Held { was: l.was, last: l.last, next: l.next }) }
     .Some(Note { mode: f.mode, trial: f.trial, flip: f.flip, turned: f.turned, held, picks: f.picks })
 }
@@ -187,9 +264,9 @@ pub struct NightLight { pub low: i32, pub high: i32, pub red: Curve, pub green: 
 @derive(Copy, Eq, Show, std.Json)
 pub struct ExtraDim { pub low: i32, pub high: i32, pub left: Curve }
 
-/// The color stages this phone has. Gray and the dark theme are on every phone.
+/// The color stages this phone has. Gray, inversion and the dark theme are on every phone.
 @derive(Copy, Eq, Show, std.Json)
-pub struct Stages { pub night: Option<NightLight>, pub dim: Option<ExtraDim> }
+pub struct Stages { pub night: Option<NightLight>, pub dim: Option<ExtraDim>, pub balance: bool }
 
 pub fn NightLight.white(n: NightLight, kelvin: i32) -> sanguine.Rgb {
     let t = kelvin.to_f64()
@@ -245,13 +322,26 @@ priv fn ExtraDim.nearest(d: ExtraDim, white: f64) -> Option<i32> {
 
 /// What a mode comes to on this phone. `Sets` holds the settings it wants, in `KEYS` order.
 @derive(Copy, Eq, Show)
-pub enum Look { Sets([Option<i32>; 8]), NeedsRoot, NeedsNightLight }
+pub enum Look { Sets([Option<i32>; 11]), NeedsRoot, NeedsNightLight }
 
-/// The nearest this phone gets to `m` with its own settings. Android's gray is all or nothing, so a mode
-/// that is half gray gets none. A stage the phone lacks is left out: writing it turned the screen black.
-pub fn Stages.look(s: Stages, m: sanguine.Mode) -> Look {
-    let want: [Option<i32>; 8] = [Option<i32>.None; 8]
+/// With `exact`, the mode's own numbers and every color stage of the phone off. Without, the nearest this
+/// phone gets to `m` with its own settings. Android's gray is all or nothing, so a mode that is half gray
+/// gets none. A stage the phone lacks is left out: writing it turned the screen black.
+pub fn Stages.look(s: Stages, m: sanguine.Mode, exact: Option<sanguine.Counts>) -> Look {
+    let want: [Option<i32>; 11] = [Option<i32>.None; 11]
     if m is .TrueColor { return .Sets(want) }
+    if m.dark() { want[Key.Theme.index()] = .Some(2) }
+    if exact is .Some(counts) {
+        for k in [Key.GrayKind, .Gray, .Inversion] { want[k.index()] = .Some(0) }
+        if s.night is .Some(_) {
+            want[Key.Night.index()] = .Some(0)
+            want[Key.Schedule.index()] = .Some(0)
+        }
+        if s.dim is .Some(_) { want[Key.Dim.index()] = .Some(0) }
+        if s.balance { want[Key.Balance.index()] = .Some(0) }
+        want[Key.Numbers.index()] = .Some(Numbers { mode: m, counts }.code())
+        return .Sets(want)
+    }
     // Night Light never takes away the green.
     if m is .Darkroom { return .NeedsRoot }
     let gray = m.start().gray == 100
@@ -270,27 +360,27 @@ pub fn Stages.look(s: Stages, m: sanguine.Mode) -> Look {
         want[Key.DimLevel.index()] = .Some(level)
         want[Key.Dim.index()] = .Some(1)
     }
-    if m.dark() { want[Key.Theme.index()] = .Some(2) }
     .Sets(want)
 }
 
 /// A part of the screen's look that the person is asked about the first time it is used.
 @derive(Copy, Eq, Show, std.Json)
-pub enum Stage { Gray, NightLight, ExtraDim, DarkTheme }
+pub enum Stage { Gray, NightLight, ExtraDim, Exact, DarkTheme }
 
-pub const STAGES: [Stage; 4] = [.Gray, .NightLight, .ExtraDim, .DarkTheme]
+pub const STAGES: [Stage; 5] = [.Gray, .NightLight, .ExtraDim, .Exact, .DarkTheme]
 
 /// The name inside a sentence.
 pub fn Stage.name(s: Stage) -> str {
-    match s { .Gray => "gray", .NightLight => "Night Light", .ExtraDim => "Extra dim", .DarkTheme => "the dark theme" }
+    match s { .Gray => "gray", .NightLight => "Night Light", .ExtraDim => "Extra dim", .Exact => "exact colors", .DarkTheme => "the dark theme" }
 }
 
 /// The stages that `want` switches on.
-pub fn stages_of(want: [Option<i32>; 8]) -> Vec<Stage> {
+pub fn stages_of(want: [Option<i32>; 11]) -> Vec<Stage> {
     [s for s in STAGES if match s {
         .Gray => want[Key.Gray.index()] == .Some(1)
         .NightLight => want[Key.Night.index()] == .Some(1)
         .ExtraDim => want[Key.Dim.index()] == .Some(1)
+        .Exact => want[Key.Numbers.index()] is .Some(_)
         .DarkTheme => want[Key.Theme.index()] == .Some(2)
     }]
 }

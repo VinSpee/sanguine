@@ -1,6 +1,6 @@
 /// Every order of taps, answers, ends of the 15 seconds, times of the schedule, apps in front, changes by
-/// something else and restarts, run against the real `sanguine.phone.serve`, one order at a time as the
-/// Kotlin side does it.
+/// something else, answers of the root manager and restarts, run against the real `sanguine.phone.serve`,
+/// one order at a time as the Kotlin side does it.
 ///
 /// Source: the ask for the Android app, "the first use of each stage asks 'Keep this look?' and puts
 /// back after 15 seconds without an answer", and "never write Night Light or Extra dim when the stage is
@@ -8,24 +8,37 @@
 /// "the tile's tap then switches between True color and the hour's look", "shows True color while a listed
 /// app is in front", and "both features go through the put-back rule of the first part", whose words are "a
 /// setting that no longer holds Sanguine's last value belongs to whoever changed it". From the README, "a
-/// mode you pick by hand lasts until the next scheduled time". And a report from a phone without color
-/// modes, where a warmth that the app wrote never showed: the app writes none there.
+/// mode you pick by hand lasts until the next scheduled time". From a report about a phone without color
+/// modes, where a warmth that the app wrote never showed: the app writes none there. For root, the ask for
+/// the root tier, "on a rooted phone that grants su": without a yes from the root manager, no look is made
+/// with root, and by the README the app "changes nothing".
 namespace sanguine.phone.app_tests
 
 @derive(Copy, Eq, Hash, Ord, Show)
 priv struct Case {
     phone: sanguine.phone.Phone
     /// The hidden settings that this run wrote.
-    sent: [Option<i32>; 8]
+    sent: [Option<i32>; 11]
     note: Option<sanguine.phone.Note>
     /// Whether the app shows the question and its 15 seconds are running.
     asking: bool
     /// `sanguine.phone.Prefs`, with `picks` only as whether the note is from before the last pick.
     pick: sanguine.Mode
-    proven: [bool; 4]
+    proven: [bool; 5]
     chosen: Option<sanguine.Pick>
     follow: bool
-    theirs: [bool; 8]
+    theirs: [bool; 11]
+    root: bool
+    counts: Option<sanguine.Counts>
+    /// What this run knows: what it was asked, until that is under way, the root manager's answer, and whether
+    /// the last order was refused.
+    ask: Event
+    rooted: Option<bool>
+    refused: bool
+    /// The numbers that the compositor holds, or `None` for Android's own color.
+    table: Option<i32>
+    /// The root manager no longer lets the app in.
+    shut: bool
     /// The place in `HOURS`, and the start of its day.
     hour: u64
     day: i64
@@ -37,19 +50,27 @@ priv struct Case {
     /// The phone as it would be if Sanguine had never run.
     base: sanguine.phone.Phone
     /// The stages of every look the person kept.
-    kept: [bool; 4]
+    kept: [bool; 5]
     /// The mode the person picked, until a time of the schedule ends it.
     by_hand: Option<sanguine.Mode>
     /// The settings that something else changed while they were Sanguine's, since the last pick.
-    lost: [bool; 8]
+    lost: [bool; 11]
+    /// A look with other numbers was begun in a run that has no yes from the root manager, or a run went back to
+    /// the root manager after a no.
+    forced: bool
     changes: u8
 }
 
 /// `Gone` is the end of the 15 seconds: from then on nobody is asking. `Stop` loses what a run knows of
 /// its own, and together they are a crash or a restart. `Later` and `Earlier` move the clock between
-/// `HOURS`, and no run comes with it, because an alarm can be late. `Front` is another app in front.
+/// `HOURS`, and no run comes with it, because an alarm can be late. `Front` is another app in front. `Restart`
+/// is one of the phone, which loses the compositor's numbers too. `Shut` is the root manager letting the app
+/// in no more.
 @derive(Copy, Eq, Hash, Ord, Show)
-priv enum Event { Show(sanguine.Mode), Keep, Tap, Follow, Step, Gone, Stop, Later, Earlier, Front, Change { key: sanguine.phone.Key, to: Option<i32> } }
+priv enum Event {
+    Show(sanguine.Mode), Keep, Tap, Follow, Root(bool), Count(sanguine.Counts)
+    Step, Gone, Stop, Later, Earlier, Front, Change { key: sanguine.phone.Key, to: Option<i32> }, Restart, Shut
+}
 
 /// One minute in each slot, and the look that belongs to it: noon, 8 PM and 11 PM.
 priv const HOURS: [(i64, sanguine.Mode); 3] = [(720, .Newsprint), (1200, .Lamp), (1380, .Candle)]
@@ -67,8 +88,14 @@ priv struct Trial {
     apps: bool = false
     /// What something else changes.
     changes: Vec<sanguine.phone.Key> = []
-    /// Every look was kept before, so nothing asks.
+    /// Every look was kept before, so nothing asks. With `new`, only looks made with root still do.
     kept: bool = false
+    new: bool = false
+    /// What the person does with root, on a phone that has it.
+    root: Vec<Event> = []
+    /// The clock and the app in front change only between two runs. A run that ends in a look made with root has
+    /// so many steps that a change between any two of them gives too many states.
+    calm: bool = false
     /// The warmth that the person set, on a phone without color modes.
     one_warmth: Option<i32> = .None
 }
@@ -81,6 +108,7 @@ priv fn stages(m: Trial) -> sanguine.phone.Stages {
     sanguine.phone.Stages {
         night: if m.night && stock.night is .Some(n) { .Some(sanguine.phone.NightLight { low: 4078, ..n }) } else { .None }
         dim: if m.dim { stock.dim } else { .None }
+        balance: m.night
     }
 }
 
@@ -102,24 +130,68 @@ priv fn facts(m: Trial, c: Case) -> sanguine.phone.Facts {
         watch: m.apps
         leave: ["photos"]
         theirs: [k for k in sanguine.phone.KEYS if c.theirs[k.index()]]
+        root: c.root
+        counts: c.counts
     }
-    sanguine.phone.Facts { granted: true, stages: stages(m), phone, note: c.note, prefs, left, refused: .None, now: now(c), usage: true, front: if c.front { "photos" } else { "home" } }
+    sanguine.phone.Facts {
+        granted: true, stages: stages(m), phone, note: c.note, prefs, left, refused: if c.refused { .Some(.Numbers) } else { .None }
+        now: now(c), usage: true, front: if c.front { "photos" } else { "home" }, su: m.root.len() > 0, rooted: c.rooted
+    }
 }
 
 priv fn place(s: sanguine.phone.Stage) -> u64 {
-    match s { .Gray => 0, .NightLight => 1, .ExtraDim => 2, .DarkTheme => 3 }
+    match s { .Gray => 0, .NightLight => 1, .ExtraDim => 2, .DarkTheme => 3, .Exact => 4 }
+}
+
+priv fn numbers(c: Case) -> Option<i32> { if c.note is .Some(n) { n.numbers() } else { .None } }
+
+priv fn ask_of(e: Event) -> sanguine.phone.Ask {
+    match e {
+        .Show(mode) => .Show(mode), .Keep => .Keep, .Tap => .Tap, .Follow => .Follow
+        .Root(on) => .Root(on), .Count(counts) => .Count(counts), _ => .Wake
+    }
+}
+
+/// A new run of the app knows nothing of the last one.
+priv fn begin(mut c: Case, ask: Event) {
+    c.sent = sanguine.phone.tests.UNSET
+    c.ask = ask
+    c.rooted = .None
+    c.refused = false
 }
 
 /// Carries out one order, or returns false at `Rest` and `Open`.
-priv fn turn(m: Trial, mut c: Case, ask: sanguine.phone.Ask) -> bool {
-    match sanguine.phone.serve(ask.clone(), facts(m, c)) {
+priv fn turn(m: Trial, mut c: Case) -> bool {
+    let before = c
+    let order = sanguine.phone.serve(ask_of(c.ask), facts(m, c))
+    if order is .Rest || order is .Open(_) { return false }
+    c.refused = false
+    if order is .AskRoot {
+        if c.rooted is .Some(_) { c.forced = true }
+        c.rooted = .Some(!c.shut)
+        return true
+    }
+    c.ask = .Step
+    match order {
         .Do { step, question } => {
             match step {
                 .Write(n) => {
+                    if n.numbers() is .Some(_) && n.numbers() != numbers(c) && c.rooted != .Some(true) { c.forced = true }
                     c.note = .Some(n)
                     if question { c.asking = true } else if !n.trial { c.asking = false }
                 }
                 .Set { key, to } => {
+                    if key is .Numbers {
+                        if c.rooted == .Some(false) { c.forced = true }
+                        if c.shut { c.refused = true } else {
+                            c.sent[key.index()] = to
+                            c.table = if to == .Some(sanguine.phone.KEPT) { .None } else { to }
+                        }
+                        return true
+                    }
+                    c.sent[sanguine.phone.Key.Numbers.index()] = .None
+                    // Android sends its own color when gray comes or goes.
+                    if key is .Gray && c.phone.get(.GrayKind) == .Some(0) && (c.phone.get(.Gray) == .Some(1)) != (to == .Some(1)) { c.table = .None }
                     c.phone.values[key.index()] = if to == .Some(sanguine.phone.KEPT) { m.start.get(key) } else { to }
                     if key.hidden() { c.sent[key.index()] = to }
                     if key is .Theme { c.phone.stale = true }
@@ -135,25 +207,103 @@ priv fn turn(m: Trial, mut c: Case, ask: sanguine.phone.Ask) -> bool {
             for s in p.proven { c.proven[place(s)] = true }
             c.chosen = p.chosen
             c.follow = p.follow
+            c.root = p.root
+            c.counts = p.counts
             for k in sanguine.phone.KEYS { c.theirs[k.index()] = p.theirs.contains(k) }
             if p.picks != 1 {
                 c.asking = false
                 if c.note is .Some(n) { c.note = .Some(sanguine.phone.Note { picks: 0, ..n }) }
             }
         }
-        _ => return false
+        _ => {}
     }
+    if c.rooted != .Some(false) { took(m, before, mut c) }
     true
+}
+
+/// What should be so once an ask is under way. One that the root manager stood in the way of changes nothing.
+priv fn took(m: Trial, before: Case, mut c: Case) {
+    let was = tried(before) ?? before.by_hand ?? scheduled(m, before) ?? .TrueColor
+    match before.ask {
+        .Show(mode) => by_hand(m, mut c, mode)
+        .Keep => {
+            for s in used(m, before) { c.kept[place(s)] = true }
+            by_hand(m, mut c, was)
+        }
+        .Tap => {
+            // A look that was refused its root is not on, and a tap tries it again.
+            let away = before.root && !(before.note is .Some(n) && !(n.mode is .TrueColor)) && !(m.apps && before.front)
+            by_hand(m, mut c, if was is .TrueColor { scheduled(m, before) ?? before.pick } else if away { was } else { .TrueColor })
+        }
+        .Follow => { if c.follow { by_hand(m, mut c, scheduled(m, c) ?? HOURS[c.hour].1) } else { c.by_hand = .Some(was) } }
+        .Root(on) => { if on != before.root { by_hand(m, mut c, if look(m, c, was) is .Sets(_) { was } else { .TrueColor }) } }
+        _ => {}
+    }
 }
 
 priv fn rests(m: Trial, c: Case) -> bool {
     let next = c
-    !turn(m, mut next, .Wake)
+    !turn(m, mut next)
 }
 
+/// Goes on to the end of the run, or returns false when it has none.
+priv fn finish(m: Trial, mut c: Case) -> bool {
+    let steps: i64 = 0
+    while turn(m, mut c) {
+        steps += 1
+        if steps > 40 { return false }
+    }
+    true
+}
+
+/// What a whole run for `ask` leaves behind, and the numbers of its look. The note's record of each setting is
+/// left out: any run may finish what an earlier one began, and `check` sees what goes back in the end.
+priv fn after(m: Trial, c0: Case, ask: Event, shut: bool) -> (Case, Option<i32>) {
+    let c = Case { shut, ..c0 }
+    begin(mut c, ask)
+    finish(m, mut c)
+    begin(mut c, .Step)
+    let sent = numbers(c)
+    if c.note is .Some(n) {
+        c.note = .Some(sanguine.phone.Note { flip: .Done, held: [Option<sanguine.phone.Held>.None; 11], ..n })
+    }
+    (Case { shut: c0.shut, ..c }, sent)
+}
+
+/// An ask that needs a yes from the root manager changes nothing after a no. It needs one when the yes would
+/// give other numbers than there are now, and than the app would send by itself.
+priv fn holds_after_a_no(m: Trial, c: Case, ask: Event) -> bool {
+    let with_yes = after(m, c, ask, false).1
+    let needs = ask == .Root(true) || (with_yes is .Some(_) && with_yes != numbers(c) && with_yes != after(m, c, .Step, false).1)
+    !needs || after(m, c, ask, true) == after(m, c, .Step, true)
+}
+
+priv fn look(m: Trial, c: Case, mode: sanguine.Mode) -> sanguine.phone.Look {
+    stages(m).look(mode, if c.root { .Some(c.counts ?? .Values) } else { .None })
+}
+
+/// What the look that is on sets. It keeps its form until root has said yes to another.
+priv fn wanted(m: Trial, c: Case) -> [Option<i32>; 11] {
+    let .Some(n) = c.note else { return sanguine.phone.tests.UNSET }
+    let counts: Option<sanguine.Counts> = if n.numbers() is .Some(_) { .Some(.Values) } else { .None }
+    if stages(m).look(n.mode, counts) is .Sets(want) { want } else { sanguine.phone.tests.UNSET }
+}
+
+/// The stages that a look uses, by what it sets. The app's own list is `sanguine.phone.stages_of`.
+priv fn parts(want: [Option<i32>; 11]) -> Vec<sanguine.phone.Stage> {
+    let out: Vec<sanguine.phone.Stage> = []
+    for (s, k, on) in [(sanguine.phone.Stage.Gray, sanguine.phone.Key.Gray, 1i32), (.NightLight, .Night, 1), (.ExtraDim, .Dim, 1), (.DarkTheme, .Theme, 2)] {
+        if want[k.index()] == .Some(on) { out.push(s) }
+    }
+    if want[sanguine.phone.Key.Numbers.index()] is .Some(_) { out.push(.Exact) }
+    out
+}
+
+priv fn used(m: Trial, c: Case) -> Vec<sanguine.phone.Stage> { parts(wanted(m, c)) }
+
 priv fn kept(m: Trial, c: Case, mode: sanguine.Mode) -> bool {
-    let .Sets(want) = stages(m).look(mode) else { return false }
-    for s in sanguine.phone.stages_of(want) { if !c.kept[place(s)] { return false } }
+    let .Sets(want) = look(m, c, mode) else { return false }
+    for s in parts(want) { if !c.kept[place(s)] { return false } }
     true
 }
 
@@ -170,7 +320,7 @@ priv fn scheduled(m: Trial, c: Case) -> Option<sanguine.Mode> {
 /// What the person picks. The look of the hour is the schedule's again.
 priv fn by_hand(m: Trial, mut c: Case, mode: sanguine.Mode) {
     c.by_hand = if scheduled(m, c) == .Some(mode) { .None } else { .Some(mode) }
-    c.lost = [false; 8]
+    c.lost = [false; 11]
 }
 
 /// The look that has no answer yet, up to the first run after the 15 seconds.
@@ -189,11 +339,13 @@ impl verify.Named<Event> for Trial {
 
 impl verify.Model<Case, Event> for Trial {
     fn init(m: Self, mut out: Vec<Case>) {
-        let kept = [m.kept; 4]
+        let kept = [m.kept; 5]
+        if m.new { kept[place(.Exact)] = false }
         out.push(Case {
             phone: m.start, sent: sanguine.phone.tests.UNSET, note: .None, asking: false, pick: .Lamp, proven: kept
-            chosen: .None, follow: false, theirs: [false; 8], hour: 0, day: 0, front: false
-            base: m.start, kept, by_hand: .None, lost: [false; 8], changes: 0
+            chosen: .None, follow: false, theirs: [false; 11], root: false, counts: .None
+            ask: .Step, rooted: .None, refused: false, table: .None, shut: false, hour: 0, day: 0, front: false
+            base: m.start, kept, by_hand: .None, lost: [false; 11], forced: false, changes: 0
         })
     }
 
@@ -204,48 +356,40 @@ impl verify.Model<Case, Event> for Trial {
         if m.back { out.push(.Earlier) }
         if m.apps { out.push(.Front) }
         for key in m.changes { for to in [Option<i32>.Some(0), .Some(1)] { out.push(.Change { key, to }) } }
+        for e in m.root { out.push(e) }
+        if m.root.len() > 0 { for e in [Event.Restart, .Shut] { out.push(e) } }
     }
 
     fn step(m: Self, c0: Case, a: Event) -> Option<Case> {
         let c = c0
+        if m.calm && (a is .Later || a is .Front) && !rests(m, c) { return .None }
         match a {
-            .Show(mode) => {
-                c.sent = sanguine.phone.tests.UNSET
-                if !turn(m, mut c, .Show(mode)) { return .None }
-                by_hand(m, mut c, mode)
-            }
-            .Tap => {
-                c.sent = sanguine.phone.tests.UNSET
-                let was = tried(c) ?? c.by_hand ?? scheduled(m, c) ?? .TrueColor
-                if !turn(m, mut c, .Tap) { return .None }
-                by_hand(m, mut c, if was is .TrueColor { scheduled(m, c) ?? c0.pick } else { .TrueColor })
-            }
-            .Follow => {
+            .Show(_) | .Tap | .Keep | .Follow | .Root(_) | .Count(_) => {
+                if a is .Keep && !c.asking { return .None }
                 // The question covers the switch until a run has ended it.
-                if tried(c) is .Some(_) { return .None }
-                c.sent = sanguine.phone.tests.UNSET
-                let was = c.by_hand ?? scheduled(m, c) ?? .TrueColor
-                if !turn(m, mut c, .Follow) { return .None }
-                if c.follow { by_hand(m, mut c, scheduled(m, c) ?? HOURS[c.hour].1) } else { c.by_hand = .Some(was) }
+                if a is .Follow && tried(c) is .Some(_) { return .None }
+                begin(mut c, a)
+                if !turn(m, mut c) { return .None }
             }
-            .Step => { if !turn(m, mut c, .Wake) { return .None } }
+            .Step => { if !turn(m, mut c) { return .None } }
             .Gone => {
                 if !c.asking { return .None }
+                if rests(m, c) { begin(mut c, .Step) }
                 c.asking = false
                 if c.by_hand is .Some(_) { c.by_hand = .Some(.TrueColor) }
             }
             .Stop => {
-                if c.sent == sanguine.phone.tests.UNSET { return .None }
-                c.sent = sanguine.phone.tests.UNSET
+                begin(mut c, .Step)
+                if c == c0 { return .None }
             }
-            .Keep => {
-                c.sent = sanguine.phone.tests.UNSET
-                let mode = facts(m, c).on()
-                if !c.asking || !turn(m, mut c, .Keep) { return .None }
-                if stages(m).look(mode) is .Sets(want) {
-                    for s in sanguine.phone.stages_of(want) { c.kept[place(s)] = true }
-                }
-                by_hand(m, mut c, mode)
+            .Restart => {
+                if c.table is .None { return .None }
+                begin(mut c, .Step)
+                c.table = .None
+            }
+            .Shut => {
+                if c.shut { return .None }
+                c.shut = true
             }
             .Later => {
                 // Android tells the app when the clock is set, so no time passes before a run has seen it.
@@ -273,6 +417,11 @@ impl verify.Model<Case, Event> for Trial {
                     c.phone.turned = .Some(1)
                     c.base.turned = .Some(1)
                 }
+                // Android sends its own color, and the app hears of it and starts a run.
+                if !(key is .Theme) {
+                    c.table = .None
+                    c.sent[sanguine.phone.Key.Numbers.index()] = .None
+                }
                 // A pick that has no note yet still takes the setting.
                 if held is .Some(_) && c.note is .Some(n) && n.picks == 1 { c.lost[key.index()] = true }
             }
@@ -287,29 +436,40 @@ impl verify.Model<Case, Event> for Trial {
     }
 
     fn check(m: Self, c0: Case, mut out: Vec<verify.FailureId>) {
-        for (k, has) in [(sanguine.phone.Key.Warmth, m.night && m.one_warmth is .None), (.Night, m.night), (.DimLevel, m.dim), (.Dim, m.dim)] {
+        for (k, has) in [(sanguine.phone.Key.Warmth, m.night && m.one_warmth is .None), (.Night, m.night), (.DimLevel, m.dim), (.Dim, m.dim), (.Balance, m.night)] {
             if !has && c0.phone.get(k) != m.start.get(k) { out.push(verify.FailureId.invariant("question", .Custom("writes what the phone cannot take"))) }
         }
+        if c0.forced { out.push(verify.FailureId.invariant("question", .Custom("root is used without a yes, or asked again after a no"))) }
         let end = c0
-        let steps: i64 = 0
-        while turn(m, mut end, .Wake) {
-            steps += 1
-            if steps > 40 { return out.push(verify.FailureId.invariant("question", .Custom("never rests"))) }
+        if !finish(m, mut end) { return out.push(verify.FailureId.invariant("question", .Custom("never rests"))) }
+        if c0.shut && rests(m, c0) {
+            let asks = [Event.Show(mode) for mode in m.modes]
+            for e in [Event.Tap, .Root(true)] { asks.push(e) }
+            if m.schedule && tried(c0) is .None { asks.push(.Follow) }
+            for a in asks {
+                if !holds_after_a_no(m, c0, a) { out.push(verify.FailureId.invariant("question", .Custom("a no from the root manager changes something"))) }
+            }
         }
         if end.note is .None && end.phone != c0.base { out.push(verify.FailureId.invariant("question", .Custom("not as you had it"))) }
+        if numbers(end) is .None && !(end.table is .None) { out.push(verify.FailureId.invariant("question", .Custom("numbers stay after their look"))) }
         if end.asking { return }
-        let mode = expected(m, c0)
         let on = if end.note is .Some(n) { n.mode } else { sanguine.Mode.TrueColor }
-        if on != mode { out.push(verify.FailureId.invariant("look", .Custom("not the look for now"))) }
-        let .Sets(want) = stages(m).look(on) else { return out.push(verify.FailureId.invariant("look", .Custom("a look the phone lacks"))) }
-        for s in sanguine.phone.stages_of(want) {
-            if !c0.kept[place(s)] { out.push(verify.FailureId.invariant("question", .Custom("a look nobody kept stays"))) }
+        // Without root, the look that was on can stay longer than it should.
+        if !end.shut {
+            if on != expected(m, end) { out.push(verify.FailureId.invariant("look", .Custom("not the look for now"))) }
+            let right = if look(m, end, on) is .Sets(want) { want[sanguine.phone.Key.Numbers.index()] } else { Option<i32>.None }
+            if end.table != right { out.push(verify.FailureId.invariant("look", .Custom("the compositor holds another look"))) }
         }
+        for s in used(m, end) {
+            if !end.kept[place(s)] { out.push(verify.FailureId.invariant("question", .Custom("a look nobody kept stays"))) }
+        }
+        let want = wanted(m, end)
         for k in sanguine.phone.KEYS {
             let i = k.index()
-            let right = if want[i] is .Some(_) && !c0.lost[i] { want[i] } else { c0.base.values[i] }
+            if k is .Numbers { continue }
+            let right = if want[i] is .Some(_) && !end.lost[i] { want[i] } else { c0.base.values[i] }
             if end.phone.values[i] != right {
-                out.push(verify.FailureId.invariant("look", .Custom(if c0.lost[i] { "writes over a change of something else" } else { "a look is not in force" })))
+                out.push(verify.FailureId.invariant("look", .Custom(if end.lost[i] { "writes over a change of something else" } else { "a look is not in force" })))
             }
         }
     }
@@ -368,9 +528,29 @@ test "a look nobody kept goes back, and no missing stage is written, without Nig
     explore(Trial { modes: sanguine.MODES.to_vec(), night: false, dim: true, start: FRESH })
 }
 
+test "looks made with root are asked about once, come and go with the use of root, and leave no numbers behind" {
+    explore(Trial { modes: [sanguine.Mode.TrueColor, .Candle], night: false, dim: false, start: FRESH, root: [Event.Root(true), .Root(false)] })
+}
+
+test "a look that only root can make gives way to true color when the use of root stops" {
+    explore(Trial { modes: [sanguine.Mode.TrueColor, .Darkroom], night: false, dim: false, start: FRESH, root: [Event.Root(true), .Root(false), .Count(.Values), .Count(.Light)] })
+}
+
+test "with root the schedule shows only looks that were kept with it, and a pick lasts until its next time" {
+    explore(Trial { modes: [sanguine.Mode.TrueColor], night: false, dim: false, start: FRESH, schedule: true, kept: true, new: true, root: [Event.Root(true)], calm: true })
+}
+
+test "an app left alone is in true color without the numbers of a look made with root, whatever the schedule does" {
+    explore(Trial { modes: [], night: false, dim: false, start: FRESH, schedule: true, apps: true, kept: true, root: [Event.Root(true)], calm: true })
+}
+
+test "a look made with root does not write a setting that something else changed, before the next pick" {
+    explore(Trial { modes: [sanguine.Mode.TrueColor, .Darkroom], night: false, dim: false, start: FRESH, apps: true, changes: [sanguine.phone.Key.Gray, .Inversion], kept: true, root: [Event.Root(true)] })
+}
+
 /// A phone without Night Light and Extra dim at 8 PM, with nothing on and the schedule off.
 priv const EVENING: sanguine.phone.Facts = sanguine.phone.Facts {
-    granted: true, stages: sanguine.phone.Stages { night: .None, dim: .None }, phone: FRESH, note: .None
+    granted: true, stages: sanguine.phone.Stages { night: .None, dim: .None, balance: false }, phone: FRESH, note: .None
     prefs: sanguine.phone.Prefs {}, left: .None, refused: .None, now: TODAY + 1200, usage: false, front: ""
 }
 
@@ -391,7 +571,7 @@ test "the next alarm is at the next time whose look was kept" {
 // and an update is one more restart.
 test "an update keeps the look that is on" {
     let f = EVENING.clone()
-    f.phone.values = [.Some(0), .None, .Some(1), .None, .None, .None, .Some(2), .None]
+    f.phone.values = [.Some(0), .None, .Some(1), .None, .None, .None, .Some(2), .None, .None, .None, .None]
     f.note = sanguine.phone.Note.decode("{\"mode\":\"Candle\",\"trial\":false,\"flip\":\"Done\",\"turned\":null,\"held\":[{\"key\":\"GrayKind\",\"was\":null,\"last\":0,\"next\":0},{\"key\":\"Gray\",\"was\":null,\"last\":1,\"next\":1},{\"key\":\"Theme\",\"was\":1,\"last\":2,\"next\":2}]}")
     f.prefs = try { std.json.decode<sanguine.phone.Prefs>("{\"pick\":\"Candle\",\"proven\":[\"Gray\",\"DarkTheme\"]}")? } catch { std.json.Bad { .. } => sanguine.phone.Prefs {} }
     let .Save(p) = sanguine.phone.serve(.Wake, f) else { assert false; return }

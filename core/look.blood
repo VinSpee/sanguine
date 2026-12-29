@@ -66,19 +66,25 @@ priv fn light(v: f64) -> f64 {
 /// How much of white's brightness the eye takes from red, green and blue light.
 priv const LUMA: [f64; 3] = [0.2126, 0.7152, 0.0722]
 
+/// What a display multiplies by the nine numbers: the light it gives off, or the color values as they
+/// were drawn. macOS counts light. Android leaves the choice to the phone.
+@derive(Copy, Eq, Hash, Ord, Show, std.Json)
+pub enum Counts { Light, Values }
+
 /// Gray, tint and dimming in one step: three numbers for each of red, green and blue as shown, for
-/// how much of the red, green and blue that was drawn goes into it. They count light, not color
-/// values, because that is what macOS applies them to.
-pub fn Mode.blend(m: Mode, d: Dials) -> [f64; 9] {
+/// how much of the red, green and blue that was drawn goes into it.
+pub fn Mode.blend(m: Mode, d: Dials, counts: Counts) -> [f64; 9] {
     let w = m.white()
     let white = [w.r, w.g, w.b]
     let gray = d.gray.to_f64() / 100.0
     let bright = (100 - d.dim).to_f64() / (100 - m.start().dim).to_f64()
     let out: [f64; 9] = [0.0; 9]
     for to in 0..3 {
+        let value = white[to] * bright
+        let full = if counts is .Light { light(value) } else { value }
         for from in 0..3 {
             let own = if to == from { 1.0 } else { 0.0 }
-            out[to * 3 + from] = light(white[to] * bright) * (gray * LUMA[from] + (1.0 - gray) * own)
+            out[to * 3 + from] = full * (gray * LUMA[from] + (1.0 - gray) * own)
         }
     }
     out

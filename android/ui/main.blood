@@ -94,7 +94,7 @@ priv fn texted(code: u8, text: str) -> Vec<u8> {
     out
 }
 
-/// The code and the mode that `Core.next` takes, then the length of a text and the text: an app's package,
+/// The code and the index that `Core.next` takes, then the length of a text and the text: an app's package,
 /// or what to send to a computer. Codes from 10 are the Activity's own.
 priv fn wire(m: sanguine.android.Msg) -> Vec<u8> {
     match m {
@@ -103,12 +103,14 @@ priv fn wire(m: sanguine.android.Msg) -> Vec<u8> {
         .Follow => [4, 0, 0]
         .Watch => [5, 0, 0]
         .Leave(app) => texted(6, app)
+        .Root(on) => [7, if on { 1 } else { 0 }, 0]
+        .Count(counts) => [8, if counts is .Light { 1 } else { 0 }, 0]
         .Send(text) => texted(10, text)
         .AddTile => [11, 0, 0]
         .Access => [12, 0, 0]
         .Notices => [13, 0, 0]
         .Stay => [14, 0, 0]
-        .Choose(_) => []
+        .Choose(_) | .Compare => []
     }
 }
 

@@ -1,5 +1,5 @@
-/// What the app shows. Its only state of its own is which page is open: every wake sends new `Facts`, and a
-/// tap only asks.
+/// What the app shows. Its only state of its own is what the person has opened: every wake sends new `Facts`,
+/// and a tap only asks.
 namespace sanguine.android
 
 /// Shown without `https://`, so that it fits one line on a narrow phone and is short to type on a computer.
@@ -14,9 +14,13 @@ pub const MONO: u8 = ui.FACE_MONO
 /// `Send` shares a text to use on a computer, and `AddTile` asks Android to add the tile. `Follow` and
 /// `Watch` are the two switches, and `Leave` is one app of the list. `Access` opens Android's page for usage
 /// access, `Notices` asks for notifications, `Stay` asks to run in the background, and `Choose` opens or
-/// closes the list of apps.
+/// closes the list of apps. `Root` starts or stops the use of root. `Compare` opens the check of what the
+/// display counts, and `Count` answers it.
 @derive(Eq, Show)
-pub enum Msg { Show(sanguine.Mode), Keep, Send(str), AddTile, Follow, Watch, Leave(str), Access, Notices, Stay, Choose(bool) }
+pub enum Msg {
+    Show(sanguine.Mode), Keep, Send(str), AddTile, Follow, Watch, Leave(str), Access, Notices, Stay, Choose(bool)
+    Root(bool), Compare, Count(sanguine.Counts)
+}
 
 /// An app that the phone can open: its package and its name.
 @derive(Eq, Show, std.Json)
@@ -33,6 +37,8 @@ pub struct Screen {
     pub apps: Vec<App> = []
     /// The list of apps is open.
     pub choosing: bool = false
+    /// The check of what the display counts is open again.
+    pub comparing: bool = false
     pub asked: Vec<Msg> = []
 }
 
@@ -54,7 +60,7 @@ priv fn Screen.font(s: Screen, size: f32, face: u8) -> ui.Font { ui.Font.sized(s
 /// The parts of a look, as a sentence: what it switches on and how far.
 pub fn parts(f: sanguine.phone.Facts, m: sanguine.Mode) -> str {
     if m is .TrueColor { return "Your own settings." }
-    match f.stages.look(m) {
+    match f.look(m) {
         .NeedsRoot => "Needs root. Night Light cannot take away green."
         .NeedsNightLight => "Needs Night Light."
         .Sets(want) => {
@@ -64,6 +70,7 @@ pub fn parts(f: sanguine.phone.Facts, m: sanguine.Mode) -> str {
                     .NightLight => if want[sanguine.phone.Key.Warmth.index()] is .Some(k) { "Night Light at $k K" } else { s.name() }
                     .ExtraDim => if want[sanguine.phone.Key.DimLevel.index()] is .Some(l) { "Extra dim at $l percent" } else { s.name() }
                     .Gray => "Gray"
+                    .Exact => "Exact colors"
                     .DarkTheme => "dark theme"
                 })
             }
@@ -79,8 +86,9 @@ priv fn fresh(f: sanguine.phone.Facts) -> str {
     if names.len() == 0 { last } else { "${std.text.join(names, ", ")} and $last" }
 }
 
-/// What this phone lacks or takes only from its own settings, or an empty text.
+/// What this phone lacks or takes only from its own settings, or an empty text. Exact colors need none of it.
 pub fn missing(f: sanguine.phone.Facts) -> str {
+    if f.prefs.root { return "" }
     let one = "On this phone only Android's own Night Light settings change the warmth. Every warm look uses the one you set there."
     if f.stages.night is .Some(n) && n.fixed() {
         return if f.stages.dim is .Some(_) { one } else { "$one This phone has no Extra dim that Sanguine can use, so Candle is brighter." }
@@ -93,6 +101,12 @@ pub fn missing(f: sanguine.phone.Facts) -> str {
     }
 }
 
+/// What was refused, or an empty text.
+priv fn refusal(f: sanguine.phone.Facts) -> str {
+    if f.shut_out() { return "Sanguine has no root access. Allow it in your root manager, then try again." }
+    if f.refused is .Some(_) { "Android refused the last change. Check the permission, then pick a mode again." } else { "" }
+}
+
 priv fn words(s: Screen, mut v: ui.View<Msg>, key: str, text: str, size: f32, face: u8, color: ui.Color) {
     let font = s.font(size, face)
     let st = v.style(ui.Style { color: .Some(color), font: ui.Font { line_height: size * s.scale * 1.4, ..font }, transition: .Snap })
@@ -100,8 +114,9 @@ priv fn words(s: Screen, mut v: ui.View<Msg>, key: str, text: str, size: f32, fa
 }
 
 /// A button in one bit: filled when it is the step to take, outlined when it is not. A button's own label
-/// never wraps, so the label is drawn over it and the button keeps it for a screen reader.
-priv fn button(s: Screen, mut v: ui.View<Msg>, key: str, label: str, filled: bool, move msg: Msg) {
+/// never wraps, so the label is drawn over it and the button keeps it for a screen reader. `state` is what
+/// the reader says about it besides, for one of a set.
+priv fn button(s: Screen, mut v: ui.View<Msg>, key: str, label: str, filled: bool, move msg: Msg, state: u8 = 0) {
     let c = s.ink()
     let (back, front) = if filled { (c.ink, c.surface) } else { (c.surface, c.ink) }
     v.stack(key, ui.Box { w: .Fill, h: .Hug, min_h: 52.0 }) { mut v =>
@@ -110,7 +125,9 @@ priv fn button(s: Screen, mut v: ui.View<Msg>, key: str, label: str, filled: boo
             corners: .Sharp, color: .Some(ui.Color.clear()), pressed_color: .Some(ui.Color.clear()), transition: .Snap
         })
         v.button_box("press", label, .Fill, .Fill, under, move msg)
-        let over = v.style(ui.Style { pad: ui.Insets.xy(16.0, 14.0), focus_for: v.last_id() })
+        let owner = v.last_id()
+        v.describe(state, "")
+        let over = v.style(ui.Style { pad: ui.Insets.xy(16.0, 14.0), focus_for: owner })
         v.col("face", ui.Box { w: .Fill, h: .Hug, style: over }) { mut v =>
             v.decorative()
             let font = ui.Font { line_height: 24.0 * s.scale, ..ui.Font.aligned(17.0 * s.scale, BODY, .Center) }
@@ -123,7 +140,7 @@ priv fn button(s: Screen, mut v: ui.View<Msg>, key: str, label: str, filled: boo
 priv fn row(s: Screen, f: sanguine.phone.Facts, mut v: ui.View<Msg>, m: sanguine.Mode) {
     let c = s.ink()
     let on = f.on() == m
-    let can = f.stages.look(m) is .Sets(_)
+    let can = f.look(m) is .Sets(_)
     let (back, front, quiet) = if on { (c.ink, c.surface, c.surface) } else { (c.surface, if can { c.ink } else { c.muted }, c.muted) }
     let say = parts(f, m)
     v.stack_at("mode", m.index(), ui.Box { w: .Fill, h: .Hug }) { mut v =>
@@ -236,8 +253,38 @@ priv fn picker(s: Screen, f: sanguine.phone.Facts, mut v: ui.View<Msg>) {
     }
 }
 
-priv fn leave(s: Screen, mut v: ui.View<Msg>) {
-    words(s, mut v, "leave", "Pick True color before you uninstall Sanguine. Android keeps these settings when an app is gone. To undo them by hand, turn off Color correction, Night Light, Extra dim and Dark theme in Android's Settings.", 14.0, BODY, s.ink().muted)
+priv fn leave(s: Screen, exact: bool, mut v: ui.View<Msg>) {
+    let by_hand = if exact { "restart the phone and turn off Dark theme" } else { "turn off Color correction, Night Light, Extra dim and Dark theme" }
+    words(s, mut v, "leave", "Pick True color before you uninstall Sanguine. Android keeps these settings when an app is gone. To undo them by hand, $by_hand in Android's Settings.", 14.0, BODY, s.ink().muted)
+}
+
+/// Red gives the eye 21 percent of white's brightness, so the middle square comes out as gray as one of its
+/// neighbors: the left one on a phone that counts color values, and the right one on a phone that counts
+/// light. That holds whichever of the two the look was made for.
+priv const SQUARES: [(u8, u8, u8); 3] = [(54, 54, 54), (255, 0, 0), (127, 127, 127)]
+
+/// Things that belong together, nearer to each other than to the rest of the page.
+priv fn group() -> ui.Box { ui.Box { w: .Fill, h: .Hug, gap: 8.0 } }
+
+priv fn compare(s: Screen, said: Option<sanguine.Counts>, mut v: ui.View<Msg>) {
+    words(s, mut v, "ask", "Phones apply exact colors in two ways. Which side is as bright as the middle square?", 16.0, BODY, s.ink().ink)
+    v.row("squares", ui.Box { w: .Fill, h: .Fixed { pt: 72.0 } }) { mut v =>
+        v.decorative()
+        for i in 0..3 {
+            match SQUARES[i] {
+                (r, g, b) => {
+                    let fill = v.style(ui.Style { bg: .Some(ui.Color.srgb(r, g, b, 1.0)), corners: .Sharp, transition: .Snap })
+                    v.row_at("square", i, ui.Box { w: .Fill, h: .Fill, style: fill }) { mut v => () }
+                }
+            }
+        }
+    }
+    v.row("sides", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
+        for (key, label, counts) in [("left", "The left side", sanguine.Counts.Values), ("right", "The right side", .Light)] {
+            let on = said == .Some(counts)
+            button(s, mut v, key, label, on, .Count(counts), ui.SELECTABLE | (if on { ui.SELECTED } else { 0 }))
+        }
+    }
 }
 
 /// Something to use on the computer: the text in a frame, and the button that sends `send` there.
@@ -267,7 +314,7 @@ priv fn setup(s: Screen, mut v: ui.View<Msg>) {
         way(s, mut v, GRANT, "Send the line to your computer", false, GRANT)
     }
     words(s, mut v, "then", "This screen moves on by itself when the permission is there.", 14.0, BODY, c.muted)
-    leave(s, mut v)
+    leave(s, false, mut v)
 }
 
 priv fn question(s: Screen, f: sanguine.phone.Facts, left: i32, mut v: ui.View<Msg>) {
@@ -282,18 +329,32 @@ priv fn question(s: Screen, f: sanguine.phone.Facts, left: i32, mut v: ui.View<M
 
 priv fn looks(s: Screen, f: sanguine.phone.Facts, mut v: ui.View<Msg>) {
     let c = s.ink()
-    if f.refused is .Some(_) {
-        words(s, mut v, "refused", "Android refused the last change. Check the permission, then pick a mode again.", 16.0, BODY, c.ink)
-    }
-    v.col("modes", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
-        for m in sanguine.MODES { row(s, f, mut v, m) }
-    }
     let gap = missing(f)
-    if gap != "" { words(s, mut v, "missing", gap, 14.0, BODY, c.muted) }
-    schedule(s, f, mut v)
-    alone(s, f, mut v)
-    if s.can_add_tile { button(s, mut v, "tile", "Add the Quick Settings tile", false, .AddTile) }
-    leave(s, mut v)
+    v.col("modes", group()) { mut v =>
+        for m in sanguine.MODES { row(s, f, mut v, m) }
+        if gap != "" { words(s, mut v, "missing", gap, 14.0, BODY, c.muted) }
+    }
+    // Only a look that is all gray turns red into a gray to compare.
+    let comparable = f.prefs.root && refusal(f) == "" && f.note is .Some(n) && n.numbers() is .Some(_) && n.mode.start().gray == 100
+    let comparing = comparable && (s.comparing || f.prefs.counts is .None)
+    if comparing { v.col("compare", group()) { mut v => compare(s, f.prefs.counts, mut v) } }
+    // A phone without root sees nothing about it.
+    if f.su && !f.prefs.root {
+        v.col("root", group()) { mut v =>
+            words(s, mut v, "new", "This phone has root. With it, Sanguine shows each mode's exact colors, and Darkroom.", 16.0, BODY, c.ink)
+            button(s, mut v, "use", "Use root", false, .Root(true))
+        }
+    }
+    v.col("schedule", group()) { mut v => schedule(s, f, mut v) }
+    v.col("alone", group()) { mut v => alone(s, f, mut v) }
+    if f.prefs.root || s.can_add_tile {
+        v.col("more", group()) { mut v =>
+            if comparable && !comparing { button(s, mut v, "again", "Compare the squares again", false, .Compare) }
+            if f.prefs.root { button(s, mut v, "rootless", "Stop using root", false, .Root(false)) }
+            if s.can_add_tile { button(s, mut v, "tile", "Add the Quick Settings tile", false, .AddTile) }
+        }
+    }
+    leave(s, f.prefs.root, mut v)
 }
 
 impl ui.App<Msg> for Screen {
@@ -303,25 +364,31 @@ impl ui.App<Msg> for Screen {
         let root = v.style(ui.Style { bg: .Some(c.ground), pad: bars, transition: .Snap })
         v.col("root", ui.Box { w: .Fill, h: .Fill, style: root }) { mut v =>
             let .Some(f) = s.facts else { return }
+            // Above the page and not on it, so that it shows wherever on the page the refused tap was.
+            if f.granted && refusal(f) != "" {
+                let bar = v.style(ui.Style { bg: .Some(c.ink), pad: ui.Insets.xy(20.0, 14.0), transition: .Snap })
+                v.col("refused", ui.Box { w: .Fill, h: .Hug, style: bar }) { mut v => words(s, mut v, "why", refusal(f), 16.0, BODY, c.surface) }
+            }
             let pad = v.style(ui.Style { pad: ui.Insets.xy(20.0, 24.0) })
             if s.choosing && f.granted && !f.waiting() {
                 v.key(.Escape, ui.Mods {}, .Choose(false))
                 return v.scroll("list", ui.Box { w: .Fill, h: .Fill, gap: 16.0, style: pad }) { mut v => picker(s, f, mut v) }
             }
             v.scroll("page", ui.Box { w: .Fill, h: .Fill, gap: 16.0, style: pad }) { mut v =>
-                if f.granted && f.waiting() && f.left is .Some(left) { return question(s, f, left, mut v) }
+                // A refused look is not on, so there is nothing to keep. It goes back when its time is over.
+                if f.granted && f.waiting() && f.left is .Some(left) && refusal(f) == "" { return question(s, f, left, mut v) }
                 words(s, mut v, "title", "Sanguine", 32.0, DISPLAY, c.ink)
                 v.describe_heading()
-                if f.granted { looks(s, f, mut v) } else { setup(s, mut v) }
+                if !f.granted { return setup(s, mut v) }
+                v.col("looks", ui.Box { w: .Fill, h: .Hug, gap: 24.0 }) { mut v => looks(s, f, mut v) }
             }
         }
     }
 
     fn on(mut s: Self, msg: Msg, mut _cmds: ui.Cmds<Msg>) {
-        if msg is .Choose(open) {
-            s.choosing = open
-            return
-        }
+        s.comparing = msg is .Compare
+        if msg is .Choose(open) { s.choosing = open }
+        if msg is .Choose(_) || msg is .Compare { return }
         s.asked.push(msg.clone())
         // The notification has a button for True color, so turning this switch on asks to show it.
         if msg is .Watch && s.facts is .Some(f) && !f.prefs.watch { s.asked.push(.Notices) }

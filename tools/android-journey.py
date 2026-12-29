@@ -4,16 +4,22 @@
     tools/android-journey.py emulator-5554 [scenario ...]
 
 It installs out/sanguine.apk and changes the emulator's color and theme settings, so it refuses a real
-phone. On an emulator that tools/android-stages.sh has prepared it also checks warmth and dimness. It
-needs adb, ffmpeg and Google's Android CLI (`android`).
+phone. On an emulator that tools/android-stages.sh has prepared it also checks warmth and dimness, and on
+one that tools/android-root.sh has prepared, the looks made with root. It needs adb, ffmpeg and Google's
+Android CLI (`android`).
 
 Source of every check: the ask for the Android app. The grant, gray, the dark theme, the tile and putting
 back; "Keep this look?" for 15 seconds; no write to a stage the phone lacks; a changed setting belongs to
 whoever changed it; a stop between any two steps loses nothing. The ask for the schedule and the apps
 left alone: alarms and no service for the schedule, set again after a restart and a change of the clock or
 the time zone; the tile between True color and the hour's look; True color while a listed app is in front.
+For root, the ask for the root tier: each mode's exact numbers, Darkroom included; Android's own color
+stages off first; the numbers sent again after a change of Android's color and after a restart; a choice
+between light and color values; and True color clears the numbers. For a root manager that says no, "on a
+rooted phone that grants su": without a yes nothing changes, and the app says why.
 """
 
+import contextlib
 import json
 import pathlib
 import re
@@ -29,7 +35,8 @@ GRAY, KIND = "accessibility_display_daltonizer_enabled", "accessibility_display_
 WARMTH, NIGHT, SCHEDULE = "night_display_color_temperature", "night_display_activated", "night_display_auto_mode"
 LEVEL, DIM = "reduce_bright_colors_level", "reduce_bright_colors_activated"
 THEME = "ui_night_mode"
-KEYS = [KIND, WARMTH, GRAY, NIGHT, LEVEL, DIM, THEME, SCHEDULE]
+INVERSION = "accessibility_display_inversion_enabled"
+KEYS = [KIND, WARMTH, GRAY, NIGHT, LEVEL, DIM, THEME, SCHEDULE, INVERSION]
 STAGE_KEYS = [WARMTH, NIGHT, LEVEL, DIM, SCHEDULE]
 
 serial = sys.argv[1]
@@ -116,17 +123,21 @@ def still(words):
     return spot
 
 
-def reach(words, up=False):
-    """Taps something that can be further down the page, or further up."""
+def seek(words, up=False):
+    """The middle of something that can be further down the page, or further up."""
     end = time.monotonic() + 30
     while not find(words) and time.monotonic() < end:
         sh("input swipe 540 900 540 1700 500" if up else "input swipe 540 1700 540 900 500")
-    x, y = still(words)
+    return still(words)
+
+
+def reach(words, up=False):
+    x, y = seek(words, up)
     sh(f"input tap {x} {y}")
 
 
-def row_on(mode):
-    return any(selected and text.startswith(mode + ".") for text, _, selected in nodes())
+def row_on(words):
+    return any(selected and (text == words or text.startswith(words + ".")) for text, _, selected in nodes())
 
 
 def open_app():
@@ -163,16 +174,22 @@ def true_color(before):
         until(lambda: "note.json" not in sh(f"ls /data/user/0/{APP}/no_backup"), "the note is gone")
 
 
-def color(words):
-    """The color on the composed screen of the chip in a mode's row. Screenshots leave the looks out."""
-    spot = wait_for(words)
+def colors(*spots):
+    """The colors on the composed screen around some places. Screenshots leave the looks out."""
     with tempfile.TemporaryDirectory() as folder:
         sh("screenrecord --time-limit 1 /data/local/tmp/look.mp4")
         adb("pull", "/data/local/tmp/look.mp4", f"{folder}/look.mp4")
-        crop = f"crop=20:20:120:{spot[1] - 10},scale=1:1:flags=area,format=rgb24"
-        subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", f"{folder}/look.mp4", "-vf", crop, "-f", "rawvideo", f"{folder}/rgb"], check=True)
-        frames = pathlib.Path(f"{folder}/rgb").read_bytes()
-    return [round(v / 2.55) for v in frames[-3:]]
+        found = []
+        for x, y in spots:
+            crop = f"crop=20:20:{x - 10}:{y - 10},scale=1:1:flags=area,format=rgb24"
+            subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", f"{folder}/look.mp4", "-vf", crop, "-f", "rawvideo", f"{folder}/rgb"], check=True)
+            found.append([round(v / 2.55) for v in pathlib.Path(f"{folder}/rgb").read_bytes()[-3:]])
+    return found
+
+
+def color(words):
+    """The color of the chip in a mode's row."""
+    return colors((130, seek(words, up=True)[1]))[0]
 
 
 def near(got, want, off=3):
@@ -181,7 +198,7 @@ def near(got, want, off=3):
 
 def drive(yes):
     """Android takes car mode from the shell's own user, and not from root."""
-    sh(("su shell " if rooted else "") + f"cmd uimode car {yes}")
+    sh(("/system/xbin/su shell " if rooted else "") + f"cmd uimode car {yes}")
 
 
 def set_clock(at):
@@ -196,6 +213,8 @@ def today(time_of_day):
 def fresh():
     """A new install with the permission, on a phone with settings of its own."""
     subprocess.run(["adb", "-s", serial, "uninstall", APP], capture_output=True)
+    if rooted:
+        sh("service call SurfaceFlinger 1015 i32 0")  # A scenario that failed may have left its numbers.
     sh("settings put global auto_time 0; settings put global auto_time_zone 0; cmd alarm set-timezone Etc/GMT")
     set_clock(int(time.time()))
     sh("; ".join(f"settings delete secure {k}" for k in KEYS) + "; cmd uimode night yes; cmd uimode night no; cmd statusbar collapse")
@@ -363,9 +382,11 @@ def kill():
 
     A second crash within two minutes would keep Android from starting the app for an alarm.
     """
+    # Android may start the app again at once, for an alarm or a change that it watches for.
+    process = sh(f"pidof {APP}; true")
     gently = f"for i in 1 2 3 4 5 6; do am kill {APP}; sleep 0.5; pidof {APP} >/dev/null || exit 0; done; am crash {APP}"
-    sh(f"kill -9 $(pidof {APP}) 2>/dev/null; true" if rooted else gently)
-    until(lambda: not sh(f"pidof {APP}; true"), "the app is dead")
+    sh(f"kill -9 {process} 2>/dev/null; true" if rooted else gently)
+    until(lambda: not process or process != sh(f"pidof {APP}; true"), "the app is dead")
 
 
 def tap_and_kill(x, y, millis):
@@ -405,16 +426,21 @@ def stop_between_steps():
     check(middles >= 4, count) if rooted else print(f"  not checked without root: {count}", flush=True)
 
 
-def reboot():
+def answer(line):
+    """What the phone answers, or nothing. While an emulator boots it starts adb once more, which cuts a request off."""
+    return subprocess.run(["adb", "-s", serial, "shell", line], capture_output=True, text=True).stdout.strip()
+
+
+def reboot(open_at_once=False):
     adb("reboot")
     adb("wait-for-disconnect")
     adb("wait-for-device")
-    until(lambda: sh("getprop sys.boot_completed") == "1", "the phone is up again", 90)
+    until(lambda: answer("getprop sys.boot_completed") == "1", "the phone is up again", 90)
+    if open_at_once:
+        # Android refuses it for a moment, until it has unlocked the person's files.
+        until(lambda: answer(f"pidof {APP} || am start -n {APP}/.MainActivity >/dev/null 2>&1"), "the app is open")
     if rooted:
-        # adbd can restart as root before its answer gets through, so the phone itself says when it has.
-        subprocess.run(["adb", "-s", serial, "root"], capture_output=True)
-        user = ["adb", "-s", serial, "shell", "id -u"]
-        until(lambda: subprocess.run(user, capture_output=True, text=True).stdout.strip() == "0", "adb is root again", 20)
+        until(lambda: subprocess.run(["adb", "-s", serial, "root"], capture_output=True) and answer("id -u") == "0", "adb has root again", 20)
 
 
 def restart():
@@ -600,6 +626,367 @@ def warmth_and_dim():
     true_color(before | {LEVEL: yours})
 
 
+# Red, green and blue at white in percent, and the share of gray, from the plan's table of modes.
+MODES = {
+    "Newsprint": ([96, 87.7, 76.3], 1), "Dusk": ([100, 79, 53], 0.5), "Lamp": ([100, 70, 35], 1),
+    "Candle": ([70, 38, 0], 1), "Darkroom": ([80, 0, 0], 1),
+}  # fmt: skip
+
+
+def light(percent):
+    """The light that a color value gives off, by the sRGB standard."""
+    v = percent / 100
+    return 100 * (v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4)
+
+
+TABLE = "dumpsys SurfaceFlinger --comp-displays | grep -m1 colorTransformMatrix"
+
+
+def table(line):
+    """Android's color table: how much of drawn red, green and blue goes into each."""
+    n = [float(v) for v in re.findall(r"-?\d+\.\d+", line)]
+    return n[0:3] + n[4:7] + n[8:11]
+
+
+def compositor():
+    """The table that the compositor holds. It is one frame behind."""
+    return table(sh(f"sleep 0.3; {TABLE}"))
+
+
+def same(one, other):
+    return all(abs(a - b) < 0.002 for a, b in zip(one, other, strict=True))
+
+
+def numbers(mode, counts=lambda percent: percent):
+    """The mode's own nine numbers."""
+    white, gray = MODES[mode]
+    luma = [0.2126, 0.7152, 0.0722]
+    return [counts(w) / 100 * (gray * luma[f] + (1 - gray) * (f == to)) for to, w in enumerate(white) for f in range(3)]
+
+
+def holds(mode, counts=lambda percent: percent):
+    return same(compositor(), numbers(mode, counts))
+
+
+def let_in(yes):
+    """Answers for the person in the root manager. It remembers an answer for 3 seconds."""
+    uid = sh(f"stat -c %u /data/user/0/{APP}")
+    sh(f"magisk --sqlite 'REPLACE INTO policies (uid,policy,until,logging,notification) VALUES({uid},{2 if yes else 1},0,0,0)'")
+    time.sleep(4)
+
+
+def fresh_root(yes=True):
+    """A new install that may use root or not."""
+    fresh()
+    let_in(yes)
+    return settled()
+
+
+def use_root():
+    open_app()
+    reach("Use root")
+    until(lambda: not find("Use root"), "the app uses root")
+
+
+def needs_root(scenario):
+    def run():
+        scenario() if manager else print("  skipped: this emulator has no root manager")
+
+    return run
+
+
+@contextlib.contextmanager
+def late_settings():
+    """Android tells of a changed setting on a thread of its own. This holds up that thread, and not the app."""
+    thread = sh("for t in /proc/$(pidof system_server)/task/*; do grep -q SettingsProvide $t/comm && basename $t; done; true")
+    mask = sh(f"taskset -p {thread}").split()[-1]
+    busy = sh(f"taskset -p 1 {thread} >/dev/null; for n in $(seq 24); do taskset 1 sh -c 'while [ $SECONDS -lt 30 ]; do :; done' >/dev/null 2>&1 & echo $!; done")
+    try:
+        yield
+    finally:
+        sh(f"taskset -p {mask} {thread}; kill {' '.join(busy.split())} 2>/dev/null; true")
+
+
+@needs_root
+def exact_colors():
+    fresh_root()
+    if stages:
+        sh(f"settings put secure {NIGHT} 1")
+        dim_in_settings(SWITCH)
+        time.sleep(4)
+    before, own = settled(), compositor()
+    use_root()
+    check(state() == before and same(compositor(), own), "the use of root alone changes nothing")
+    for mode, (white, _) in MODES.items():
+        pick(mode)
+        until(lambda: holds(mode), f"{mode}: the compositor holds the mode's own nine numbers")
+        now = settled()
+        check(all(now[k] in ("0", None) for k in [GRAY, NIGHT, DIM, INVERSION]), "Android's own color stages are off")
+        check((now["theme"] == "night") == (mode in ("Candle", "Darkroom")), "only Candle and Darkroom use the dark theme")
+        got = color("True color")
+        check(near(got, white), f"{mode}: white is {got} percent, near {white}")
+    true_color(before)
+    until(lambda: same(compositor(), own), "Android's own colors are back")
+
+
+@needs_root
+def sent_again():
+    fresh_root()
+    use_root()
+    pick("Lamp")
+    until(lambda: holds("Lamp"), "Lamp is on")
+    close_app()
+    changes = {"gray": GRAY} | ({"Night Light": NIGHT, "Extra dim": DIM} if stages else {})
+    for what, key in changes.items():
+        # Android starts a watcher again at once when it is killed at work, and then the app is not dead.
+        until(lambda: f"{APP}/.ColorWatch" not in sh(f"dumpsys activity services {APP}"), "the watcher has finished", 20)
+        kill()
+        # The numbers can be back within half a second, so the phone itself reads the table in that time.
+        seen = sh(f"settings put secure {key} 1; for i in $(seq 40); do {TABLE}; sleep 0.02; done").splitlines()
+        began = time.monotonic()
+        check(any(not same(table(line), numbers("Lamp")) for line in seen), f"you turn on {what} with the app dead, and Android's own color takes over")
+        until(lambda: holds("Lamp"), "the numbers come again with no tap", 10)
+        time.sleep(7)
+        check(holds("Lamp"), f"they are still there {time.monotonic() - began:.0f} seconds after the change")
+    kill()
+    sh(f"settings put secure {GRAY} 0")
+    until(lambda: sh(f"pidof {APP}; true"), "you turn off gray, and Android starts the app")
+    kill()
+    sh(f"settings put secure {GRAY} 1")
+    until(lambda: holds("Lamp"), "killed in the middle of that, the app still sends the numbers after your next change", 15)
+    if stages:
+        # Android turns Extra dim off at each start, and that change would bring the numbers back by itself.
+        sh(f"settings put secure {DIM} 0")
+        time.sleep(7)
+    yours = settled()
+    for how, at_once in [("after a restart", False), ("opened right after a restart, while Night Light fades in", True)]:
+        reboot(at_once)
+        time.sleep(10)
+        until(lambda: holds("Lamp"), f"{how}, the app sends the numbers with no tap")
+    check(settled() == yours, "the settings stay as they were through a restart")
+
+
+@needs_root
+def root_put_back():
+    fresh_root()
+    if stages:
+        sh(f"settings put secure {NIGHT} 1")
+        time.sleep(4)
+    sh(f"settings put secure {KIND} 11")
+    time.sleep(1)
+    other, changed = settled(), compositor()
+    sh(f"settings put secure {KIND} 12")
+    time.sleep(1)
+    before, own = settled(), compositor()
+    yours = "color correction" + (" and Night Light" if stages else "")
+    use_root()
+    pick("Darkroom")
+    until(lambda: holds("Darkroom"), f"Darkroom is on, over your own {yours}")
+    true_color(before)
+    until(lambda: same(compositor(), own), "Android's own colors are back")
+    pick("Darkroom")
+    until(lambda: holds("Darkroom"), "Darkroom is on again")
+    close_app()
+    sh(f"settings put secure {GRAY} 1; settings put secure {KIND} 11" + (f"; settings put secure {NIGHT} 1" if stages else ""))
+    time.sleep(8)
+    pick("True color", keep=False)
+    until(lambda: state() == other, f"True color leaves on the {yours} that you turned on in Darkroom")
+    until(lambda: same(compositor(), changed), "Android's own colors are back, with that")
+
+
+@needs_root
+def root_stops():
+    before = fresh_root()
+    own = compositor()
+    use_root()
+    pick("Candle")
+    candle = settled()
+    true_color(before)
+    middles = 0
+    stops = range(0, 200, 20)
+    for stop in stops:
+        for mode, end in [("Candle", candle), ("True color", before)]:
+            open_app()
+            x, y = wait_for(mode)
+            sh(tap_and_kill(x, y, stop))
+            now = state()
+            middles += now not in (before, candle)
+            open_app()
+            now = settled()
+            check(now in (end, before, candle), f"killed {stop} ms into {mode}, the app finishes")
+            check(same(compositor(), own) if now == before else holds("Candle"), "the compositor holds the colors that belong to that")
+            if mode == "Candle" and now == before:
+                pick("Candle")
+                until(lambda: state() == candle and holds("Candle"), "Candle is on")
+        true_color(before)
+        until(lambda: same(compositor(), own), "Android's own colors are back")
+    check(middles >= 4, f"{middles} of {2 * len(stops)} kills came between two steps")
+
+
+@needs_root
+def count_choice():
+    before = fresh_root()
+    use_root()
+    pick("Newsprint")
+    until(lambda: holds("Newsprint"), "Newsprint's numbers count color values at first")
+    seek("The left side")
+    x, top = wait_for("Phones apply exact colors in two ways")
+    y = (top + wait_for("The left side")[1]) // 2
+    left, middle, right = colors((x - 330, y), (x, y), (x + 330, y))
+    check(near(left, middle) and right[0] > middle[0] + 20, f"red comes out as {middle} percent, like the left side {left}, and not like the right side {right}")
+    reach("The right side")
+    until(lambda: holds("Newsprint", light), "the right side sends the numbers that count light")
+    until(lambda: not find("The left side"), "the squares go away after the answer")
+    seek("Compare the squares again")
+    got, off = color("True color"), [light(w) for w in MODES["Newsprint"][0]]
+    check(near(got, off), f"on this display that makes white {got} percent, which is too dark")
+    kill()
+    open_app()
+    time.sleep(1)
+    check(holds("Newsprint", light) and not find("The left side"), "the choice stays when the app starts again, and nobody asks again")
+    reach("Compare the squares again")
+    seek("The right side", up=True)
+    until(lambda: row_on("The right side"), "the squares come back, with the side that you chose")
+    reach("The left side")
+    until(lambda: holds("Newsprint"), "the left side sends the numbers that count color values")
+    true_color(before)
+
+
+@needs_root
+def root_question():
+    before = fresh_root()
+    own = compositor()
+    # Candle asks about gray and the dark theme here, so only the numbers are left for Darkroom to ask about.
+    pick("Candle")
+    true_color(before)
+    use_root()
+    pick("Darkroom", keep=False)
+    until(lambda: find("Keep this look?"), "the first look made with root asks")
+    start = time.monotonic()
+    check(holds("Darkroom"), "Darkroom is on while it asks")
+    until(lambda: state() == before and same(compositor(), own), "without an answer Android's own colors are back", 20)
+    check(time.monotonic() - start > 8, f"they came back after {time.monotonic() - start:.0f} seconds, not at once")
+    pick("Darkroom", keep=False)
+    until(lambda: holds("Darkroom"), "it is on again")
+    kill()
+    until(lambda: state() == before and same(compositor(), own), "with the app killed, Android's own colors come back with no tap", 90)
+
+
+def root_refused():
+    if not manager:
+        fresh()
+        open_app()
+        wait_for("Newsprint")
+        check(not find("Use root"), "a phone without root shows nothing about it")
+        return
+    before = fresh_root(yes=False)
+    own = compositor()
+    uid = sh(f"stat -c %u /data/user/0/{APP}")
+
+    def says_no():
+        return find("Sanguine has no root access")
+
+    def untouched():
+        return state() == before and same(compositor(), own)
+
+    open_app()
+    reach("Use root")
+    until(says_no, "the app says that the root manager refused")
+    check(untouched() and find("Use root"), "nothing changed")
+    let_in(True)
+    use_root()
+    let_in(False)
+    kill()
+    pick("Darkroom", keep=False)
+    until(says_no, "root is gone when you pick Darkroom, and the app says so")
+    check(not find("Keep this look?") and not row_on("Darkroom"), "it does not ask about a look that it cannot show")
+    time.sleep(1)
+    check(untouched() and "note.json" not in sh(f"ls /data/user/0/{APP}/no_backup"), "nothing changed")
+
+    let_in(True)
+    pick("Darkroom", keep=False)
+    until(lambda: find("Keep this look?") and holds("Darkroom"), "with root allowed, Darkroom is on, and the app asks")
+    let_in(False)
+    sh(f"pkill -9 -u {uid} -x su")
+    until(says_no, "root goes away during the question, and the app says that instead")
+    until(untouched, "the look that nobody kept goes back all the same", 20)
+
+    let_in(True)
+    pick("Darkroom")
+    until(lambda: holds("Darkroom"), "with root allowed, Darkroom is on")
+    close_app()
+    let_in(False)
+    kill()
+    with late_settings():
+        true_color(before)
+        until(lambda: same(compositor(), own), "with root taken away again, True color still brings Android's own colors back, on a phone that reads a change late")
+    until(lambda: not says_no(), "and the app does not say that anything was refused")
+    sh(f"cmd statusbar add-tile {TILE}")
+    close_app()
+    x, y = open_tiles()
+    sh(f"input tap {x} {y}")
+    until(says_no, "a tap on the tile opens the app, which says why there is no look")
+    check(untouched(), "nothing changed")
+
+    let_in(True)
+    pick("Darkroom")
+    until(lambda: holds("Darkroom"), "with root allowed, Darkroom is on")
+    let_in(False)
+    kill()
+    open_app()
+    reach("Stop using root")
+    until(untouched, "Stop using root brings everything back too, without root")
+    until(lambda: find("Use root") and not says_no(), "and the app does not say that anything was refused")
+
+
+@needs_root
+def root_schedule():
+    before = fresh_root()
+    own = compositor()
+    set_clock(today("18:00:00"))
+    use_root()
+    for mode in ["Newsprint", "Lamp"]:
+        pick(mode)
+    reach("Schedule")
+    until(lambda: holds("Newsprint"), "at 6 PM the schedule shows Newsprint's own numbers")
+    close_app()
+    kill()
+    set_clock(today("18:59:30"))
+    kill()
+    check(holds("Newsprint"), "half a minute before 7 PM they are still there")
+    until(lambda: holds("Lamp"), "an alarm sends Lamp's own numbers, with the app not running", 90)
+
+    sh(f"appops set {APP} GET_USAGE_STATS allow")
+    open_app()
+    reach("Apps left alone")
+    allow()
+    reach("Choose apps")
+    reach("Clock")
+    tap("Done")
+    clock = "am start -W -a android.intent.action.SHOW_ALARMS"
+    for _ in range(2):
+        sh(clock)
+        until(lambda: state() == before and same(compositor(), own), "an app on the list is in front, in Android's own colors")
+        close_app()
+        until(lambda: holds("Lamp"), "Lamp's numbers are back when the app is not in front")
+
+    let_in(False)
+    sh(f"pkill -9 -u $(stat -c %u /data/user/0/{APP}) -x su")
+    sh(clock)
+    until(lambda: state() == before and same(compositor(), own), "with root taken away, the app on the list still gets Android's own colors")
+    close_app()
+    time.sleep(3)
+    check(state() == before and same(compositor(), own), "and nothing changes after it, because the look needs root")
+    open_app()
+    until(lambda: find("Sanguine has no root access"), "the app says why Lamp is not on")
+    let_in(True)
+    close_app()
+    open_app()
+    until(lambda: holds("Lamp"), "with root allowed again, Lamp is on")
+    true_color(before)
+    until(lambda: same(compositor(), own), "Android's own colors are back")
+
+
 SWITCH = "Make screen extra dim"
 
 
@@ -628,6 +1015,14 @@ ALL = {
     "schedule": schedule,
     "left-alone": left_alone,
     "warmth-and-dim": warmth_and_dim,
+    "exact-colors": exact_colors,
+    "sent-again": sent_again,
+    "root-put-back": root_put_back,
+    "root-stops": root_stops,
+    "count-choice": count_choice,
+    "root-question": root_question,
+    "root-refused": root_refused,
+    "root-schedule": root_schedule,
 }
 
 if sh("getprop ro.kernel.qemu") != "1" and sh("getprop ro.boot.qemu") != "1":
@@ -635,6 +1030,7 @@ if sh("getprop ro.kernel.qemu") != "1" and sh("getprop ro.boot.qemu") != "1":
 rooted = sh("id -u") == "0"
 sh("settings put global hide_error_dialogs 1")  # The dialog of a second crash keeps the crashed app running.
 stages = sh("cmd overlay lookup android android:bool/config_nightDisplayAvailable") == "true"
+manager = "magisk" in sh("which magisk; true")
 one_warmth = "Color mode: -1" in sh("dumpsys color_display")
 for name in sys.argv[2:] or ALL:
     print(name, flush=True)
