@@ -238,15 +238,17 @@ def dark_theme():
     pick("Candle")
     until(lambda: shows(THEME="2") and state()["theme"] == "night", "Candle turns the dark theme on for every app")
     true_color(before)
-    sh("cmd uimode night auto")
-    # Android holds back every change of theme from the choice of an automatic one until the screen turns off.
+    # The dark hours are far from now, so the theme does not change by itself during the test.
+    hour = int(sh("date +%H"))
+    sh(f"cmd uimode time start {(hour + 10) % 24:02}:00; cmd uimode time end {(hour + 12) % 24:02}:00; cmd uimode night custom_schedule")
+    # Android holds back every change of theme from the choice of a schedule until the screen turns off.
     sh("input keyevent SLEEP; sleep 1; input keyevent WAKEUP; wm dismiss-keyguard")
     before = settled()
-    check(before[THEME] == "0", "your own theme setting is automatic")
+    check(before[THEME] == "3" and before["theme"] == "notnight", "your own theme follows a schedule, and is light now")
     pick("Candle")
     until(lambda: shows(THEME="2") and state()["theme"] == "night", "Candle turns the dark theme on for every app")
     true_color(before)
-    until(lambda: sh("cmd uimode night") == "Night mode: auto", "Android chooses the theme again")
+    check("custom" in sh("cmd uimode night"), "Android follows your schedule again")
 
 
 def open_tiles():
