@@ -82,17 +82,24 @@ priv fn words(s: Screen, mut v: ui.View<Msg>, key: str, text: str, size: f32, fa
     v.text_box(key, text, .Fill, .Hug, st)
 }
 
-/// A button in one bit: filled when it is the step to take, outlined when it is not.
+/// A button in one bit: filled when it is the step to take, outlined when it is not. A button's own label
+/// never wraps, so the label is drawn over it and the button keeps it for a screen reader.
 priv fn button(s: Screen, mut v: ui.View<Msg>, key: str, label: str, filled: bool, msg: Msg) {
     let c = s.ink()
     let (back, front) = if filled { (c.ink, c.surface) } else { (c.surface, c.ink) }
-    let st = v.style(ui.Style {
-        bg: .Some(back), pressed_bg: .Some(back), color: .Some(front), pressed_color: .Some(front)
-        border: .Some(c.ink), border_w: 2.0, corners: .Sharp
-        font: ui.Font.aligned(17.0 * s.scale, BODY, .Center)
-        pad: ui.Insets.xy(16.0, 12.0), transition: .Snap
-    })
-    v.button_box(key, label, .Fill, .Fixed { pt: 24.0 * s.scale + 28.0 }, st, msg)
+    v.stack(key, ui.Box { w: .Fill, h: .Hug, min_h: 52.0 }) { mut v =>
+        let under = v.style(ui.Style {
+            bg: .Some(back), pressed_bg: .Some(back), border: .Some(c.ink), border_w: 2.0
+            corners: .Sharp, color: .Some(ui.Color.clear()), pressed_color: .Some(ui.Color.clear()), transition: .Snap
+        })
+        v.button_box("press", label, .Fill, .Fill, under, msg)
+        let over = v.style(ui.Style { pad: ui.Insets.xy(16.0, 14.0), focus_for: v.last_id() })
+        v.col("face", ui.Box { w: .Fill, h: .Hug, style: over }) { mut v =>
+            v.decorative()
+            let font = ui.Font { line_height: 24.0 * s.scale, ..ui.Font.aligned(17.0 * s.scale, BODY, .Center) }
+            v.text_box("label", label, .Fill, .Hug, v.style(ui.Style { color: .Some(front), font, transition: .Snap }))
+        }
+    }
 }
 
 /// One mode. The button under the drawing carries the whole sentence for a screen reader.
@@ -125,6 +132,10 @@ priv fn row(s: Screen, f: sanguine.phone.Facts, mut v: ui.View<Msg>, m: sanguine
     }
 }
 
+priv fn leave(s: Screen, mut v: ui.View<Msg>) {
+    words(s, mut v, "leave", "Pick True color before you uninstall Sanguine. Android keeps these settings when an app is gone. To undo them by hand, turn off Color correction, Night Light, Extra dim and Dark theme in Android's Settings.", 14.0, BODY, s.ink().muted)
+}
+
 priv fn setup(s: Screen, mut v: ui.View<Msg>) {
     let c = s.ink()
     words(s, mut v, "why", "Sanguine needs one permission to change your screen. Android gives it only from a computer, and only once.", 17.0, BODY, c.ink)
@@ -135,6 +146,7 @@ priv fn setup(s: Screen, mut v: ui.View<Msg>) {
     v.col("plate", ui.Box { w: .Fill, h: .Hug, style: plate }) { mut v => words(s, mut v, "line", GRANT, 14.0, MONO, c.ink) }
     button(s, mut v, "send", "Send the line to your computer", true, .Send)
     words(s, mut v, "then", "This page moves on by itself when the permission is there.", 14.0, BODY, c.muted)
+    leave(s, mut v)
 }
 
 priv fn question(s: Screen, f: sanguine.phone.Facts, left: i32, mut v: ui.View<Msg>) {
@@ -158,16 +170,17 @@ priv fn looks(s: Screen, f: sanguine.phone.Facts, mut v: ui.View<Msg>) {
     let gap = missing(f)
     if gap != "" { words(s, mut v, "missing", gap, 14.0, BODY, c.muted) }
     if s.can_add_tile { button(s, mut v, "tile", "Add the Quick Settings tile", false, .AddTile) }
-    words(s, mut v, "leave", "Pick True color before you uninstall Sanguine. Android keeps these settings when an app is gone.", 14.0, BODY, c.muted)
+    leave(s, mut v)
 }
 
 impl ui.App<Msg> for Screen {
     fn draw(s: Self, mut v: ui.View<Msg>) {
         let c = s.ink()
-        let root = v.style(ui.Style { bg: .Some(c.ground), transition: .Snap })
+        let bars = ui.Insets { left: s.insets.left, top: s.insets.top, right: s.insets.right, bottom: s.insets.bottom }
+        let root = v.style(ui.Style { bg: .Some(c.ground), pad: bars, transition: .Snap })
         v.col("root", ui.Box { w: .Fill, h: .Fill, style: root }) { mut v =>
             let .Some(f) = s.facts else { return }
-            let pad = v.style(ui.Style { pad: ui.Insets { left: s.insets.left + 20.0, top: s.insets.top + 24.0, right: s.insets.right + 20.0, bottom: s.insets.bottom + 24.0 } })
+            let pad = v.style(ui.Style { pad: ui.Insets.xy(20.0, 24.0) })
             v.scroll("page", ui.Box { w: .Fill, h: .Fill, gap: 16.0, style: pad }) { mut v =>
                 if f.granted && f.waiting() && f.left is .Some(left) { return question(s, f, left, mut v) }
                 words(s, mut v, "title", "Sanguine", 32.0, DISPLAY, c.ink)
