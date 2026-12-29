@@ -1,6 +1,6 @@
-/// `pkg/objc` is Blood's own package at the v0.0.23 tag. It is a workspace member because the
-/// compiler refuses its `std.Unsafe` calls when it is fetched as an outside dependency.
+/// `pkg/objc` and `pkg/jni` are Blood's own packages at the v0.0.23 tag. They are workspace members because
+/// the compiler refuses their `std.Unsafe` calls when they are fetched as outside dependencies.
 Workspace {
-    members: ["core", "app", "pkg/objc"]
+    members: ["core", "app", "android/ui", "pkg/jni", "pkg/objc"]
     toolchain: "0.0.23"
 }

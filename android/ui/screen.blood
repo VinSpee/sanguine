@@ -1,0 +1,181 @@
+/// What the app shows. It keeps no state of its own: every wake sends new `Facts`, and a tap only asks.
+namespace sanguine.android
+
+pub const GRANT: str = "adb shell pm grant me.vinspee.sanguine android.permission.WRITE_SECURE_SETTINGS"
+
+/// The pixel font is a display face. Body and command text have their own, as in `brand/voice.md`.
+pub const DISPLAY: u8 = ui.FACE_USER
+pub const BODY: u8 = ui.FACE_REGULAR
+pub const MONO: u8 = ui.FACE_MONO
+
+/// `Send` shares the line to run on a computer, and `AddTile` asks Android to add the tile.
+@derive(Copy, Eq, Show)
+pub enum Msg { Show(sanguine.Mode), Keep, Send, AddTile }
+
+pub struct Screen {
+    pub facts: Option<sanguine.phone.Facts> = .None
+    pub dark: bool = false
+    /// Android 13 and later can add the tile for an app that asks.
+    pub can_add_tile: bool = false
+    pub insets: ui.android.Insets = ui.android.Insets.zero()
+    /// The person's own text size in Android's settings.
+    pub scale: f32 = 1.0
+    pub asked: Vec<Msg> = []
+}
+
+@derive(Copy)
+priv struct Ink { ground: ui.Color, surface: ui.Color, ink: ui.Color, muted: ui.Color }
+
+priv fn c(rgb: u32) -> ui.Color { ui.Color.from_rgb(rgb, 1.0) }
+
+priv fn Screen.ink(s: Screen) -> Ink {
+    if s.dark {
+        Ink { ground: c(0x0B0B0B), surface: c(0x0B0B0B), ink: c(0xFFFFFF), muted: c(0xC2C2BC) }
+    } else {
+        Ink { ground: c(0xF2F1EE), surface: c(0xFFFFFF), ink: c(0x0B0B0B), muted: c(0x454542) }
+    }
+}
+
+priv fn Screen.font(s: Screen, size: f32, face: u8) -> ui.Font { ui.Font.sized(size * s.scale, face) }
+
+/// The parts of a look, as a sentence: what it switches on and how far.
+pub fn parts(f: sanguine.phone.Facts, m: sanguine.Mode) -> str {
+    if m is .TrueColor { return "Your own settings." }
+    match f.stages.look(m) {
+        .NeedsRoot => "Needs root. Night Light cannot take away green."
+        .NeedsNightLight => "Needs Night Light."
+        .Sets(want) => {
+            let out: Vec<str> = []
+            for s in sanguine.phone.stages_of(want) {
+                out.push(match s {
+                    .NightLight => if want[sanguine.phone.Key.Warmth.index()] is .Some(k) { "Night Light at $k K" } else { s.name() }
+                    .ExtraDim => if want[sanguine.phone.Key.DimLevel.index()] is .Some(l) { "Extra dim at $l percent" } else { s.name() }
+                    .Gray => "Gray"
+                    .DarkTheme => "dark theme"
+                })
+            }
+            "${std.text.join(out, ", ")}."
+        }
+    }
+}
+
+/// The stages that a look uses and that nobody has kept yet, for the question.
+priv fn fresh(f: sanguine.phone.Facts) -> str {
+    let names = [s.name() for s in f.unproven(f.on())]
+    let last = names.pop() ?? ""
+    if names.len() == 0 { last } else { "${std.text.join(names, ", ")} and $last" }
+}
+
+/// What this phone lacks, or an empty text.
+pub fn missing(f: sanguine.phone.Facts) -> str {
+    match (f.stages.night is .Some(_), f.stages.dim is .Some(_)) {
+        (true, true) => ""
+        (true, false) => "This phone has no Extra dim that Sanguine can use, so Candle is brighter."
+        (false, true) => "This phone has no Night Light that Sanguine can use, so no look is warm."
+        (false, false) => "This phone has no Night Light or Extra dim that Sanguine can use. The looks are gray and the dark theme only."
+    }
+}
+
+priv fn words(s: Screen, mut v: ui.View<Msg>, key: str, text: str, size: f32, face: u8, color: ui.Color) {
+    let font = s.font(size, face)
+    let st = v.style(ui.Style { color: .Some(color), font: ui.Font { line_height: size * s.scale * 1.4, ..font }, transition: .Snap })
+    v.text_box(key, text, .Fill, .Hug, st)
+}
+
+/// A button in one bit: filled when it is the step to take, outlined when it is not.
+priv fn button(s: Screen, mut v: ui.View<Msg>, key: str, label: str, filled: bool, msg: Msg) {
+    let c = s.ink()
+    let (back, front) = if filled { (c.ink, c.surface) } else { (c.surface, c.ink) }
+    let st = v.style(ui.Style {
+        bg: .Some(back), pressed_bg: .Some(back), color: .Some(front), pressed_color: .Some(front)
+        border: .Some(c.ink), border_w: 2.0, corners: .Sharp
+        font: ui.Font.aligned(17.0 * s.scale, BODY, .Center)
+        pad: ui.Insets.xy(16.0, 12.0), transition: .Snap
+    })
+    v.button_box(key, label, .Fill, .Fixed { pt: 24.0 * s.scale + 28.0 }, st, msg)
+}
+
+/// One mode. The button under the drawing carries the whole sentence for a screen reader.
+priv fn row(s: Screen, f: sanguine.phone.Facts, mut v: ui.View<Msg>, m: sanguine.Mode) {
+    let c = s.ink()
+    let on = f.on() == m
+    let can = f.stages.look(m) is .Sets(_)
+    let (back, front, quiet) = if on { (c.ink, c.surface, c.surface) } else { (c.surface, if can { c.ink } else { c.muted }, c.muted) }
+    let say = parts(f, m)
+    v.stack_at("mode", m.index(), ui.Box { w: .Fill, h: .Hug }) { mut v =>
+        let under = v.style(ui.Style {
+            bg: .Some(back), pressed_bg: .Some(back), border: .Some(c.ink), border_w: if on || can { 2.0 } else { 1.0 }
+            corners: .Sharp, color: .Some(ui.Color.clear()), pressed_color: .Some(ui.Color.clear()), transition: .Snap
+        })
+        v.button_box("pick", "${m.name()}. $say", .Fill, .Fill, under, .Show(m))
+        let owner = v.last_id()
+        v.describe(ui.SELECTABLE | (if on { ui.SELECTED } else { 0 }) | (if can { 0 } else { ui.DISABLED }), "")
+        let over = v.style(ui.Style { pad: ui.Insets.xy(14.0, 12.0), focus_for: owner })
+        v.row("face", ui.Box { w: .Fill, h: .Hug, gap: 14.0, align: .Center, style: over }) { mut v =>
+            v.decorative()
+            let w = m.white()
+            let paint = ui.Color.srgb((w.r * 255.0).round().to_u8(), (w.g * 255.0).round().to_u8(), (w.b * 255.0).round().to_u8(), if can { 1.0 } else { 0.35 })
+            let chip = v.style(ui.Style { bg: .Some(paint), border: .Some(front), border_w: 1.0, corners: .Sharp })
+            v.rect("white", ui.Box { w: .Fixed { pt: 32.0 }, h: .Fixed { pt: 32.0 }, style: chip })
+            v.col("words", ui.Box { w: .Fill, h: .Hug, gap: 2.0 }) { mut v =>
+                words(s, mut v, "name", m.name(), 18.0, BODY, front)
+                words(s, mut v, "parts", say, 14.0, BODY, quiet)
+            }
+        }
+    }
+}
+
+priv fn setup(s: Screen, mut v: ui.View<Msg>) {
+    let c = s.ink()
+    words(s, mut v, "why", "Sanguine needs one permission to change your screen. Android gives it only from a computer, and only once.", 17.0, BODY, c.ink)
+    words(s, mut v, "one", "1. On this phone, open Settings, then Developer options, and turn on USB debugging.", 16.0, BODY, c.ink)
+    words(s, mut v, "two", "2. Connect the phone to a computer that has adb.", 16.0, BODY, c.ink)
+    words(s, mut v, "three", "3. On the computer, run this line:", 16.0, BODY, c.ink)
+    let plate = v.style(ui.Style { bg: .Some(c.surface), border: .Some(c.ink), border_w: 2.0, corners: .Sharp, pad: ui.Insets.all(14.0) })
+    v.col("plate", ui.Box { w: .Fill, h: .Hug, style: plate }) { mut v => words(s, mut v, "line", GRANT, 14.0, MONO, c.ink) }
+    button(s, mut v, "send", "Send the line to your computer", true, .Send)
+    words(s, mut v, "then", "This page moves on by itself when the permission is there.", 14.0, BODY, c.muted)
+}
+
+priv fn question(s: Screen, f: sanguine.phone.Facts, left: i32, mut v: ui.View<Msg>) {
+    let c = s.ink()
+    words(s, mut v, "ask", "Keep this look?", 28.0, DISPLAY, c.ink)
+    v.describe_heading()
+    words(s, mut v, "new", "${f.on().name()} uses ${fresh(f)} for the first time on this phone.", 17.0, BODY, c.ink)
+    words(s, mut v, "left", "Without an answer, your screen goes back in $left ${if left == 1 { "second" } else { "seconds" }}.", 17.0, BODY, c.ink)
+    button(s, mut v, "keep", "Keep", true, .Keep)
+    button(s, mut v, "back", "Go back", false, .Show(.TrueColor))
+}
+
+priv fn looks(s: Screen, f: sanguine.phone.Facts, mut v: ui.View<Msg>) {
+    let c = s.ink()
+    if f.refused is .Some(_) {
+        words(s, mut v, "refused", "Android refused the last change. Check the permission, then pick a mode again.", 16.0, BODY, c.ink)
+    }
+    v.col("modes", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
+        for m in sanguine.MODES { row(s, f, mut v, m) }
+    }
+    let gap = missing(f)
+    if gap != "" { words(s, mut v, "missing", gap, 14.0, BODY, c.muted) }
+    if s.can_add_tile { button(s, mut v, "tile", "Add the Quick Settings tile", false, .AddTile) }
+    words(s, mut v, "leave", "Pick True color before you uninstall Sanguine. Android keeps these settings when an app is gone.", 14.0, BODY, c.muted)
+}
+
+impl ui.App<Msg> for Screen {
+    fn draw(s: Self, mut v: ui.View<Msg>) {
+        let c = s.ink()
+        let root = v.style(ui.Style { bg: .Some(c.ground), transition: .Snap })
+        v.col("root", ui.Box { w: .Fill, h: .Fill, style: root }) { mut v =>
+            let .Some(f) = s.facts else { return }
+            let pad = v.style(ui.Style { pad: ui.Insets { left: s.insets.left + 20.0, top: s.insets.top + 24.0, right: s.insets.right + 20.0, bottom: s.insets.bottom + 24.0 } })
+            v.scroll("page", ui.Box { w: .Fill, h: .Fill, gap: 16.0, style: pad }) { mut v =>
+                if f.granted && f.waiting() && f.left is .Some(left) { return question(s, f, left, mut v) }
+                words(s, mut v, "title", "Sanguine", 32.0, DISPLAY, c.ink)
+                v.describe_heading()
+                if f.granted { looks(s, f, mut v) } else { setup(s, mut v) }
+            }
+        }
+    }
+
+    fn on(mut s: Self, msg: Msg, mut _cmds: ui.Cmds<Msg>) { s.asked.push(msg) }
+}
