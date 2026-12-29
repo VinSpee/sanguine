@@ -36,6 +36,13 @@ object Engine {
     /** When the question ends. Only this process knows, so a look that nobody kept ends with it too. */
     private var end = 0L
 
+    /**
+     * What the last run that did anything was refused, and what the root manager said in it. A wake that finds nothing
+     * to do reports this again. Many of those follow a refusal, such as the alarm of a question that has its answer,
+     * and the words about it must stay on the screen.
+     */
+    @Volatile private var refusal: Pair<Int?, Boolean?> = null to null
+
     /** The open screen, which gets the last report of every run. */
     var screen: ((ByteArray) -> Unit)? = null
 
@@ -65,6 +72,14 @@ object Engine {
         ask(context, Core.WAKE) { last ->
             if (last.optBoolean("exact")) main.postDelayed({ ask(context, Core.WAKE) { done() } }, FADE_MILLIS) else done()
         }
+    }
+
+    /**
+     * The person has left the screen, and with it the words about a refusal. This does not wait for the worker: the
+     * prompt of a root manager can hide the screen too, and the run that waits for its answer comes to an end later.
+     */
+    fun forget() {
+        refusal = null to null
     }
 
     private fun left(): Int? {
@@ -99,7 +114,8 @@ object Engine {
             // The same ask comes again with the root manager's answer.
             if (act != "root") ask = Core.WAKE
             key = order.optInt("key", 0).coerceAtLeast(0)
-            // Blood has read the refusal and goes on, so it no longer stands. The last order returns it in `report`.
+            // Blood has read the refusal. It stands only if this is the last order.
+            val read = refused
             refused = null
             try {
                 if (exact != order.getBoolean("exact")) {
@@ -120,7 +136,11 @@ object Engine {
                     }
                     "turned" -> phone.setTurned(if (order.isNull("value")) null else order.getLong("value"))
                     "save" -> phone.writePrefs(order.getString("text"))
-                    else -> return report to order
+                    else -> {
+                        if (code == Core.WAKE && steps == 1) return phone.report(left(), refusal.first, refusal.second, themed, about) to order
+                        refusal = read to rooted
+                        return report to order
+                    }
                 }
             } catch (e: Exception) {
                 Log.w("Sanguine", "Android refused $order", e)

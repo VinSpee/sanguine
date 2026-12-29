@@ -161,7 +161,7 @@ True color puts every setting back the way it was, by the same rule as [on the M
 
 ### With root
 
-On a rooted phone, press **Use root** in the app and let Sanguine in when your root manager asks. If it says no, then or when you pick a mode later, the app tells you and changes nothing. Every mode then has the exact white and gray of [the table of modes](#modes), and Darkroom works too.
+On a rooted phone, press **Use root** in the app and let Sanguine in when your root manager asks. Some do not ask: allow Sanguine there, then press **Use root** again. When root is refused, now or when you pick a mode later, the app tells you and changes nothing. With root, every mode has the exact white and gray of [the table of modes](#modes), and Darkroom works too.
 
 Sanguine first turns off Android's own gray, Night Light, Extra dim, color inversion and fitting of white to the light in the room. Then it gives a mode's nine numbers to SurfaceFlinger, the part of Android that puts the screen together, with `service call SurfaceFlinger 1015`. Android does not document this call and takes it only from root.
 

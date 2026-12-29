@@ -928,6 +928,13 @@ def root_refused():
     sh(f"input tap {x} {y}")
     until(says_no, "with the app not running, a tap on the tile opens it, and it says why there is no look")
     check(untouched(), "nothing changed")
+    # Quick Settings starts the app's work, as an alarm or a change of color does at times that are hard to aim at.
+    open_tiles()
+    close_tiles()
+    check(says_no(), "the message stays when the app has worked for the tile")
+    close_app()
+    open_app()
+    until(lambda: find("Newsprint") and not says_no(), "the message is gone when you come back to the app")
 
     let_in(True)
     pick("Darkroom")
