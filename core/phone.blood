@@ -6,7 +6,8 @@
 namespace sanguine.phone
 
 /// A setting Sanguine changes, in the order it writes them. Warmth comes before gray, because Android
-/// 16 applies a new warmth only when gray goes on or off. Night Light's schedule comes last: when it
+/// 16 applies a new warmth only when gray goes on or off, and on some phones not even then: see
+/// `NightLight.fixed`. Night Light's schedule comes last: when it
 /// is back, Android itself works out whether Night Light should be on.
 @derive(Copy, Eq, Hash, Ord, Show, std.Json)
 pub enum Key { GrayKind, Warmth, Gray, Night, DimLevel, Dim, Theme, Schedule }
@@ -176,12 +177,13 @@ pub struct Curve { pub a: f64, pub b: f64, pub c: f64 }
 
 priv fn Curve.at(c: Curve, x: f64) -> f64 { std.num.clamp(c.a * x * x + c.b * x + c.c, 0.0, 1.0) }
 
-/// The phone's own Night Light: its coolest and warmest temperatures in kelvin, and white at each one.
+/// The phone's own Night Light: its warmest and coolest temperatures in kelvin, and the color values of
+/// white at each one. The two are the same on a phone that takes no new warmth from an app.
 @derive(Copy, Eq, Show, std.Json)
 pub struct NightLight { pub low: i32, pub high: i32, pub red: Curve, pub green: Curve, pub blue: Curve }
 
-/// The phone's own Extra dim: the strengths, in percent, that its levels 0 and 100 stand for, and how
-/// much light each strength leaves.
+/// The phone's own Extra dim: the strengths, in percent, that its levels 0 and 100 stand for, and the
+/// color value of white at each strength.
 @derive(Copy, Eq, Show, std.Json)
 pub struct ExtraDim { pub low: i32, pub high: i32, pub left: Curve }
 
@@ -194,22 +196,30 @@ pub fn NightLight.white(n: NightLight, kelvin: i32) -> sanguine.Rgb {
     sanguine.Rgb { r: n.red.at(t), g: n.green.at(t), b: n.blue.at(t) }
 }
 
+/// Android without color modes reads the setting for the warmth only when it starts, so a new warmth from
+/// an app never shows there. The phone's own Night Light slider still changes it at once.
+pub fn NightLight.fixed(n: NightLight) -> bool { n.low == n.high }
+
 /// Android drops the fraction of the strength.
-pub fn ExtraDim.light(d: ExtraDim, level: i32) -> f64 {
+pub fn ExtraDim.white(d: ExtraDim, level: i32) -> f64 {
     d.left.at((d.low + (d.high - d.low) * level / 100).to_f64() / 100.0)
 }
 
 priv fn brightest(w: sanguine.Rgb) -> f64 { std.num.max(w.r, std.num.max(w.g, w.b)) }
 
-/// The warmth whose white lands nearest the color of `white`. Its brightness is Extra dim's part.
-priv fn NightLight.nearest(n: NightLight, white: sanguine.Rgb) -> i32 {
+/// How far `w` is from the color of `white`, whose brightness is Extra dim's part.
+priv fn apart(w: sanguine.Rgb, white: sanguine.Rgb) -> f64 {
     let top = brightest(white)
+    let (r, g, b) = (w.r - white.r / top, w.g - white.g / top, w.b - white.b / top)
+    r * r + g * g + b * b
+}
+
+/// The warmth whose white lands nearest the color of `white`.
+priv fn NightLight.nearest(n: NightLight, white: sanguine.Rgb) -> i32 {
     let best = n.low
     let least = 4.0
     for t in n.low..=n.high {
-        let w = n.white(t)
-        let (r, g, b) = (w.r - white.r / top, w.g - white.g / top, w.b - white.b / top)
-        let off = r * r + g * g + b * b
+        let off = apart(n.white(t), white)
         if off < least {
             least = off
             best = t
@@ -218,12 +228,12 @@ priv fn NightLight.nearest(n: NightLight, white: sanguine.Rgb) -> i32 {
     best
 }
 
-/// The level that leaves the light nearest to `light`, or `None` when no dimming is nearer.
-priv fn ExtraDim.nearest(d: ExtraDim, light: f64) -> Option<i32> {
+/// The level whose white is nearest to `white`, or `None` when no dimming is nearer.
+priv fn ExtraDim.nearest(d: ExtraDim, white: f64) -> Option<i32> {
     let best: Option<i32> = .None
-    let least = std.f64.abs(1.0 - light)
+    let least = std.f64.abs(1.0 - white)
     for level in 0i32..=100 {
-        let off = std.f64.abs(d.light(level) - light)
+        let off = std.f64.abs(d.white(level) - white)
         if off < least {
             least = off
             best = .Some(level)
@@ -248,8 +258,11 @@ pub fn Stages.look(s: Stages, m: sanguine.Mode) -> Look {
     if gray { want[Key.GrayKind.index()] = .Some(0) }
     want[Key.Gray.index()] = .Some(if gray { 1 } else { 0 })
     if s.night is .Some(n) {
-        want[Key.Warmth.index()] = .Some(n.nearest(m.white()))
-        want[Key.Night.index()] = .Some(1)
+        let kelvin = n.nearest(m.white())
+        // The one warmth of a fixed Night Light can be further from the mode's white than none is.
+        let warm = apart(n.white(kelvin), m.white()) < apart(sanguine.Rgb { r: 1.0, g: 1.0, b: 1.0 }, m.white())
+        if warm && !n.fixed() { want[Key.Warmth.index()] = .Some(kelvin) }
+        want[Key.Night.index()] = .Some(if warm { 1 } else { 0 })
         want[Key.Schedule.index()] = .Some(0)
     }
     if s.dim is .Some(d) && d.nearest(brightest(m.white())) is .Some(level) {

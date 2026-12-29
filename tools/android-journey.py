@@ -552,10 +552,17 @@ def warmth_and_dim():
     sh(f"settings put secure {SCHEDULE} 1")
     before = settled()
     check(before[LEVEL] and before[DIM] != "1", f"your own Extra dim is off, at level {before[LEVEL]} from Android's Settings")
-    # From the phone's own formulas, worked out in core/phone_tests.blood.
-    for mode, warmth, white in [("Newsprint", "4082", [100, 86, 72]), ("Lamp", "2596", [100, 72, 46]), ("Dusk", "3022", [100, 76, 54]), ("Candle", "2596", [70, 51, 32])]:
+    # From the phone's own formulas, worked out in core/phone_tests.blood. Without a choice of screen colors
+    # every warm look has the 2850 K that Android starts with, and Newsprint's own white is nearer to none.
+    looks = [("Newsprint", "4082", [100, 86, 72]), ("Lamp", "2596", [100, 72, 46]), ("Dusk", "3022", [100, 76, 54]), ("Candle", "2596", [70, 51, 32])]
+    if one_warmth:
+        looks = [("Newsprint", None, [100, 100, 100]), ("Lamp", None, [100, 75, 51]), ("Dusk", None, [100, 75, 51]), ("Candle", None, [70, 52, 36])]
+        open_app()
+        wait_for("On this phone only Android's own Night Light settings change the warmth")
+    for mode, warmth, white in looks:
         pick(mode)
-        until(lambda: shows(WARMTH=warmth, NIGHT="1", SCHEDULE="0"), f"{mode} sets Night Light to {warmth} K")
+        night = "0" if one_warmth and mode == "Newsprint" else "1"
+        until(lambda: shows(WARMTH=warmth, NIGHT=night, SCHEDULE="0"), f"{mode} sets Night Light's switch to {night} and its warmth to {warmth}")
         settled()
         got = color("True color")
         check(near(got, white), f"{mode}: white is {got} percent, near {white}")
@@ -567,14 +574,14 @@ def warmth_and_dim():
     before = settled()
     check(before[DIM] == "1", "your own Extra dim is on")
     pick("Candle")
-    until(lambda: shows(DIM="1", LEVEL="10"), "Candle dims to its own level")
+    until(lambda: shows(DIM="1", LEVEL="50"), "Candle dims to its own level")
     true_color(before)
 
     pick("Candle")
     settled()
-    dim_in_settings(500)
+    dim_in_settings(600)
     yours = state()[LEVEL]
-    check(yours not in ("10", before[LEVEL]), f"with Candle on, you move Extra dim to {yours} in Android's Settings")
+    check(yours not in ("50", before[LEVEL]), f"with Candle on, you move Extra dim to {yours} in Android's Settings")
     true_color(before | {LEVEL: yours})
 
 
@@ -613,6 +620,7 @@ if sh("getprop ro.kernel.qemu") != "1" and sh("getprop ro.boot.qemu") != "1":
 rooted = sh("id -u") == "0"
 sh("settings put global hide_error_dialogs 1")  # The dialog of a second crash keeps the crashed app running.
 stages = sh("cmd overlay lookup android android:bool/config_nightDisplayAvailable") == "true"
+one_warmth = "Color mode: -1" in sh("dumpsys color_display")
 for name in sys.argv[2:] or ALL:
     print(name, flush=True)
     began = time.monotonic()

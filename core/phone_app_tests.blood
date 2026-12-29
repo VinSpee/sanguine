@@ -8,7 +8,8 @@
 /// "the tile's tap then switches between True color and the hour's look", "shows True color while a listed
 /// app is in front", and "both features go through the put-back rule of the first part", whose words are "a
 /// setting that no longer holds Sanguine's last value belongs to whoever changed it". From the README, "a
-/// mode you pick by hand lasts until the next scheduled time".
+/// mode you pick by hand lasts until the next scheduled time". And a report from a phone without color
+/// modes, where a warmth that the app wrote never showed: the app writes none there.
 namespace sanguine.phone.app_tests
 
 @derive(Copy, Eq, Hash, Ord, Show)
@@ -68,11 +69,14 @@ priv struct Trial {
     changes: Vec<sanguine.phone.Key> = []
     /// Every look was kept before, so nothing asks.
     kept: bool = false
+    /// The warmth that the person set, on a phone without color modes.
+    one_warmth: Option<i32> = .None
 }
 
 /// Android's own numbers over 4 kelvin only, because each state searches them for the nearest white. That
 /// still gives the looks two different warmths.
 priv fn stages(m: Trial) -> sanguine.phone.Stages {
+    if m.one_warmth is .Some(k) { return sanguine.phone.tests.one_warmth(k) }
     let stock = sanguine.phone.tests.STOCK
     sanguine.phone.Stages {
         night: if m.night && stock.night is .Some(n) { .Some(sanguine.phone.NightLight { low: 4078, ..n }) } else { .None }
@@ -283,8 +287,8 @@ impl verify.Model<Case, Event> for Trial {
     }
 
     fn check(m: Self, c0: Case, mut out: Vec<verify.FailureId>) {
-        for (k, has) in [(sanguine.phone.Key.Warmth, m.night), (.Night, m.night), (.DimLevel, m.dim), (.Dim, m.dim)] {
-            if !has && c0.phone.get(k) != m.start.get(k) { out.push(verify.FailureId.invariant("question", .Custom("writes a stage the phone lacks"))) }
+        for (k, has) in [(sanguine.phone.Key.Warmth, m.night && m.one_warmth is .None), (.Night, m.night), (.DimLevel, m.dim), (.Dim, m.dim)] {
+            if !has && c0.phone.get(k) != m.start.get(k) { out.push(verify.FailureId.invariant("question", .Custom("writes what the phone cannot take"))) }
         }
         let end = c0
         let steps: i64 = 0
@@ -394,4 +398,12 @@ test "an update keeps the look that is on" {
     f.prefs = p
     assert f.chosen() == .Candle
     assert sanguine.phone.serve(.Wake, f) == .Rest
+}
+
+test "a look nobody kept goes back, and no warmth is written, on a phone that takes none from an app" {
+    // Nobody ever set a warmth here, so the phone has Android's own 2850 K and a write of even that shows.
+    let yours = FRESH
+    yours.values[sanguine.phone.Key.Night.index()] = .Some(1)
+    yours.turned = .Some(0)
+    explore(Trial { modes: [sanguine.Mode.TrueColor, .Newsprint, .Lamp], night: true, dim: true, start: yours, one_warmth: .Some(2850) })
 }

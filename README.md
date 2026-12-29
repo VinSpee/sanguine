@@ -119,7 +119,7 @@ A mode is made only from settings that Android has itself. Android keeps them wh
 | Newsprint | on | 4082 K | | |
 | Dusk | off | 3022 K | | |
 | Lamp | on | 2596 K | | |
-| Candle | on | 2596 K | level 10 | on |
+| Candle | on | 2596 K | level 50 | on |
 
 These numbers are for Android's own Night Light. Other phones have other limits, and the app works out the warmth whose white is nearest to the mode's. Darkroom needs root, because Night Light cannot take away green. Android's gray is all or nothing, so Dusk has none.
 
@@ -141,6 +141,8 @@ True color puts every setting back the way it was, by the same rule as [on the M
 - From Android 15, usage access is locked for an app that you installed from a downloaded file. To unlock it, open Sanguine's App info in Android's Settings, then the menu at the top, and choose Allow restricted settings.
 - An app left alone can take a second or two to get its colors. While two apps share the screen, only the one you used last counts.
 - If you force Sanguine to stop in Android's Settings, the schedule and the apps left alone stop until you open it again.
+- A phone whose settings offer no choice of screen colors takes no new warmth from an app. Every warm mode there has the intensity that you set in Android's own Night Light settings. Newsprint stays plain gray when that is too warm for it.
+- No mode is warmer than the phone's own Night Light goes, which is 2596 K in Android's numbers.
 
 ## Work on it
 
@@ -161,6 +163,8 @@ emulator -avd <name> -writable-system
 tools/android-stages.sh emulator-5554
 tools/android-journey.py emulator-5554
 ```
+
+Run both again with `tools/android-stages.sh emulator-5554 one-warmth`, which makes a phone that takes no new warmth from an app.
 
 To release, set `VERSION` in `core/about.blood`, merge, and push a tag that matches it, such as `v0.2.0`. The tag builds `Sanguine.dmg` and `sanguine.apk`, signs the Android app, and publishes both in a GitHub release. A tag that does not match the version publishes nothing.
 

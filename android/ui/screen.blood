@@ -77,8 +77,12 @@ priv fn fresh(f: sanguine.phone.Facts) -> str {
     if names.len() == 0 { last } else { "${std.text.join(names, ", ")} and $last" }
 }
 
-/// What this phone lacks, or an empty text.
+/// What this phone lacks or takes only from its own settings, or an empty text.
 pub fn missing(f: sanguine.phone.Facts) -> str {
+    let one = "On this phone only Android's own Night Light settings change the warmth. Every warm look uses the one you set there."
+    if f.stages.night is .Some(n) && n.fixed() {
+        return if f.stages.dim is .Some(_) { one } else { "$one This phone has no Extra dim that Sanguine can use, so Candle is brighter." }
+    }
     match (f.stages.night is .Some(_), f.stages.dim is .Some(_)) {
         (true, true) => ""
         (true, false) => "This phone has no Extra dim that Sanguine can use, so Candle is brighter."

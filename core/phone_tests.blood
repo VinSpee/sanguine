@@ -5,11 +5,11 @@
 /// back every setting Sanguine still owns and erases the note; a setting that no longer holds
 /// Sanguine's last value belongs to whoever changed it; a stop between any two steps loses nothing".
 ///
-/// The model takes two facts about Android 16 as given. From its `ColorDisplayService`: a new warmth
-/// shows only once gray goes on or off after it. From its `SettingsProvider`: a hidden setting goes back
-/// to the value the person gave it, and only when Sanguine was the last to write it.
-/// `tools/android-journey.py` tries both on a real one, and a stop in the middle of `ShowTheme`, which is
-/// two calls to Android and one step here.
+/// The model takes two facts about Android 16 as given. From its `ColorDisplayService`: on a phone with
+/// color modes, a new warmth shows only once gray goes on or off after it. From its `SettingsProvider`: a
+/// hidden setting goes back to the value the person gave it, and only when Sanguine was the last to write
+/// it. `tools/android-journey.py` tries both on a real one, and a stop in the middle of `ShowTheme`, which
+/// is two calls to Android and one step here.
 namespace sanguine.phone.tests
 
 /// `phone.next` reads all it needs from the note and the phone, so a stop loses only `sent`. Each state
@@ -249,7 +249,7 @@ test "putting back leaves all eight settings as you had them, in any mix" {
 }
 
 /// Android 16's own numbers, from `config.xml` in its framework: `config_nightDisplayColorTemperature*`
-/// and `config_reduceBrightColors*`.
+/// and `config_reduceBrightColors*`, in the forms that give color values.
 pub const STOCK: sanguine.phone.Stages = sanguine.phone.Stages {
     night: .Some(sanguine.phone.NightLight {
         low: 2596
@@ -258,7 +258,13 @@ pub const STOCK: sanguine.phone.Stages = sanguine.phone.Stages {
         green: sanguine.phone.Curve { a: -0.00000000962353339, b: 0.000153045476, c: 0.390782778 }
         blue: sanguine.phone.Curve { a: -0.0000000189359041, b: 0.000302412211, c: -0.198650895 }
     })
-    dim: .Some(sanguine.phone.ExtraDim { low: 25, high: 90, left: sanguine.phone.Curve { a: 0.0, b: -0.955555555555554, c: 1.0 } })
+    dim: .Some(sanguine.phone.ExtraDim { low: 25, high: 90, left: sanguine.phone.Curve { a: -0.4429953456, b: -0.2434077725, c: 0.9809063061 } })
+}
+
+/// A phone without color modes, at the warmth that the person set. A real one with Android 17 had 2596 K.
+pub fn one_warmth(kelvin: i32) -> sanguine.phone.Stages {
+    let .Some(n) = STOCK.night else { return STOCK }
+    sanguine.phone.Stages { night: .Some(sanguine.phone.NightLight { low: kelvin, high: kelvin, ..n }), dim: STOCK.dim }
 }
 
 priv fn want(s: sanguine.phone.Stages, m: sanguine.Mode, k: sanguine.phone.Key) -> Option<i32> {
@@ -273,6 +279,23 @@ test "each mode gets the warmth nearest its own white" {
     assert want(STOCK, .Dusk, .Warmth) == .Some(3022)
     assert want(STOCK, .Lamp, .Warmth) == .Some(2596)
     assert want(STOCK, .Candle, .Warmth) == .Some(2596)
+}
+
+// Source: a report that Candle's effect was too weak on a phone. Its white came out at 86 percent, and the
+// README's table says 70. Level 50 is a strength of 57 percent, which leaves
+// 0.981 - 0.243 * 0.57 - 0.443 * 0.57 * 0.57 = 0.698.
+test "Candle is as dim as its own white, and the brighter modes are not dimmed" {
+    assert want(STOCK, .Candle, .DimLevel) == .Some(50)
+    for m in [sanguine.Mode.Newsprint, .Dusk, .Lamp] { assert want(STOCK, m, .Dim) == .None }
+}
+
+// Source: the same report. The phone kept 2596 K for every mode, so Lamp looked like Newsprint. At full
+// brightness Newsprint's white is 91 percent green and 79 percent blue. That is nearer to white than to the
+// 72 and 46 of 2596 K, and nearer to the 86 and 72 of 4082 K than to white.
+test "with one warmth for every mode, a mode is warm only when that is nearer its own white" {
+    assert want(one_warmth(2596), .Newsprint, .Night) == .Some(0)
+    assert want(one_warmth(4082), .Newsprint, .Night) == .Some(1)
+    for m in [sanguine.Mode.Dusk, .Lamp, .Candle] { assert want(one_warmth(2596), m, .Night) == .Some(1) }
 }
 
 // Source: the put-back rule. A note that does not read back exactly puts back the wrong thing.
