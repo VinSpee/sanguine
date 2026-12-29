@@ -1,7 +1,6 @@
 package me.vinspee.sanguine
 
 import android.Manifest.permission.POST_NOTIFICATIONS
-import android.Manifest.permission.WRITE_SECURE_SETTINGS
 import android.app.Activity
 import android.app.StatusBarManager
 import android.app.StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ADDED
@@ -29,7 +28,6 @@ import java.io.FileInputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.text.Collator
-import kotlin.concurrent.thread
 import org.bloodlang.ui.BloodView
 import org.json.JSONArray
 import org.json.JSONObject
@@ -68,7 +66,7 @@ class MainActivity : Activity() {
         val mode = Engine.wanted
         Engine.wanted = null
         if (mode == null) Engine.ask(this, Core.WAKE) else Engine.ask(this, Core.SHOW, mode)
-        thread {
+        Engine.worker.post {
             val apps = apps().toString().toByteArray()
             view.post { view.postEvent(APPS, apps) }
         }
@@ -131,12 +129,9 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun onTap(code: Int, value: Int, app: String) {
+    private fun onTap(code: Int, value: Int, text: String) {
         when (code) {
-            SEND -> {
-                val line = "adb shell pm grant $packageName $WRITE_SECURE_SETTINGS"
-                startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, line), null))
-            }
+            SEND -> startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), null))
             ADD_TILE -> if (Build.VERSION.SDK_INT >= 33) {
                 getSystemService(StatusBarManager::class.java).requestAddTileService(
                     ComponentName(this, LookTile::class.java), getString(R.string.name), Icon.createWithResource(this, R.drawable.drop), mainExecutor,
@@ -145,8 +140,18 @@ class MainActivity : Activity() {
                     sendStanding()
                 }
             }
+            ACCESS -> {
+                val page = Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)
+                try {
+                    startActivity(Intent(page).setData(thisApp))
+                } catch (e: ActivityNotFoundException) {
+                    startActivity(page)
+                }
+            }
+            NOTICES -> if (Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf(POST_NOTIFICATIONS), 0)
+            STAY -> startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).setData(thisApp))
             SHIZUKU -> Shell.next(this)
-            else -> Engine.ask(this, code, value, app)
+            else -> Engine.ask(this, code, value, text)
         }
     }
 
@@ -175,9 +180,9 @@ class MainActivity : Activity() {
                 val stream = FileInputStream(from)
                 val tap = ByteArray(3)
                 if (stream.read(tap) == 3) {
-                    val app = ByteArray(tap[2].toUByte().toInt())
-                    if (app.isNotEmpty()) stream.read(app)
-                    open?.onTap(tap[0].toInt(), tap[1].toInt(), String(app))
+                    val text = ByteArray(tap[2].toUByte().toInt())
+                    if (text.isNotEmpty()) stream.read(text)
+                    open?.onTap(tap[0].toInt(), tap[1].toInt(), String(text))
                 }
                 EVENT_INPUT
             }

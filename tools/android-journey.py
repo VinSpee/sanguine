@@ -135,6 +135,7 @@ def still(words):
     last = None
     while (spot := wait_for(words)) != last:
         last = spot
+        time.sleep(0.3)
     return spot
 
 
@@ -149,21 +150,18 @@ def allow():
     tap("Allow" if find("Allow") else "ALLOW")
 
 
-def still(words):
-    """The middle of something, once it no longer moves."""
-    last = None
-    while (spot := wait_for(words)) != last:
-        last = spot
-        time.sleep(0.3)
-    return spot
+def show(words, up=False, seconds=30):
+    """Scrolls a page or a list to something further down, or further up, and answers where it is. The finger
+    goes along the edge, because a gray level in the middle takes it for its own."""
+    end = time.monotonic() + seconds
+    while not find(words) and time.monotonic() < end:
+        sh("input swipe 1060 900 1060 1700 500" if up else "input swipe 1060 1700 1060 900 500")
+    return still(words)
 
 
 def reach(words, up=False):
     """Taps something that can be further down the page, or further up."""
-    end = time.monotonic() + 30
-    while not find(words) and time.monotonic() < end:
-        sh("input swipe 540 900 540 1700 500" if up else "input swipe 540 1700 540 900 500")
-    x, y = still(words)
+    x, y = show(words, up)
     sh(f"input tap {x} {y}")
 
 
@@ -654,7 +652,7 @@ def warmth_and_dim():
     if one_warmth:
         looks = [("Newsprint", None, [100, 100, 100]), ("Lamp", None, [100, 75, 51]), ("Dusk", None, [100, 75, 51]), ("Candle", None, [70, 52, 36])]
         open_app()
-        wait_for("On this phone only Android's own Night Light settings change the warmth")
+        wait_for(ANDROIDS_WARMTH)
     for mode, warmth, white in looks:
         pick(mode)
         night = "0" if one_warmth and mode == "Newsprint" else "1"
@@ -710,7 +708,7 @@ def lent():
 
 def let_shizuku(words):
     """Taps the app's button for Shizuku, and answers Shizuku's own question."""
-    tap("Use Shizuku")
+    reach("Use Shizuku")
     until(lambda: find("Allow all the time"), "Shizuku asks whether Sanguine may use it")
     tap(words)
 
@@ -781,7 +779,8 @@ def shizuku_setup():
         show("Open Shizuku")
     finally:
         sh(f"kill -CONT $({service}); true")
-    until(lambda: find("Gray for single apps"), "once the service comes, the app uses it by itself")
+    show("Gray for single apps")
+    check(True, "once the service comes, the app uses it by itself")
 
 
 def shades(frames):
@@ -814,11 +813,14 @@ def shizuku_warmth():
     check(off < 0.06, f"no frame lost the gray (off by {off:.2f} at most)")
     check(before[WARMTH] is None, "nobody ever set a warmth on this phone")
     true_color(before)
+    if one_warmth:
+        # Gray shows no warmth on this phone, so it never blinks for one.
+        return
     pick("Lamp")
     until(lambda: shows(WARMTH="2596", GRAY="1"), "Lamp is on again")
     time.sleep(4)
     shizuku(False)
-    until(lambda: find("Open Shizuku"), "the app sees that Shizuku stopped")
+    show("Open Shizuku")
     _, off = off_gray("Newsprint", white)
     check(off > 0.12, f"without Shizuku the gray blinks, so this check can see it (off by {off:.2f})")
     true_color(before)
@@ -838,7 +840,7 @@ def is_gray_at(gray, white):
 
 def drag(percent):
     """Drags the first gray level on the screen from the middle of its bar, and answers where it went."""
-    (left, y), (right, _) = wait_for("Less gray"), wait_for("More gray")
+    (left, y), (right, _) = show("Less gray", up=True), wait_for("More gray")
     # Half a button and the gap, 34 dp of 420 dpi.
     left, right = left + 89, right - 89
     sh(f"input swipe {(left + right) // 2} {y} {round(left + (right - left) * percent / 100)} {y} 400")
@@ -858,6 +860,41 @@ def steps_without_a_flash():
         sh("settings put global animator_duration_scale 1")
     check(min(seen) < seen[0], f"Candle's chip goes from {seen[0]} to {min(seen)} percent off gray and back")
     check(max(seen) <= seen[0] + 3, f"no frame on the way has more color than that (at most {max(seen)} percent off gray)")
+
+
+def shizuku_one_warmth():
+    """A warmth on a phone where only Shizuku can show another one."""
+    if not one_warmth:
+        return print("  skipped: this emulator takes a new warmth from an app")
+    before = with_shizuku()
+    pick("Lamp")
+    until(lambda: shows(WARMTH="2596", NIGHT="1"), "Lamp is on, with its own warmth")
+    check(not find(ANDROIDS_WARMTH), "the app says nothing about Android's own warmth")
+
+    shizuku(False)
+    wait_for(ANDROIDS_WARMTH)
+    pick("Newsprint")
+    until(lambda: shows(WARMTH="2596", NIGHT="0"), "without Shizuku, Newsprint is plain, because Lamp's warmth is too warm for it")
+    settled()
+    white = color("True color")
+    check(near(white, [100, 100, 100]), f"white is {white} percent")
+    pick("True color", keep=False)
+    until(lambda: state() == before | {WARMTH: "2596"}, "True color puts back all that needs no Shizuku")
+    show("Part of the last look is still on")
+    reboot()
+    pick("Newsprint")
+    until(lambda: shows(WARMTH="2596", NIGHT="0"), "after a restart, the warmth still waits")
+
+    shizuku(True)
+    until(lambda: shows(WARMTH="4082", NIGHT="1"), "once Shizuku runs, the look gets its own warmth by itself", 20)
+    settled()
+    white = color("True color")
+    check(near(white, [100, 86, 72]), f"and shows it: white is {white} percent")
+    true_color(before)
+    sh(f"settings put secure {NIGHT} 1")
+    time.sleep(4)
+    white = color("True color")
+    check(near(white, [100, 75, 51]), f"your own Night Light has Android's 2850 K again: white is {white} percent")
 
 
 def shizuku_gray():
@@ -889,7 +926,7 @@ def shizuku_gray():
     reboot()
     until(lambda: not lent()[0], "a restart ends the level")
     open_app()
-    until(lambda: find("Open Shizuku"), "without Shizuku, the app says what it could add")
+    show("Open Shizuku")
     check(settled()[GRAY] == "1", "70 percent is nearer to all gray, so the look has that until then")
     # Without a level of 100 first, Android's first level after a restart turns the screen black.
     whites = shades(record(chip("True color"), 12, lambda: shizuku(True)))
@@ -932,12 +969,12 @@ def shizuku_trial_put_back():
 
     if rate() <= 60:
         return print("  not checked: this emulator's screen has nothing above 60 Hz")
-    tap("Hold 60 Hz")
+    reach("Hold 60 Hz")
     asks("the first 60 Hz asks")
     until(lambda: (state(), lent()) == none, "without an answer, all of it goes back", 20)
     asks_nothing("Newsprint", 100)
     true_color(before)
-    tap("Hold 60 Hz")
+    reach("Hold 60 Hz")
     pick("Newsprint", keep=False)
     asks("60 Hz that you turn on in True color asks with the next look")
     tap("Go back")
@@ -956,16 +993,6 @@ def colorful(white):
     return round(max(max(b) - min(b) for b in bars))
 
 
-def show_in_list(words):
-    """Scrolls the open list down to an app, or to the gray level of the first one that has any."""
-    for _ in range(12):
-        if spot := find(words):
-            return spot
-        sh("input swipe 540 1800 540 1200 300")
-        time.sleep(0.8)
-    check(False, f"the list has {words}")
-
-
 def shizuku_apps():
     before = with_shizuku()
     pick("Dusk")
@@ -977,19 +1004,18 @@ def shizuku_apps():
     check(had > 60, f"Android's Settings has colors, up to {had} percent from gray")
 
     open_app()
-    tap("Gray for single apps")
-    show_in_list("Settings")
-    tap("Settings")
+    reach("Gray for single apps")
+    reach("Settings")
     until(lambda: find("Gray at 100 percent"), "Settings starts all gray")
     until(lambda: lent()[1] == {SETTINGS: 0}, "Android has the level for Settings alone")
     has = colorful(white)
     check(has < 10, f"Settings is gray now, at most {has} percent off")
     open_app()
-    show_in_list("More gray")
+    show("More gray")
     level = drag(40)
     until(lambda: lent()[1] == {SETTINGS: 100 - level}, "the level goes to Android")
     tap("Done")
-    until(lambda: find(f"Settings at {level} percent"), "the app names the gray apps")
+    show(f"Settings at {level} percent")
     is_gray_at(0, white)
 
     reboot()
@@ -997,7 +1023,7 @@ def shizuku_apps():
     has = colorful(white)
     check(has > 60, f"Settings has its colors again, up to {has} percent from gray")
     open_app()
-    until(lambda: find("Open Shizuku"), "the app says that this needs Shizuku")
+    show("Open Shizuku")
     close_app()
     shizuku(True)
     until(lambda: lent()[1] == {SETTINGS: 100 - level}, "once Shizuku runs, the gray of Settings is back by itself", 20)
@@ -1006,9 +1032,8 @@ def shizuku_apps():
     until(lambda: lent() == (False, {}), "True color ends the gray of single apps")
     pick("Dusk")
     until(lambda: lent()[1] == {SETTINGS: 100 - level}, "the next look brings it back")
-    tap("Gray for single apps")
-    show_in_list("Settings")
-    tap("Settings")
+    reach("Gray for single apps")
+    reach("Settings")
     until(lambda: lent()[1] == {}, "Settings is off the list")
     tap("Done")
     true_color(before)
@@ -1025,7 +1050,7 @@ def shizuku_rate():
     if fast <= 60:
         return print("  skipped: this emulator's screen has nothing above 60 Hz")
     pick("Lamp")
-    tap("Hold 60 Hz")
+    reach("Hold 60 Hz")
     until(lambda: find("Keep this look?"), "the first 60 Hz asks")
     tap("Keep")
     until(lambda: shows(PEAK="60.0", LOW="60.0"), "both refresh settings are at 60")
@@ -1041,7 +1066,8 @@ def shizuku_rate():
     shizuku(False)
     pick("True color", keep=False)
     until(lambda: state() == before | {PEAK: "60.0", LOW: "60.0"}, "without Shizuku, True color puts back all but the refresh rate")
-    until(lambda: any("Set the refresh rate again too" in words for words, _ in nodes()), "the app says how to undo that by hand")
+    show("Pick True color before you uninstall Sanguine")
+    check(any("Set the refresh rate again too" in words for words, _, _ in nodes()), "the app says how to undo that by hand")
     reboot()
     check(shows(PEAK="60.0", LOW="60.0"), "a restart keeps the refresh rate")
     shizuku(True)
@@ -1066,8 +1092,7 @@ def shizuku_rate_unavailable():
         close_app()
         kill()
         open_app()
-        until(lambda: find("Hold 60 Hz is not available"), "the app says that this phone has a refresh setting of its own")
-        tap("Hold 60 Hz is not available")
+        reach("Hold 60 Hz is not available")
         time.sleep(1)
         check(settled() == look, "a tap there changes nothing")
         true_color(before)
@@ -1081,21 +1106,21 @@ def shizuku_fallback():
     until(lambda: find("Gray at 50 percent"), "Dusk is half gray")
     fast = rate() > 60
     if fast:
-        tap("Hold 60 Hz")
+        reach("Hold 60 Hz")
         tap("Keep")
         until(lambda: shows(PEAK="60.0", LOW="60.0"), "it holds 60 Hz")
     look, levels = settled(), lent()
-    held = {PEAK: look[PEAK], LOW: look[LOW]}
+    held = {k: look[k] for k in [PEAK, LOW, *([WARMTH] if one_warmth else [])]}
 
     shizuku(False)
-    until(lambda: find("Open Shizuku"), "the app sees that Shizuku stopped")
+    show("Open Shizuku")
     check(settled() == look and lent() == levels, "the look stays as it is")
     pick("Lamp")
     until(lambda: shows(GRAY="1"), "a look without Shizuku still works")
-    check(all(state()[k] == v for k, v in held.items()), "and leaves the refresh rate, which it could not put back")
+    check(all(state()[k] == v for k, v in held.items()), "and leaves what it could not put back")
     pick("True color", keep=False)
     until(lambda: state() == before | held, "True color puts back all that needs no Shizuku")
-    until(lambda: any(words.startswith("Part of the last look is still on") for words, _ in nodes()), "and the app says that a part waits")
+    show("Part of the last look is still on")
     close_app()
     shizuku(True)
     until(lambda: state() == before and lent() == (False, {}), "once Shizuku runs, the rest goes back with the app closed", 20)
@@ -1107,16 +1132,71 @@ def shizuku_fallback():
     # With all that Shizuku adds, a look takes about 100 ms from its first note.
     for stop in range(0, 100, 20):
         open_app()
-        x, y = wait_for("Dusk")
+        x, y = show("Dusk", up=True)
         sh(tap_and_kill(x, y, stop, "shizuku_server"))
-        until(lambda: find("Open Shizuku"), f"Shizuku stops {stop} ms into Dusk")
-        check(settled()[GRAY] == "0", "without it, half gray is no gray")
+        show("Open Shizuku")
+        check(settled()[GRAY] == "0", f"Shizuku stops {stop} ms into Dusk, and without it half gray is no gray")
         shizuku(True)
         until(lambda: (settled(), lent()) == (look, levels), "once Shizuku runs, the look is whole", 20)
         true_color(before)
         until(lambda: lent() == (False, {}), "True color ends the gray level too")
     cut = int(sh("logcat -d -s Sanguine | grep -c 'Shizuku stopped during'; true"))
     check(cut > 0, f"{cut} of 5 stops cut off a step of the look")
+
+
+def shizuku_schedule():
+    """The looks of the schedule with what Shizuku adds, with the app closed or not running."""
+    before = with_shizuku()
+    if stages:
+        # As in `schedule`: only then does an Extra dim that a restart turns off look as before.
+        dim_in_settings(SWITCH, 300, 700, SWITCH)
+        before = settled()
+    fast = rate() > 60
+    set_clock(today("18:00:00"))
+    looks = {}
+    for mode in ["Newsprint", "Lamp", "Candle"]:
+        pick(mode)
+        looks[mode] = settled()
+    true_color(before)
+    reach("Schedule")
+    until(lambda: state() == looks["Newsprint"], "the schedule shows Newsprint")
+    pick("True color", keep=False)
+    until(lambda: state() == before, "True color is on")
+    if fast:
+        reach("Hold 60 Hz")
+    close_app()
+    set_clock(today("19:30:00"))
+    until(lambda: state() == looks["Lamp"], "Lamp comes by itself, without the 60 Hz that nobody has kept", 20)
+    if fast:
+        open_app()
+        show("Pick Lamp again to try it with 60 Hz")
+        reach("Lamp", up=True)
+        tap("Keep")
+        for mode in looks:
+            looks[mode] |= {PEAK: "60.0", LOW: "60.0"}
+        until(lambda: state() == looks["Lamp"], "a pick asks, and then Lamp holds 60 Hz")
+    pick("Lamp")
+    tap("Less gray")
+    tap("Keep")
+    until(lambda: find("Gray at 95 percent") and lent()[0], "you keep Lamp at 95 percent gray")
+    lamp = (settled(), lent())
+    close_app()
+    kill()
+    set_clock(today("22:30:00"))
+    until(lambda: (state(), lent()) == (looks["Candle"], (False, {})), "a new clock changes the look to Candle, with all of its gray", 20)
+    set_clock(today("18:59:30"))
+    until(lambda: state() == looks["Newsprint"], "and to Newsprint", 20)
+    kill()
+    until(lambda: (state(), lent()) == lamp, "an alarm changes the look to Lamp at 95 percent gray", 90)
+    # As in `schedule`: a restart with the clock ahead keeps Android from saying which app is in front.
+    set_clock(int(time.time()))
+    reboot()
+    until(lambda: alarms() == 2, "the restart has set the alarms again", 60)
+    shizuku(True)
+    set_clock(today("19:30:00"))
+    until(lambda: (state(), lent()) == lamp, "after a restart, Lamp is whole again once Shizuku runs", 60)
+    true_color(before)
+    check(lent() == (False, {}), "Android has no gray level any more")
 
 
 def shizuku_stops():
@@ -1127,12 +1207,11 @@ def shizuku_stops():
     pick("Dusk")
     until(lambda: find("Gray at 50 percent"), "Dusk is half gray")
     if rate() > 60:
-        tap("Hold 60 Hz")
+        reach("Hold 60 Hz")
         tap("Keep")
         until(lambda: shows(PEAK="60.0", LOW="60.0"), "it holds 60 Hz")
-    tap("Gray for single apps")
-    show_in_list("Settings")
-    tap("Settings")
+    reach("Gray for single apps")
+    reach("Settings")
     until(lambda: lent()[1] != {}, "Settings is gray")
     tap("Done")
     both = lambda: (settled(), lent())
@@ -1567,12 +1646,14 @@ ALL = {
 LENT = {
     "shizuku-setup": shizuku_setup,
     "shizuku-warmth": shizuku_warmth,
+    "shizuku-one-warmth": shizuku_one_warmth,
     "shizuku-gray": shizuku_gray,
     "shizuku-apps": shizuku_apps,
     "shizuku-trial-put-back": shizuku_trial_put_back,
     "shizuku-rate": shizuku_rate,
     "shizuku-rate-unavailable": shizuku_rate_unavailable,
     "shizuku-fallback": shizuku_fallback,
+    "shizuku-schedule": shizuku_schedule,
     "shizuku-stops": shizuku_stops,
 }
 

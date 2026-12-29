@@ -114,14 +114,16 @@ The screen's colors, Night Shift, the theme, dithering and the evenness correcti
 
 ## Android
 
-The Android app needs Android 10 or later and a 64-bit ARM phone. There is no download yet, so build it with `tools/android-app.sh` and install it with `adb install out/sanguine.apk`. The app then needs one permission. If the phone has [Shizuku](#with-shizuku), the app gets the permission through it, and you need no computer. Without Shizuku, run this line once, on a computer that the phone is connected to:
+The Android app needs Android 10 or later and a 64-bit ARM phone. The [setup page](https://sanguine.vinspee.me/android/) installs it over USB from Chrome or Edge on a computer, and gives it the one permission that it needs.
+
+To do the same by hand, turn on USB debugging on the phone, connect it, and download [sanguine.apk](https://github.com/VinSpee/sanguine/releases/latest/download/sanguine.apk). Then run these two lines in the folder with the file:
 
 ```sh
 adb install sanguine.apk
 adb shell pm grant me.vinspee.sanguine android.permission.WRITE_SECURE_SETTINGS
 ```
 
-The permission stays through updates and ends when you uninstall the app. You can also open `sanguine.apk` on the phone itself, but no mode works until a computer has given the permission. Until then, the app names the setup page and shows the `adb shell` line, with a button to send either to your computer.
+The permission stays through updates and ends when you uninstall the app. You can also open `sanguine.apk` on the phone itself, but no mode works until the app has the permission. [Shizuku](#with-shizuku) can give it, and on Android 11 or later that takes no computer. Until then, the app names each way. A button sends the setup page's link or the `adb shell` line to your computer.
 
 From 2027, Google extends [a check of app developers](https://developer.android.com/blog/posts/android-developer-verification-2027) to every way of installing on phones that it certifies. Sanguine is not registered for it. To install or update Sanguine by opening the file, you then need [Google's advanced flow](https://support.google.com/android/answer/17588095), which has a 24-hour wait. The setup page and the two lines above do not need it.
 
@@ -181,13 +183,13 @@ The schedule and the apps left alone use these colors too. The first look made w
 - any gray level for a mode. Dusk starts at 50 percent. This needs Android 12 or later.
 - a steady 60 Hz while a mode is on, on a screen that can go faster.
 - gray for single apps while a mode is on. An app can be grayer than the mode, not less gray. This needs Android 12 or later.
-- a change of warmth with no blink.
+- a change of warmth with no blink, also on a phone without a choice of screen colors.
 
 On a rooted phone where Sanguine uses root, a mode has its exact gray and warmth already. Shizuku then adds only the steady 60 Hz and the gray for single apps.
 
 The first level between no gray and all gray, and the first 60 Hz, ask "Keep this look?" too. If you do not keep it, the mode has the gray from before at its next pick, and 60 Hz is off again. The schedule brings a mode without a part that you have not kept yet, and the app says when a new pick would add one.
 
-Shizuku stops when the phone restarts, and so do the gray levels. Sanguine then uses what it can do alone, and brings the levels back when Shizuku runs again. What only Shizuku can undo waits for it too: if you pick True color while it is stopped, the app says what is still on and puts it back once Shizuku runs.
+Shizuku stops when the phone restarts, and so do the gray levels. Sanguine then uses what it can do alone, and brings the levels back when Shizuku runs again. What only Shizuku can undo waits for it too: if you pick True color while it is stopped, the app says that a part is still on and puts it back once Shizuku runs. On a phone without a choice of screen colors, that part includes the warmth of Night Light.
 
 - Some makers keep the refresh rate in a setting of their own. Sanguine looks for one, and does not offer 60 Hz on such a phone.
 - Shizuku works for the main user of the phone only.
@@ -195,11 +197,11 @@ Shizuku stops when the phone restarts, and so do the gray levels. Sanguine then 
 ## Work on it
 
 ```sh
-tools/blood.sh check core app        # compile
-tools/blood.sh test core --release   # tests, which never touch the screen
+tools/blood.sh check core app       # compile
+tools/blood.sh test core --release  # tests, which never touch the screen
 tools/prove.sh ~/Applications/Sanguine.app
-tools/dmg.sh                         # builds out/Sanguine.dmg
-tools/android-app.sh                 # builds out/sanguine.apk
+tools/dmg.sh                        # builds out/Sanguine.dmg
+tools/android-app.sh                # builds out/sanguine.apk
 ```
 
 `tools/prove.sh` changes the colors of the real screen and ends the app in several ways. It checks Night Shift, the theme, the comfort switches and the note itself; watch the screen for the colors.

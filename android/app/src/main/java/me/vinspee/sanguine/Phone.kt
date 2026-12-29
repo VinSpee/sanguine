@@ -12,6 +12,7 @@ import android.hardware.display.DisplayManager
 import android.os.Build
 import android.os.Bundle
 import android.os.DeadObjectException
+import android.os.PowerManager
 import android.os.SystemClock
 import android.provider.Settings
 import android.system.Os
@@ -47,6 +48,9 @@ class Phone(private val context: Context) {
     /** What this run wrote to the settings that it cannot read. */
     private val sent = mutableMapOf<String, Int>()
 
+    private val usage = Front.isAllowed(context)
+    private val front = if (usage) Front.app(context) else ""
+
     /** The warmth that this run last showed as the shell user, and null once it wrote one in the plain way. */
     private var shown: Int? = null
 
@@ -73,7 +77,7 @@ class Phone(private val context: Context) {
         for (name in levels.keys()) if (name != SCREEN) tones.put(JSONObject().put("app", name).put("gray", levels.getInt(name)))
         return JSONObject()
             .put("granted", granted)
-            .put("stages", JSONObject().put("night", night() ?: JSONObject.NULL).put("dim", DIM ?: JSONObject.NULL))
+            .put("stages", STAGES)
             .put("values", values)
             .put("turned", turned() ?: JSONObject.NULL)
             .put("stale", !themed && stale())
@@ -93,24 +97,6 @@ class Phone(private val context: Context) {
             .put("limited", !power.isIgnoringBatteryOptimizations(context.packageName))
             .put("app", app)
             .toString().toByteArray()
-    }
-
-    /**
-     * Night Light is reported to turn the screen black on Samsung phones with Android 16, whatever the phone says
-     * it has. Without color modes, Sanguine leaves the warmth that the person set: see `NightLight.fixed`.
-     */
-    private fun night(): JSONObject? {
-        if (!has("config_nightDisplayAvailable") || Build.MANUFACTURER.equals("samsung", true)) return null
-        var low = int("config_nightDisplayColorTemperatureMin") ?: return null
-        var high = int("config_nightDisplayColorTemperatureMax") ?: return null
-        val c = numbers("config_nightDisplayColorTemperatureCoefficientsNative", 9) ?: return null
-        if (system("config_availableColorModes", "array", 0) { getIntArray(it).size } == 0) {
-            val own = read(WARMTH)?.toIntOrNull() ?: int("config_nightDisplayColorTemperatureDefault") ?: return null
-            low = own.coerceIn(low, high)
-            high = low
-        }
-        return JSONObject().put("low", low).put("high", high)
-            .put("red", curve(c.subList(0, 3))).put("green", curve(c.subList(3, 6))).put("blue", curve(c.subList(6, 9)))
     }
 
     private fun read(key: String): String? = Settings.Secure.getString(resolver, key)
@@ -395,9 +381,10 @@ class Phone(private val context: Context) {
             if (!has("config_nightDisplayAvailable") || Build.MANUFACTURER.equals("samsung", true)) return null
             val low = int("config_nightDisplayColorTemperatureMin") ?: return null
             val high = int("config_nightDisplayColorTemperatureMax") ?: return null
-            val c = numbers("config_nightDisplayColorTemperatureCoefficients", 9) ?: return null
+            val c = numbers("config_nightDisplayColorTemperatureCoefficientsNative", 9) ?: return null
             val usual = int("config_nightDisplayColorTemperatureDefault") ?: return null
-            return JSONObject().put("low", low).put("high", high).put("usual", usual)
+            val fixed = system("config_availableColorModes", "array", 0) { getIntArray(it).size } == 0
+            return JSONObject().put("low", low).put("high", high).put("usual", usual).put("fixed", fixed)
                 .put("red", curve(c.subList(0, 3))).put("green", curve(c.subList(3, 6))).put("blue", curve(c.subList(6, 9)))
         }
 

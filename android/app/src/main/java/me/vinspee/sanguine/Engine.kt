@@ -58,6 +58,7 @@ object Engine {
         val app = context.applicationContext
         worker.post {
             val (report, last) = run(app, code, value, about)
+            if (last.getString("act") == "rest") setAlarms(app, if (last.isNull("alarm")) null else last.getLong("alarm"))
             main.post {
                 screen?.invoke(report)
                 tile?.invoke(last)

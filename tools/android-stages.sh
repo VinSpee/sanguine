@@ -4,7 +4,7 @@
 # Play, and the flag -writable-system or the root manager of tools/android-root.sh.
 #
 #     tools/android-stages.sh emulator-5554             a phone with a choice of screen colors
-#     tools/android-stages.sh emulator-5554 one-warmth  a phone without, where Sanguine writes no warmth
+#     tools/android-stages.sh emulator-5554 one-warmth  a phone without, where only Shizuku can change the warmth
 set -eu
 cd "$(dirname "$0")/.."
 serial=$1
