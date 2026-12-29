@@ -796,10 +796,9 @@ def off_gray(mode, white):
     frames = record(chip("Candle"), 6, lambda: (time.sleep(1.5), pick(mode, keep=False)))
     after = color("True color")
     # Android fades from one warmth to the next, so each frame's own white is somewhere between the two.
-    shades = [percents(frames[i : i + 3]) for i in range(0, len(frames), 3)]
     low = [min(e[i] / e[0] for e in (white, after)) for i in range(3)]
     high = [max(e[i] / e[0] for e in (white, after)) for i in range(3)]
-    return after, max(max(low[i] - f[i] / max(f[0], 1), f[i] / max(f[0], 1) - high[i]) for f in shades for i in (1, 2))
+    return after, max(max(low[i] - f[i] / max(f[0], 1), f[i] / max(f[0], 1) - high[i]) for f in shades(frames) for i in (1, 2))
 
 
 def shizuku_warmth():
@@ -813,6 +812,11 @@ def shizuku_warmth():
     until(lambda: shows(WARMTH="2596", GRAY="1"), "Lamp changes the warmth")
     check(near(white, [100, 72, 46]), f"the new warmth is on the screen: white is {white} percent")
     check(off < 0.06, f"no frame lost the gray (off by {off:.2f} at most)")
+    check(before[WARMTH] is None, "nobody ever set a warmth on this phone")
+    true_color(before)
+    pick("Lamp")
+    until(lambda: shows(WARMTH="2596", GRAY="1"), "Lamp is on again")
+    time.sleep(4)
     shizuku(False)
     until(lambda: find("Open Shizuku"), "the app sees that Shizuku stopped")
     _, off = off_gray("Newsprint", white)
@@ -842,6 +846,20 @@ def drag(percent):
     return next(n for n in range(percent - 1, percent + 2) if find(f"Gray at {n} percent"))
 
 
+def steps_without_a_flash():
+    """Steps the gray up and down with Android's animations off. A flash of full color between two levels lasts
+    one frame, and a record has about one in three of those, so this takes 16 steps."""
+    view, (up, y), (down, _) = chip("Candle"), still("More gray"), still("Less gray")
+    steps = f"sleep 1; for i in 1 2 3 4 5 6 7 8; do input tap {up} {y}; sleep 0.4; input tap {down} {y}; sleep 0.4; done"
+    sh("settings put global animator_duration_scale 0")
+    try:
+        seen = [max(s) - min(s) for s in shades(record(view, 12, lambda: sh(steps)))]
+    finally:
+        sh("settings put global animator_duration_scale 1")
+    check(min(seen) < seen[0], f"Candle's chip goes from {seen[0]} to {min(seen)} percent off gray and back")
+    check(max(seen) <= seen[0] + 3, f"no frame on the way has more color than that (at most {max(seen)} percent off gray)")
+
+
 def shizuku_gray():
     before = with_shizuku()
     pick("Lamp")
@@ -855,6 +873,8 @@ def shizuku_gray():
     is_gray_at(50, white)
     tap("More gray")
     until(lambda: find("Gray at 55 percent"), "a step more is 55 percent")
+    is_gray_at(55, white)
+    steps_without_a_flash()
     is_gray_at(drag(20), white)
     is_gray_at(drag(0), white)
     is_gray_at(drag(100), white)
@@ -872,14 +892,58 @@ def shizuku_gray():
     until(lambda: find("Open Shizuku"), "without Shizuku, the app says what it could add")
     check(settled()[GRAY] == "1", "70 percent is nearer to all gray, so the look has that until then")
     # Without a level of 100 first, Android's first level after a restart turns the screen black.
-    whites = record(chip("True color"), 12, lambda: shizuku(True))
+    whites = shades(record(chip("True color"), 12, lambda: shizuku(True)))
     until(lambda: lent()[0], "once Shizuku runs, the level is back by itself")
-    darkest = min(percents(whites[i : i + 3])[0] for i in range(0, len(whites), 3))
+    darkest = min(w[0] for w in whites)
     check(darkest > 90, f"white never went below {darkest} percent on the way")
     is_gray_at(level, white)
     check(settled() == look, "the look is as it was before the restart")
     true_color(before)
     check(lent() == (False, {}), "Android has no gray level any more")
+
+
+def shizuku_trial_put_back():
+    before = with_shizuku()
+    none = (before, (False, {}))
+
+    def asks(what):
+        until(lambda: find("Keep this look?"), what)
+        check((state(), lent()) != none, "it is on while it asks")
+
+    def asks_nothing(mode, gray):
+        pick(mode, keep=False)
+        until(lambda: find(f"Gray at {gray} percent"), f"{mode} is at {gray} percent, which you kept")
+        look = settled()
+        check(look != before and look[PEAK] == before[PEAK] and not lent()[0], "it has no part gray and no 60 Hz")
+        check(not find("Keep this look?"), "and asks nothing")
+
+    pick("Lamp")
+    settled()
+    tap("Less gray")
+    asks("the first part gray asks")
+    until(lambda: (state(), lent()) == none, "without an answer, all of it goes back", 20)
+    asks_nothing("Lamp", 100)
+    drag(0)
+    tap("More gray")
+    asks("the first part gray asks again")
+    tap("Go back")
+    until(lambda: (state(), lent()) == none, "Go back puts all of it back")
+    asks_nothing("Lamp", 0)
+
+    if rate() <= 60:
+        return print("  not checked: this emulator's screen has nothing above 60 Hz")
+    tap("Hold 60 Hz")
+    asks("the first 60 Hz asks")
+    until(lambda: (state(), lent()) == none, "without an answer, all of it goes back", 20)
+    asks_nothing("Newsprint", 100)
+    true_color(before)
+    tap("Hold 60 Hz")
+    pick("Newsprint", keep=False)
+    asks("60 Hz that you turn on in True color asks with the next look")
+    tap("Go back")
+    until(lambda: (state(), lent()) == none, "Go back puts all of it back")
+    asks_nothing("Newsprint", 100)
+    true_color(before)
 
 
 def colorful(white):
@@ -1505,6 +1569,7 @@ LENT = {
     "shizuku-warmth": shizuku_warmth,
     "shizuku-gray": shizuku_gray,
     "shizuku-apps": shizuku_apps,
+    "shizuku-trial-put-back": shizuku_trial_put_back,
     "shizuku-rate": shizuku_rate,
     "shizuku-rate-unavailable": shizuku_rate_unavailable,
     "shizuku-fallback": shizuku_fallback,

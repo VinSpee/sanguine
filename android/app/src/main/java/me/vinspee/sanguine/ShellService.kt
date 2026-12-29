@@ -28,16 +28,11 @@ class ShellService : IShell.Stub() {
 
     /**
      * Android takes the lowest level that any caller gave an app, so Sanguine gives its own name and takes
-     * nothing away from another one. For the whole screen, the first level after a restart turns it black
-     * unless it is 100. Android fades to a level over seconds, so a 100 right before each one shows nothing.
+     * nothing away from another one.
      */
     override fun setLevel(app: String?, level: Int) {
-        if (app != null) {
-            run("cmd", "color_display", "set-layer-saturation", "$level", BuildConfig.APPLICATION_ID, app)
-            return
-        }
-        run("cmd", "color_display", "set-saturation", "100")
-        if (level != 100) run("cmd", "color_display", "set-saturation", "$level")
+        if (app != null) run("cmd", "color_display", "set-layer-saturation", "$level", BuildConfig.APPLICATION_ID, app)
+        else run("cmd", "color_display", "set-saturation", "$level")
     }
 
     override fun setRate(name: String, hz: String?) {

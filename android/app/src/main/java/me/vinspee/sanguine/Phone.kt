@@ -16,6 +16,7 @@ import android.os.SystemClock
 import android.provider.Settings
 import android.system.Os
 import android.system.OsConstants
+import android.util.Log
 import android.view.Display
 import java.io.File
 import java.io.FileOutputStream
@@ -79,7 +80,7 @@ class Phone(private val context: Context) {
             .put("shown", shown ?: JSONObject.NULL)
             .put("shizuku", shizuku.first.name)
             .put("tones", tones)
-            .put("rates", shizuku.second?.let { rates(it) } ?: JSONObject.NULL)
+            .put("rates", rates)
             .put("note", text(note) ?: JSONObject.NULL)
             .put("prefs", text(prefs) ?: JSONObject.NULL)
             .put("left", left ?: JSONObject.NULL)
@@ -129,7 +130,7 @@ class Phone(private val context: Context) {
         sent.remove(KEYS[NUMBERS])
         when (KEYS[key]) {
             in HIDDEN -> return setHidden(KEYS[key], checkNotNull(value))
-            LEVEL -> return setLevel(SCREEN, value) { it.setLevel(null, value ?: 100) }
+            LEVEL -> return setScreen(value)
             in RATES -> return setRate(KEYS[key], value)
         }
         val before = read(TURNED)
@@ -179,28 +180,48 @@ class Phone(private val context: Context) {
         }
     }
 
-    /** [SCREEN] or an app, and what Sanguine asked for since the phone started. A restart forgets every level. */
-    private fun levels(): JSONObject {
-        val file = text(levels)?.let { JSONObject(it) } ?: return JSONObject()
-        return if (file.getInt("boot") == boot()) file.getJSONObject("levels") else JSONObject()
+    /** What Sanguine asked for since the phone started. A restart forgets every level. */
+    private fun sinceStart(): JSONObject {
+        val boot = Settings.Global.getInt(resolver, Settings.Global.BOOT_COUNT, 0)
+        val file = text(levels)?.let { JSONObject(it) }
+        return if (file?.getInt("boot") == boot) file else JSONObject().put("boot", boot).put("levels", JSONObject())
     }
 
-    private fun boot() = Settings.Global.getInt(resolver, Settings.Global.BOOT_COUNT, 0)
+    /** By app, or [SCREEN]. */
+    private fun levels() = sinceStart().getJSONObject("levels")
+
+    /**
+     * The first level after a restart turns the screen black unless it is 100, which is no gray. Only that
+     * one needs it: with Android's animations off, a 100 before a level flashes in full color.
+     */
+    private fun setScreen(level: Int?) {
+        if (level != null && !sinceStart().has("primed")) {
+            shell { it.setLevel(null, 100) }
+            replace(levels, sinceStart().put("primed", true).toString())
+        }
+        setLevel(SCREEN, level) { it.setLevel(null, level ?: 100) }
+    }
 
     /** The file first says that nobody knows, because a stop can come before or after Android takes the level. */
     private fun setLevel(name: String, value: Int?, ask: (IShell) -> Unit) {
-        val levels = levels()
+        val file = sinceStart()
         for (now in listOf(UNSURE, value)) {
-            replace(this.levels, JSONObject().put("boot", boot()).put("levels", levels.put(name, now)).toString())
+            file.getJSONObject("levels").put(name, now)
+            replace(levels, file.toString())
             if (now == UNSURE) shell(ask)
         }
     }
 
-    private fun rates(shell: IShell): JSONObject? {
-        val names = rateNames ?: runCatching { shell.rateNames().toList() }.getOrNull()?.also { rateNames = it } ?: return null
+    private fun rates(): JSONObject {
+        try {
+            if (rateNames == null && shizuku.second != null) shell { rateNames = it.rateNames().toList() }
+        } catch (e: Exception) {
+            Log.w("Sanguine", "Nobody lists the refresh settings", e)
+        }
+        val names = if (shizuku.second == null) null else rateNames
         val display = context.getSystemService(DisplayManager::class.java).getDisplay(Display.DEFAULT_DISPLAY)
         val top = display.supportedModes.maxOf { it.refreshRate }
-        return JSONObject().put("top", top.roundToInt()).put("names", JSONArray(names))
+        return JSONObject().put("top", top.roundToInt()).put("names", names?.let { JSONArray(it) } ?: JSONObject.NULL)
     }
 
     /**

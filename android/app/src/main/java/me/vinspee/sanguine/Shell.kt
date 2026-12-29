@@ -21,21 +21,27 @@ import rikka.shizuku.ShizukuProvider
 /** Shizuku lends Sanguine the rights of Android's shell user, while it runs and the person lets it. */
 object Shell {
     /** The names are those of `Shizuku` in `core/phone_app.blood`. */
-    enum class State { Missing, Stopped, Unasked, Denied, Ready }
+    enum class State { Unavailable, Missing, Stopped, Unasked, Denied, Ready }
 
     private val args = Shizuku.UserServiceArgs(ComponentName(BuildConfig.APPLICATION_ID, ShellService::class.java.name))
         .daemon(false).processNameSuffix("shell").version(BuildConfig.VERSION_CODE)
 
     @Volatile private var service: IShell? = null
 
-    /** The Shizuku that was last asked for the service, and what opens when the service comes. */
+    /** The Shizuku that was last asked for the service, when, and what opens when the service comes. */
     private var asked: IBinder? = null
+    private var askedAt = 0L
     @Volatile private var bound = CountDownLatch(0)
+
+    /** No run waits for the service any more, so its arrival wakes the app. */
+    @Volatile private var late = false
+    private var wake = {}
 
     private val connection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName, binder: IBinder) {
             service = IShell.Stub.asInterface(binder)
             bound.countDown()
+            if (late) wake()
         }
 
         override fun onServiceDisconnected(name: ComponentName) {
@@ -54,7 +60,7 @@ object Shell {
     private fun state(context: Context): State = try {
         when {
             // Shizuku acts for the phone's first user only.
-            Process.myUid() / 100_000 != 0 -> State.Missing
+            Process.myUid() / 100_000 != 0 -> State.Unavailable
             !Shizuku.pingBinder() -> if (installed(context)) State.Stopped else State.Missing
             Shizuku.isPreV11() -> State.Missing
             Shizuku.checkSelfPermission() == PERMISSION_GRANTED -> State.Ready
@@ -77,11 +83,15 @@ object Shell {
 
     private fun bind(): IShell? {
         service = null
-        // A service that did not come in time still answers later, so only the first run waits for it.
         val shizuku = Shizuku.getBinder()
-        val late = shizuku == asked && bound.count == 1L
-        if (!late) bound = CountDownLatch(1)
+        val again = shizuku == asked && bound.count == 1L
+        if (again && SystemClock.elapsedRealtime() - askedAt < START_MILLIS) return service
+        if (!again) {
+            late = false
+            bound = CountDownLatch(1)
+        }
         asked = shizuku
+        askedAt = SystemClock.elapsedRealtime()
         try {
             Shizuku.bindUserService(args, connection)
         } catch (e: RuntimeException) {
@@ -89,8 +99,7 @@ object Shell {
             asked = null
             return null
         }
-        val start = SystemClock.elapsedRealtime()
-        if (!late && bound.await(BIND_MILLIS, TimeUnit.MILLISECONDS)) Log.i("Sanguine", "The shell service took ${SystemClock.elapsedRealtime() - start} ms")
+        if (!again && !bound.await(BIND_MILLIS, TimeUnit.MILLISECONDS)) late = true
         return service
     }
 
@@ -100,16 +109,19 @@ object Shell {
             State.Missing -> Intent(Intent.ACTION_VIEW, Uri.parse("https://shizuku.rikka.app/download/"))
             State.Stopped, State.Denied -> activity.packageManager.getLaunchIntentForPackage(ShizukuProvider.MANAGER_APPLICATION_ID)
             State.Unasked -> return Shizuku.requestPermission(0)
-            State.Ready -> null
+            State.Ready, State.Unavailable -> return Engine.ask(activity, Core.WAKE)
         }
         try {
-            if (intent != null) activity.startActivity(intent)
+            activity.startActivity(intent ?: return)
         } catch (e: ActivityNotFoundException) {
             Log.w("Sanguine", "This phone cannot open $intent", e)
         }
     }
 
     private const val BIND_MILLIS = 5000L
+
+    /** Shizuku gives up on a service that has not come after 30 seconds, and starts it again only when asked. */
+    private const val START_MILLIS = 31_000L
 
     /**
      * Shizuku calls this in every app that knows it, when it starts and when the app does. A restart forgets
@@ -119,7 +131,7 @@ object Shell {
         override fun onCreate(): Boolean {
             val app = context!!.applicationContext
             // A broadcast, because Android lets a process with nothing on the screen finish that much.
-            val wake = { app.sendBroadcast(Intent(app, Wake::class.java)) }
+            wake = { app.sendBroadcast(Intent(app, Wake::class.java)) }
             Shizuku.addBinderReceivedListenerSticky { wake() }
             Shizuku.addBinderDeadListener { wake() }
             Shizuku.addRequestPermissionResultListener { _, _ -> wake() }
