@@ -208,6 +208,8 @@ def record(view, seconds=1, during=lambda: None):
     with tempfile.TemporaryDirectory() as folder:
         film = subprocess.Popen(["adb", "-s", serial, "shell", f"screenrecord --time-limit {seconds} /data/local/tmp/look.mp4"])
         during()
+        if film.poll() is not None:
+            raise SystemExit("FAILED: the record ended before what it was to show")
         if film.wait():
             raise SystemExit("Android did not record its screen")
         adb("pull", "/data/local/tmp/look.mp4", f"{folder}/look.mp4")
@@ -286,7 +288,7 @@ def grant():
     sh(f"cmd statusbar add-tile {TILE}")
     x, y = open_tiles()
     sh(f"input tap {x} {y}")
-    until(lambda: find("Send the link to your computer"), "a tap on the tile opens the setup screen")
+    until(lambda: find("Send the link to your computer") or find("Send the line to your computer"), "a tap on the tile opens the setup screen")
     check(state() == before, "nothing changed without the permission")
     adb("shell", "pm", "grant", APP, "android.permission.WRITE_SECURE_SETTINGS")
     until(lambda: find("Newsprint"), "the looks appear by themselves after the grant")
@@ -753,7 +755,7 @@ def shizuku_setup():
     until(lambda: find("Use Shizuku"), "once Shizuku runs, the app sees it by itself")
     let_shizuku("Deny")
     until(lambda: find("Use Shizuku"), "after Deny, the app says that Shizuku asks first")
-    check(find("Send the line to your computer") and not find("Newsprint"), "the way with a computer is still there")
+    check(find("Send the link to your computer") and not find("Newsprint"), "the way with a computer is still there")
     let_shizuku("Allow all the time")
     until(lambda: find("Newsprint"), "the looks appear with no computer")
     granted = sh(f"dumpsys package {APP} | grep 'WRITE_SECURE_SETTINGS: granted'")
@@ -791,13 +793,19 @@ def shades(frames):
 def off_gray(mode, white):
     """Changes only the warmth, by picking `mode` under a white of `white`. Says what white is then, and how far
     from gray the screen was at most on the way, as a part of full color."""
+    # With the whole list in sight the page does not scroll in the record, which looks at one place on the screen.
+    show("True color", up=True)
+    x, y = still(mode)
     # Candle's chip is orange, so one frame without gray shows as a color.
-    frames = record(chip("Candle"), 6, lambda: (time.sleep(1.5), pick(mode, keep=False)))
+    frames = shades(record(chip("Candle"), 6, lambda: (time.sleep(1.5), sh(f"input tap {x} {y}"))))
     after = color("True color")
+    for at, f, e in [("starts", frames[0], white), ("ends", frames[-1], after)]:
+        got, want = ([round(100 * c / max(rgb[0], 1)) for c in rgb] for rgb in (f, e))
+        check(near(got, want, 5), f"the record {at} with this warmth: {got} percent of its red, near {want}")
     # Android fades from one warmth to the next, so each frame's own white is somewhere between the two.
     low = [min(e[i] / e[0] for e in (white, after)) for i in range(3)]
     high = [max(e[i] / e[0] for e in (white, after)) for i in range(3)]
-    return after, max(max(low[i] - f[i] / max(f[0], 1), f[i] / max(f[0], 1) - high[i]) for f in shades(frames) for i in (1, 2))
+    return after, max(max(low[i] - f[i] / max(f[0], 1), f[i] / max(f[0], 1) - high[i]) for f in frames for i in (1, 2))
 
 
 def shizuku_warmth():
@@ -929,8 +937,11 @@ def shizuku_gray():
     show("Open Shizuku")
     check(settled()[GRAY] == "1", "70 percent is nearer to all gray, so the look has that until then")
     # Without a level of 100 first, Android's first level after a restart turns the screen black.
-    whites = shades(record(chip("True color"), 12, lambda: shizuku(True)))
-    until(lambda: lent()[0], "once Shizuku runs, the level is back by itself")
+    def back():
+        shizuku(True)
+        until(lambda: lent()[0], "once Shizuku runs, the level is back by itself", 15)
+
+    whites = shades(record(chip("True color"), 22, back))
     darkest = min(w[0] for w in whites)
     check(darkest > 90, f"white never went below {darkest} percent on the way")
     is_gray_at(level, white)
