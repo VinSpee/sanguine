@@ -1,20 +1,24 @@
 package me.vinspee.sanguine
 
+import android.Manifest.permission.POST_NOTIFICATIONS
 import android.Manifest.permission.WRITE_SECURE_SETTINGS
 import android.app.Activity
 import android.app.StatusBarManager
 import android.app.StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ADDED
 import android.app.StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED
+import android.content.ActivityNotFoundException
 import android.content.ComponentName
 import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.drawable.Icon
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.MessageQueue.OnFileDescriptorEventListener.EVENT_INPUT
 import android.os.ParcelFileDescriptor
+import android.provider.Settings
 import android.view.View
 import android.view.View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
 import android.view.View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
@@ -24,13 +28,16 @@ import android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
 import java.io.FileInputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.text.Collator
 import org.bloodlang.ui.BloodView
+import org.json.JSONArray
 import org.json.JSONObject
 
 /** Holds the screen that Blood draws, and passes its taps on. */
 class MainActivity : Activity() {
     private lateinit var view: BloodView
     private val main = Handler(Looper.getMainLooper())
+    private val thisApp get() = Uri.fromParts("package", packageName, null)
 
     @Suppress("DEPRECATION")
     override fun onCreate(saved: Bundle?) {
@@ -60,6 +67,18 @@ class MainActivity : Activity() {
         val mode = Engine.wanted
         Engine.wanted = null
         if (mode == null) Engine.ask(this, Core.WAKE) else Engine.ask(this, Core.SHOW, mode)
+        Engine.worker.post {
+            val apps = apps().toString().toByteArray()
+            view.post { view.postEvent(APPS, apps) }
+        }
+    }
+
+    /** The other apps that the phone can open, by name. */
+    private fun apps(): JSONArray {
+        val names = packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
+            .associate { it.activityInfo.packageName to it.loadLabel(packageManager).toString() } - packageName
+        val sorted = names.toList().sortedWith(compareBy(Collator.getInstance()) { it.second })
+        return JSONArray(sorted.map { (id, name) -> JSONObject().put("id", id).put("name", name) })
     }
 
     override fun onPause() {
@@ -105,7 +124,7 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun onTap(code: Int, index: Int) {
+    private fun onTap(code: Int, index: Int, app: String) {
         when (code) {
             SEND -> {
                 val line = "adb shell pm grant $packageName $WRITE_SECURE_SETTINGS"
@@ -119,15 +138,29 @@ class MainActivity : Activity() {
                     sendStanding()
                 }
             }
-            else -> Engine.ask(this, code, index)
+            ACCESS -> {
+                val page = Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)
+                try {
+                    startActivity(Intent(page).setData(thisApp))
+                } catch (e: ActivityNotFoundException) {
+                    startActivity(page)
+                }
+            }
+            NOTICES -> if (Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf(POST_NOTIFICATIONS), 0)
+            STAY -> startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).setData(thisApp))
+            else -> Engine.ask(this, code, index, app)
         }
     }
 
     private companion object {
         const val REPORT = 1
         const val HERE = 2
-        const val SEND = 4
-        const val ADD_TILE = 5
+        const val APPS = 3
+        const val SEND = 10
+        const val ADD_TILE = 11
+        const val ACCESS = 12
+        const val NOTICES = 13
+        const val STAY = 14
 
         /** The screen that a tap is for. */
         var open: MainActivity? = null
@@ -139,8 +172,14 @@ class MainActivity : Activity() {
         val taps: Array<ParcelFileDescriptor> by lazy {
             val ends = ParcelFileDescriptor.createPipe()
             Looper.getMainLooper().queue.addOnFileDescriptorEventListener(ends[0].fileDescriptor, EVENT_INPUT) { from, _ ->
-                val tap = ByteArray(2)
-                if (FileInputStream(from).read(tap) == 2) open?.onTap(tap[0].toInt(), tap[1].toInt())
+                // Blood writes each tap in one piece, so the rest of it is there.
+                val stream = FileInputStream(from)
+                val tap = ByteArray(3)
+                if (stream.read(tap) == 3) {
+                    val app = ByteArray(tap[2].toUByte().toInt())
+                    if (app.isNotEmpty()) stream.read(app)
+                    open?.onTap(tap[0].toInt(), tap[1].toInt(), String(app))
+                }
                 EVENT_INPUT
             }
             ends

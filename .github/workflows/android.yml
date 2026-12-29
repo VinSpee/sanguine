@@ -35,7 +35,7 @@ jobs:
             out/blood-*
             ~/.cache/blood
           key: blood-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/blood.sh', 'package.lock') }}
-      - run: tools/blood.sh test core
+      - run: tools/blood.sh test core --release
 
   apk:
     runs-on: macos-26

@@ -8,6 +8,7 @@ import android.content.res.Configuration
 import android.content.res.Resources
 import android.os.Build
 import android.os.Bundle
+import android.os.PowerManager
 import android.os.SystemClock
 import android.provider.Settings
 import android.system.Os
@@ -25,6 +26,7 @@ import org.json.JSONObject
 class Phone(private val context: Context) {
     private val resolver = context.contentResolver
     private val modes = context.getSystemService(UiModeManager::class.java)
+    private val power = context.getSystemService(PowerManager::class.java)
     private val note = File(context.noBackupFilesDir, "note.json")
     private val prefs = File(context.noBackupFilesDir, "prefs.json")
 
@@ -34,10 +36,13 @@ class Phone(private val context: Context) {
     /** What this run wrote to the settings that it cannot read. */
     private val sent = mutableMapOf<String, Int>()
 
+    private val usage = Front.isAllowed(context)
+    private val front = if (usage) Front.app(context) else ""
+
     private val granted get() = context.checkSelfPermission(WRITE_SECURE_SETTINGS) == PERMISSION_GRANTED
 
     /** `Facts` for Blood. [themed] is that this run has already asked Android to take over the theme. */
-    fun report(left: Int?, refused: Int?, themed: Boolean): ByteArray {
+    fun report(left: Int?, refused: Int?, themed: Boolean, app: String): ByteArray {
         val values = JSONArray()
         for (key in KEYS) values.put((if (key in HIDDEN) sent[key] else read(key)?.toIntOrNull()) ?: JSONObject.NULL)
         return JSONObject()
@@ -50,6 +55,11 @@ class Phone(private val context: Context) {
             .put("prefs", text(prefs) ?: JSONObject.NULL)
             .put("left", left ?: JSONObject.NULL)
             .put("refused", refused ?: JSONObject.NULL)
+            .put("now", LocalDateTime.now().toEpochSecond(ZoneOffset.UTC) / 60)
+            .put("usage", usage)
+            .put("front", front)
+            .put("limited", !power.isIgnoringBatteryOptimizations(context.packageName))
+            .put("app", app)
             .toString().toByteArray()
     }
 
