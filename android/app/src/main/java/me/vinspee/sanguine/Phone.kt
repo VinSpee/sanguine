@@ -47,7 +47,7 @@ class Phone(private val context: Context) {
         for (key in KEYS) values.put((if (key in HIDDEN) sent[key] else read(key)?.toIntOrNull()) ?: JSONObject.NULL)
         return JSONObject()
             .put("granted", granted)
-            .put("stages", STAGES)
+            .put("stages", JSONObject().put("night", night() ?: JSONObject.NULL).put("dim", DIM ?: JSONObject.NULL))
             .put("values", values)
             .put("turned", turned() ?: JSONObject.NULL)
             .put("stale", !themed && stale())
@@ -63,6 +63,24 @@ class Phone(private val context: Context) {
             .toString().toByteArray()
     }
 
+    /**
+     * Night Light is reported to turn the screen black on Samsung phones with Android 16, whatever the phone says
+     * it has. Without color modes, Sanguine leaves the warmth that the person set: see `NightLight.fixed`.
+     */
+    private fun night(): JSONObject? {
+        if (!has("config_nightDisplayAvailable") || Build.MANUFACTURER.equals("samsung", true)) return null
+        var low = int("config_nightDisplayColorTemperatureMin") ?: return null
+        var high = int("config_nightDisplayColorTemperatureMax") ?: return null
+        val c = numbers("config_nightDisplayColorTemperatureCoefficientsNative", 9) ?: return null
+        if (system("config_availableColorModes", "array", 0) { getIntArray(it).size } == 0) {
+            val own = read(WARMTH)?.toIntOrNull() ?: int("config_nightDisplayColorTemperatureDefault") ?: return null
+            low = own.coerceIn(low, high)
+            high = low
+        }
+        return JSONObject().put("low", low).put("high", high)
+            .put("red", curve(c.subList(0, 3))).put("green", curve(c.subList(3, 6))).put("blue", curve(c.subList(6, 9)))
+    }
+
     private fun read(key: String): String? = Settings.Secure.getString(resolver, key)
 
     private fun write(key: String, value: String?) {
@@ -76,7 +94,8 @@ class Phone(private val context: Context) {
         write(KEYS[key], value?.toString())
         // Blood asks only for a change. Without this, it would ask for one that Android ignores again and again.
         check(read(KEYS[key]) != old) { "${KEYS[key]} stays $old" }
-        if (KEYS[key] != NIGHT) return
+        // Off and never set are one state to Android, which then notes no time.
+        if (KEYS[key] != NIGHT || (old == "1") == (value == 1)) return
         // Android notes the time a moment after the switch, and would write over the one that goes back.
         val end = SystemClock.elapsedRealtime() + 1000
         while (read(TURNED) == before && SystemClock.elapsedRealtime() < end) SystemClock.sleep(10)
@@ -159,6 +178,7 @@ class Phone(private val context: Context) {
     }
 
     private companion object {
+        const val WARMTH = "night_display_color_temperature"
         const val NIGHT = "night_display_activated"
         const val THEME = "ui_night_mode"
         const val TURNED = "night_display_last_activated_time"
@@ -171,7 +191,7 @@ class Phone(private val context: Context) {
         /** In the order of `KEYS` in `core/phone.blood`. */
         val KEYS = listOf(
             "accessibility_display_daltonizer",
-            "night_display_color_temperature",
+            WARMTH,
             "accessibility_display_daltonizer_enabled",
             NIGHT,
             "reduce_bright_colors_level",
@@ -193,31 +213,23 @@ class Phone(private val context: Context) {
 
         private fun curve(numbers: List<Double>) = JSONObject().put("a", numbers[0]).put("b", numbers[1]).put("c", numbers[2])
 
+        /**
+         * Android has each of these formulas twice. The app reads the one that gives color values, as
+         * `Mode.white` does. The other counts light: 70 percent there is a color value of 86 percent.
+         */
         private fun numbers(name: String, count: Int): List<Double>? =
             system(name, "array", null) { id -> getStringArray(id).mapNotNull { it.toDoubleOrNull() } }?.takeIf { it.size == count }
-
-        /** Night Light is reported to turn the screen black on Samsung phones with Android 16, whatever the phone says it has. */
-        private fun night(): JSONObject? {
-            if (!has("config_nightDisplayAvailable") || Build.MANUFACTURER.equals("samsung", true)) return null
-            val low = int("config_nightDisplayColorTemperatureMin") ?: return null
-            val high = int("config_nightDisplayColorTemperatureMax") ?: return null
-            val c = numbers("config_nightDisplayColorTemperatureCoefficients", 9) ?: return null
-            return JSONObject().put("low", low).put("high", high)
-                .put("red", curve(c.subList(0, 3))).put("green", curve(c.subList(3, 6))).put("blue", curve(c.subList(6, 9)))
-        }
 
         /** Without a display that takes a color matrix, Extra dim's own matrix is all zeros: a black screen. */
         private fun dim(): JSONObject? {
             if (!has("config_reduceBrightColorsAvailable") || !has("config_setColorTransformAccelerated")) return null
             val low = int("config_reduceBrightColorsStrengthMin") ?: return null
             val high = int("config_reduceBrightColorsStrengthMax") ?: return null
-            val c = numbers("config_reduceBrightColorsCoefficients", 3) ?: return null
+            val c = numbers("config_reduceBrightColorsCoefficientsNonlinear", 3) ?: return null
             return JSONObject().put("low", low).put("high", high).put("left", curve(c))
         }
 
-        /** These never change while Android runs. */
-        val STAGES: JSONObject by lazy {
-            JSONObject().put("night", night() ?: JSONObject.NULL).put("dim", dim() ?: JSONObject.NULL)
-        }
+        /** This never changes while Android runs. */
+        val DIM: JSONObject? by lazy { dim() }
     }
 }

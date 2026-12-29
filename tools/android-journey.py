@@ -71,7 +71,7 @@ def shows(**want):
 
 
 def nodes():
-    """The words on the screen, with the middle of each."""
+    """The words on the screen, with the middle of each and whether it is the selected one."""
     run = subprocess.run(["android", "layout", f"--device={serial}", "--no-idle", "--flat", "--full"], capture_output=True, text=True)
     found = []
     # The first call on a new emulator installs a helper there and prints words about that instead.
@@ -79,20 +79,20 @@ def nodes():
         for n in window["content"]:
             words = n.get("content-desc") or n.get("text")
             if words and n.get("center"):
-                found.append((words, json.loads(n["center"])))
+                found.append((words, json.loads(n["center"]), "selected" in str(n.get("state")).lower()))
     return found
 
 
 def find(words):
     """A whole text, or the start of one up to a stop or a comma. "Keep" is not "Keep this look?"."""
-    return next((at for text, at in nodes() if text == words or text.startswith((words + ".", words + ","))), None)
+    return next((at for text, at, _ in nodes() if text == words or text.startswith((words + ".", words + ","))), None)
 
 
 def wait_for(words, seconds=8.0):
     end = time.monotonic() + seconds
     while not (spot := find(words)):
         if time.monotonic() > end:
-            check(False, f'the screen shows "{words}"')
+            check(False, f'the screen shows "{words}" (now {[text for text, _, _ in nodes()]})')
     return spot
 
 
@@ -125,6 +125,10 @@ def reach(words, up=False):
     sh(f"input tap {x} {y}")
 
 
+def row_on(mode):
+    return any(selected and text.startswith(mode + ".") for text, _, selected in nodes())
+
+
 def open_app():
     sh(f"am start -W -n {APP}/.MainActivity")
 
@@ -134,10 +138,11 @@ def close_app():
 
 
 def pick(mode, keep=True):
+    """Keeps the look if the app asks. The app answers a tap after its last write: with the question, or with the mode's row as the one that is on."""
     open_app()
     reach(mode, up=True)
     if keep:
-        time.sleep(0.5)
+        until(lambda: find("Keep this look?") or row_on(mode), f"the app answers a tap on {mode}")
         if find("Keep this look?"):
             tap("Keep")
 
@@ -552,10 +557,17 @@ def warmth_and_dim():
     sh(f"settings put secure {SCHEDULE} 1")
     before = settled()
     check(before[LEVEL] and before[DIM] != "1", f"your own Extra dim is off, at level {before[LEVEL]} from Android's Settings")
-    # From the phone's own formulas, worked out in core/phone_tests.blood.
-    for mode, warmth, white in [("Newsprint", "4082", [100, 86, 72]), ("Lamp", "2596", [100, 72, 46]), ("Dusk", "3022", [100, 76, 54]), ("Candle", "2596", [70, 51, 32])]:
+    # From the phone's own formulas, worked out in core/phone_tests.blood. Without a choice of screen colors
+    # every warm look has the 2850 K that Android starts with, and Newsprint's own white is nearer to none.
+    looks = [("Newsprint", "4082", [100, 86, 72]), ("Lamp", "2596", [100, 72, 46]), ("Dusk", "3022", [100, 76, 54]), ("Candle", "2596", [70, 51, 32])]
+    if one_warmth:
+        looks = [("Newsprint", None, [100, 100, 100]), ("Lamp", None, [100, 75, 51]), ("Dusk", None, [100, 75, 51]), ("Candle", None, [70, 52, 36])]
+        open_app()
+        wait_for("On this phone only Android's own Night Light settings change the warmth")
+    for mode, warmth, white in looks:
         pick(mode)
-        until(lambda: shows(WARMTH=warmth, NIGHT="1", SCHEDULE="0"), f"{mode} sets Night Light to {warmth} K")
+        night = "0" if one_warmth and mode == "Newsprint" else "1"
+        until(lambda: shows(WARMTH=warmth, NIGHT=night, SCHEDULE="0"), f"{mode} sets Night Light's switch to {night} and its warmth to {warmth}")
         settled()
         got = color("True color")
         check(near(got, white), f"{mode}: white is {got} percent, near {white}")
@@ -567,14 +579,14 @@ def warmth_and_dim():
     before = settled()
     check(before[DIM] == "1", "your own Extra dim is on")
     pick("Candle")
-    until(lambda: shows(DIM="1", LEVEL="10"), "Candle dims to its own level")
+    until(lambda: shows(DIM="1", LEVEL="50"), "Candle dims to its own level")
     true_color(before)
 
     pick("Candle")
     settled()
-    dim_in_settings(500)
+    dim_in_settings(600)
     yours = state()[LEVEL]
-    check(yours not in ("10", before[LEVEL]), f"with Candle on, you move Extra dim to {yours} in Android's Settings")
+    check(yours not in ("50", before[LEVEL]), f"with Candle on, you move Extra dim to {yours} in Android's Settings")
     true_color(before | {LEVEL: yours})
 
 
@@ -585,7 +597,7 @@ def dim_in_settings(*acts):
     """Turns Extra dim on or off, or moves it to a place on its slider, as the person does. Only a write by a system app counts as the person's own."""
     sh("am start -W -a android.settings.REDUCE_BRIGHT_COLORS_SETTINGS")
     until(lambda: find("Intensity"), "Android's Extra dim page is open")
-    y = [at for words, at in nodes() if words == "Intensity"][-1][1]
+    y = [at for words, at, _ in nodes() if words == "Intensity"][-1][1]
     for act in acts:
         tap(act) if act == SWITCH else sh(f"input tap {act} {y}")
         time.sleep(0.5)
@@ -613,6 +625,7 @@ if sh("getprop ro.kernel.qemu") != "1" and sh("getprop ro.boot.qemu") != "1":
 rooted = sh("id -u") == "0"
 sh("settings put global hide_error_dialogs 1")  # The dialog of a second crash keeps the crashed app running.
 stages = sh("cmd overlay lookup android android:bool/config_nightDisplayAvailable") == "true"
+one_warmth = "Color mode: -1" in sh("dumpsys color_display")
 for name in sys.argv[2:] or ALL:
     print(name, flush=True)
     began = time.monotonic()

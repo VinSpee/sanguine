@@ -1,0 +1,16 @@
+{
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "esbuild adb.js --bundle --minify --format=esm --target=es2022 --outfile=out/adb.js"
+  },
+  "dependencies": {
+    "@yume-chan/adb": "2.6.4",
+    "@yume-chan/adb-credential-web": "2.1.0",
+    "@yume-chan/adb-daemon-webusb": "2.3.2",
+    "@yume-chan/android-bin": "2.1.0"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
+  }
+}

@@ -99,11 +99,18 @@ The screen's colors, Night Shift, the theme, dithering and the evenness correcti
 
 ## Android
 
-The Android app needs Android 10 or later and a 64-bit ARM phone. There is no download yet, so build it with `tools/android-app.sh` and install it with `adb install out/sanguine.apk`. The app then shows this line. Run it once, on a computer that the phone is connected to:
+The Android app needs Android 10 or later and a 64-bit ARM phone. The [setup page](https://sanguine.vinspee.me/android/) installs it over USB from Chrome or Edge on a computer, and gives it the one permission that it needs.
+
+To do the same by hand, turn on USB debugging on the phone, connect it, and download [sanguine.apk](https://github.com/VinSpee/sanguine/releases/latest/download/sanguine.apk). Then run these two lines in the folder with the file:
 
 ```sh
+adb install sanguine.apk
 adb shell pm grant me.vinspee.sanguine android.permission.WRITE_SECURE_SETTINGS
 ```
+
+The permission stays through updates and ends when you uninstall the app. You can also open `sanguine.apk` on the phone itself, but no mode works until a computer has given the permission.
+
+From 2027, Google extends [a check of app developers](https://developer.android.com/blog/posts/android-developer-verification-2027) to every way of installing on phones that it certifies. Sanguine is not registered for it. To install or update Sanguine by opening the file, you then need [Google's advanced flow](https://support.google.com/android/answer/17588095), which has a 24-hour wait. The setup page and the two lines above do not need it.
 
 A mode is made only from settings that Android has itself. Android keeps them when the app is closed and when the phone restarts, except Extra dim, which it turns off at each restart.
 
@@ -112,7 +119,7 @@ A mode is made only from settings that Android has itself. Android keeps them wh
 | Newsprint | on | 4082 K | | |
 | Dusk | off | 3022 K | | |
 | Lamp | on | 2596 K | | |
-| Candle | on | 2596 K | level 10 | on |
+| Candle | on | 2596 K | level 50 | on |
 
 These numbers are for Android's own Night Light. Other phones have other limits, and the app works out the warmth whose white is nearest to the mode's. Darkroom needs root, because Night Light cannot take away green. Android's gray is all or nothing, so Dusk has none.
 
@@ -134,6 +141,8 @@ True color puts every setting back the way it was, by the same rule as [on the M
 - From Android 15, usage access is locked for an app that you installed from a downloaded file. To unlock it, open Sanguine's App info in Android's Settings, then the menu at the top, and choose Allow restricted settings.
 - An app left alone can take a second or two to get its colors. While two apps share the screen, only the one you used last counts.
 - If you force Sanguine to stop in Android's Settings, the schedule and the apps left alone stop until you open it again.
+- Sanguine leaves the warmth alone on a phone whose settings offer no choice of screen colors, because Android does not reliably show one that an app sets there. Every warm mode then has the intensity that you set in Android's own Night Light settings. Newsprint stays plain gray when that is too warm for it.
+- No mode is warmer than the phone's own Night Light goes, which is 2596 K in Android's numbers.
 
 ## Work on it
 
@@ -147,7 +156,7 @@ tools/android-app.sh                # builds out/sanguine.apk
 
 `tools/prove.sh` changes the colors of the real screen and ends the app in several ways. It checks Night Shift, the theme, the comfort switches and the note itself; watch the screen for the colors.
 
-`tools/android-app.sh` needs the Android SDK with its NDK, and a JDK 17. The app's decisions are in `core/phone.blood` and `core/phone_app.blood` and its screen is in `android/ui`, all in Blood. The Kotlin in `android/app` reads the phone and carries out one step at a time. `tools/android-journey.py` uses the app on an arm64 Android 16 emulator as a person does and reads the settings after each step. It is not part of CI, so run it before you merge a change to the app. Most emulators have no Night Light or Extra dim. `tools/android-stages.sh` turns both on in one with a system image without Google Play:
+`tools/android-app.sh` needs the Android SDK with its NDK, and a JDK 17. It signs with your computer's own debug key, so uninstall a downloaded copy before you install one that you built. The app's decisions are in `core/phone.blood` and `core/phone_app.blood` and its screen is in `android/ui`, all in Blood. The Kotlin in `android/app` reads the phone and carries out one step at a time. `tools/android-journey.py` uses the app on an arm64 Android 16 emulator as a person does and reads the settings after each step. It is not part of CI, so run it before you merge a change to the app. Most emulators have no Night Light or Extra dim. `tools/android-stages.sh` turns both on in one with a system image without Google Play:
 
 ```sh
 emulator -avd <name> -writable-system
@@ -155,15 +164,23 @@ tools/android-stages.sh emulator-5554
 tools/android-journey.py emulator-5554
 ```
 
-To release, set `VERSION` in `core/about.blood`, merge, and push a tag that matches it, such as `v0.1.0`. The tag builds `Sanguine.dmg` and publishes it in a GitHub release. A tag that does not match the version publishes nothing.
+Run both again with `tools/android-stages.sh emulator-5554 one-warmth`, which makes a phone without a choice of screen colors.
+
+To release, set `VERSION` in `core/about.blood`, merge, and push a tag that matches it, such as `v0.2.0`. The tag builds `Sanguine.dmg` and `sanguine.apk`, signs the Android app, and publishes both in a GitHub release. A tag that does not match the version publishes nothing.
+
+The signing key is the secret `ANDROID_SIGNING_KEY` in the repository's `release` environment, which only a version tag can use. It is one PEM text with the private key and its certificate. Phones accept an update only when the same key signed it, so the release stops if the certificate is not the one in `release.yml`.
 
 `dmg/background.svg` is the picture in the disk image's window, and `dmg/layout.py` places the icons on it. After you change the picture, run `tools/picture.sh`, which needs Google Chrome, and commit the two PNG files it writes.
 
-`site/` holds the website: one page, one stylesheet and one script, with no build step. Its script carries a copy of the numbers in `core/look.blood` and `core/day.blood`, and its words are a shorter version of this file, so change them together. The page loads the cookieless visit counter at `owlee.vinspee.me` after `sanguine.js` so an unresponsive counter does not delay the menu. Counting runs only on `sanguine.vinspee.me` and ignores query and hash changes, and `nginx.conf` allows only `owlee.vinspee.me` in `script-src` and `connect-src`.
+`site/` holds the website: the main page, the Android setup page in `site/android`, and one stylesheet for both. `site/sanguine.js` carries a copy of the numbers in `core/look.blood` and `core/day.blood`, and the words of both pages are a shorter version of this file, so change them together.
+
+The setup page speaks to the phone through [ya-webadb](https://github.com/yume-chan/ya-webadb). The `Dockerfile` bundles the parts that `adb/` names, which is the site's only build step. The page downloads the app from the site itself, at `/sanguine.apk`. `nginx.conf` passes that on from the latest GitHub release, because GitHub does not let another site's page read the file.
+
+Both pages load the cookieless visit counter at `owlee.vinspee.me` after their own script, so an unresponsive counter does not delay them. Counting runs only on `sanguine.vinspee.me` and ignores query and hash changes, and `nginx.conf` allows only the site itself and `owlee.vinspee.me` in `script-src` and `connect-src`.
 
 ```sh
-node --test tests/site_tests.mjs                     # the page's numbers and schedule against the app's
-docker build -t sanguine-site .                      # nginx serving site/ on port 8080
+node --test tests/*.mjs                              # the pages' numbers, schedule and setup against the app's
+docker build -t sanguine-site .                      # nginx serving both pages on port 8080
 docker run --rm -p 8080:8080 sanguine-site           # http://localhost:8080, health at /healthz
 ```
 

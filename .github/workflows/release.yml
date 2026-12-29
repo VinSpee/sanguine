@@ -63,26 +63,47 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  android:
+    if: github.ref_type == 'tag'
+    uses: ./.github/workflows/android.yml
+
   release:
-    needs: dmg
+    needs: [dmg, android]
     if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
+    # The Android signing key is a secret of this environment, which only a version tag can use.
+    environment: release
     # Publishing needs write access. This job checks out nothing and runs no project code.
     permissions:
       contents: write
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: Sanguine.dmg
+          merge-multiple: true
+      - name: Sign the Android app
+        env:
+          KEY: ${{ secrets.ANDROID_SIGNING_KEY }}
+          # The fingerprint of the certificate in the secret. A phone refuses an update signed with another one.
+          FINGERPRINT: e848eaa3cde9e9b986d39decb0a39a673480e7b95c8936824ae9d6752b318470
+        run: |
+          key=$(mktemp -d)
+          trap 'rm -rf "$key"' EXIT
+          printf '%s\n' "$KEY" | openssl pkcs8 -topk8 -nocrypt -outform DER -out "$key/key.pk8"
+          printf '%s\n' "$KEY" | openssl x509 -out "$key/certificate.pem"
+          tools=("$ANDROID_HOME"/build-tools/*)
+          apksigner=${tools[-1]}/apksigner
+          "$apksigner" sign --v4-signing-enabled false --key "$key/key.pk8" --cert "$key/certificate.pem" sanguine.apk
+          signed=$("$apksigner" verify --print-certs sanguine.apk)
+          echo "$signed" | grep "certificate SHA-256 digest: $FINGERPRINT"
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           TAG: ${{ github.ref_name }}
-        # The release stays a draft until the file is in it, and every step is safe to run again,
+        # The release stays a draft until both files are in it, and every step is safe to run again,
         # so a rerun after a failure finishes the same release.
         run: |
           gh release view "$TAG" >/dev/null 2>&1 ||
               gh release create "$TAG" --draft --title "Sanguine ${TAG#v}" --generate-notes --verify-tag
-          gh release upload "$TAG" Sanguine.dmg --clobber
+          gh release upload "$TAG" Sanguine.dmg sanguine.apk --clobber
           gh release edit "$TAG" --draft=false

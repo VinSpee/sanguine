@@ -1,3 +1,5 @@
 *
+!adb/adb.js
+!adb/package*.json
 !nginx.conf
 !site
