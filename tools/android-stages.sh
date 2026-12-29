@@ -4,7 +4,7 @@
 # Play and the flag -writable-system.
 #
 #     tools/android-stages.sh emulator-5554             a phone with a choice of screen colors
-#     tools/android-stages.sh emulator-5554 one-warmth  a phone without, which takes no new warmth from an app
+#     tools/android-stages.sh emulator-5554 one-warmth  a phone without, where Sanguine writes no warmth
 set -eu
 cd "$(dirname "$0")/.."
 serial=$1

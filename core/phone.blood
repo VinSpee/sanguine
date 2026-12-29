@@ -6,8 +6,8 @@
 namespace sanguine.phone
 
 /// A setting Sanguine changes, in the order it writes them. Warmth comes before gray, because Android
-/// 16 applies a new warmth only when gray goes on or off, and on some phones not even then: see
-/// `NightLight.fixed`. Night Light's schedule comes last: when it
+/// 16 applies a new warmth only when gray goes on or off. A phone without color modes has a rule of its
+/// own: see `NightLight.fixed`. Night Light's schedule comes last: when it
 /// is back, Android itself works out whether Night Light should be on.
 @derive(Copy, Eq, Hash, Ord, Show, std.Json)
 pub enum Key { GrayKind, Warmth, Gray, Night, DimLevel, Dim, Theme, Schedule }
@@ -178,7 +178,7 @@ pub struct Curve { pub a: f64, pub b: f64, pub c: f64 }
 priv fn Curve.at(c: Curve, x: f64) -> f64 { std.num.clamp(c.a * x * x + c.b * x + c.c, 0.0, 1.0) }
 
 /// The phone's own Night Light: its warmest and coolest temperatures in kelvin, and the color values of
-/// white at each one. The two are the same on a phone that takes no new warmth from an app.
+/// white at each one. The two are the same on a phone whose warmth Sanguine leaves alone.
 @derive(Copy, Eq, Show, std.Json)
 pub struct NightLight { pub low: i32, pub high: i32, pub red: Curve, pub green: Curve, pub blue: Curve }
 
@@ -196,8 +196,9 @@ pub fn NightLight.white(n: NightLight, kelvin: i32) -> sanguine.Rgb {
     sanguine.Rgb { r: n.red.at(t), g: n.green.at(t), b: n.blue.at(t) }
 }
 
-/// Android without color modes reads the setting for the warmth only when it starts, so a new warmth from
-/// an app never shows there. The phone's own Night Light slider still changes it at once.
+/// Android without color modes shows no warmth that an app writes until the person has moved the phone's
+/// own Night Light slider since it started. From then on it shows any but the slider's own, so the
+/// person's warmth would not come back. Sanguine therefore writes no warmth there.
 pub fn NightLight.fixed(n: NightLight) -> bool { n.low == n.high }
 
 /// Android drops the fraction of the strength.

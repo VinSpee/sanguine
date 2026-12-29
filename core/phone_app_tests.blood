@@ -400,7 +400,7 @@ test "an update keeps the look that is on" {
     assert sanguine.phone.serve(.Wake, f) == .Rest
 }
 
-test "a look nobody kept goes back, and no warmth is written, on a phone that takes none from an app" {
+test "a look nobody kept goes back, and no warmth is written, on a phone without color modes" {
     // Nobody ever set a warmth here, so the phone has Android's own 2850 K and a write of even that shows.
     let yours = FRESH
     yours.values[sanguine.phone.Key.Night.index()] = .Some(1)

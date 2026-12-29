@@ -65,7 +65,7 @@ class Phone(private val context: Context) {
 
     /**
      * Night Light is reported to turn the screen black on Samsung phones with Android 16, whatever the phone says
-     * it has. Without color modes, the warmth stays the one that the person set.
+     * it has. Without color modes, Sanguine leaves the warmth that the person set: see `NightLight.fixed`.
      */
     private fun night(): JSONObject? {
         if (!has("config_nightDisplayAvailable") || Build.MANUFACTURER.equals("samsung", true)) return null
@@ -94,7 +94,8 @@ class Phone(private val context: Context) {
         write(KEYS[key], value?.toString())
         // Blood asks only for a change. Without this, it would ask for one that Android ignores again and again.
         check(read(KEYS[key]) != old) { "${KEYS[key]} stays $old" }
-        if (KEYS[key] != NIGHT) return
+        // Off and never set are one state to Android, which then notes no time.
+        if (KEYS[key] != NIGHT || (old == "1") == (value == 1)) return
         // Android notes the time a moment after the switch, and would write over the one that goes back.
         val end = SystemClock.elapsedRealtime() + 1000
         while (read(TURNED) == before && SystemClock.elapsedRealtime() < end) SystemClock.sleep(10)

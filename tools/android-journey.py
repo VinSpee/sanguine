@@ -71,7 +71,7 @@ def shows(**want):
 
 
 def nodes():
-    """The words on the screen, with the middle of each."""
+    """The words on the screen, with the middle of each and whether it is the selected one."""
     run = subprocess.run(["android", "layout", f"--device={serial}", "--no-idle", "--flat", "--full"], capture_output=True, text=True)
     found = []
     # The first call on a new emulator installs a helper there and prints words about that instead.
@@ -79,20 +79,20 @@ def nodes():
         for n in window["content"]:
             words = n.get("content-desc") or n.get("text")
             if words and n.get("center"):
-                found.append((words, json.loads(n["center"])))
+                found.append((words, json.loads(n["center"]), "selected" in str(n.get("state")).lower()))
     return found
 
 
 def find(words):
     """A whole text, or the start of one up to a stop or a comma. "Keep" is not "Keep this look?"."""
-    return next((at for text, at in nodes() if text == words or text.startswith((words + ".", words + ","))), None)
+    return next((at for text, at, _ in nodes() if text == words or text.startswith((words + ".", words + ","))), None)
 
 
 def wait_for(words, seconds=8.0):
     end = time.monotonic() + seconds
     while not (spot := find(words)):
         if time.monotonic() > end:
-            check(False, f'the screen shows "{words}"')
+            check(False, f'the screen shows "{words}" (now {[text for text, _, _ in nodes()]})')
     return spot
 
 
@@ -125,6 +125,10 @@ def reach(words, up=False):
     sh(f"input tap {x} {y}")
 
 
+def row_on(mode):
+    return any(selected and text.startswith(mode + ".") for text, _, selected in nodes())
+
+
 def open_app():
     sh(f"am start -W -n {APP}/.MainActivity")
 
@@ -134,10 +138,11 @@ def close_app():
 
 
 def pick(mode, keep=True):
+    """Keeps the look if the app asks. The app answers a tap after its last write: with the question, or with the mode's row as the one that is on."""
     open_app()
     reach(mode, up=True)
     if keep:
-        time.sleep(0.5)
+        until(lambda: find("Keep this look?") or row_on(mode), f"the app answers a tap on {mode}")
         if find("Keep this look?"):
             tap("Keep")
 
@@ -592,7 +597,7 @@ def dim_in_settings(*acts):
     """Turns Extra dim on or off, or moves it to a place on its slider, as the person does. Only a write by a system app counts as the person's own."""
     sh("am start -W -a android.settings.REDUCE_BRIGHT_COLORS_SETTINGS")
     until(lambda: find("Intensity"), "Android's Extra dim page is open")
-    y = [at for words, at in nodes() if words == "Intensity"][-1][1]
+    y = [at for words, at, _ in nodes() if words == "Intensity"][-1][1]
     for act in acts:
         tap(act) if act == SWITCH else sh(f"input tap {act} {y}")
         time.sleep(0.5)
