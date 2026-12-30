@@ -1675,6 +1675,14 @@ def shizuku_root():
     """What Shizuku adds to a look made with root, and which of the two gives a look its gray."""
     before = with_shizuku()
     own, none = compositor(), (False, {})
+    pick("Dusk")
+    until(lambda: lent() == (True, {}), "without root, Shizuku gives Dusk its half gray")
+    settled()
+    time.sleep(4)  # Android fades to a warmth for three seconds.
+    without_root = compositor()
+    check(not same(without_root, own) and not holds("Dusk"), "that is neither Android's own color nor Dusk's own numbers")
+    true_color(before)
+
     let_in(True)
     use_root()
     pick("Dusk")
@@ -1694,10 +1702,8 @@ def shizuku_root():
     check(holds("Dusk"), "the numbers stay through both")
 
     reach("Stop using root")
-    until(lambda: lent() == (True, {SETTINGS: 0}), "without root, Shizuku gives Dusk its half gray")
-    # Nobody has kept half gray or Night Light yet.
-    tap("Keep")
-    until(lambda: same(compositor(), own) == (not stages), "Android's own color is back" + (", with Dusk's warmth" if stages else ""))
+    until(lambda: lent() == (True, {SETTINGS: 0}), "without root, Shizuku gives Dusk its half gray again")
+    until(lambda: same(compositor(), without_root), "the numbers are gone, and Dusk is as it was without root")
     use_root()
     until(lambda: holds("Dusk") and lent() == (False, {SETTINGS: 0}), "with root again, the numbers take over")
 
