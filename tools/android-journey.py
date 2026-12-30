@@ -213,8 +213,9 @@ def record(view, seconds=1, during=lambda: None):
         if film.wait():
             raise SystemExit("Android did not record its screen")
         adb("pull", "/data/local/tmp/look.mp4", f"{folder}/look.mp4")
-        # By itself ffmpeg evens out the time between frames, which can drop one that comes soon after another.
-        subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", f"{folder}/look.mp4", "-fps_mode", "passthrough", "-vf", f"{view},format=rgb24", "-f", "rawvideo", f"{folder}/rgb"], check=True)
+        # By itself ffmpeg evens out the time between frames, which drops most of those that come soon after
+        # another. With its own clock instead of the film's, it complains about each of them.
+        subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", f"{folder}/look.mp4", "-fps_mode", "passthrough", "-enc_time_base", "demux", "-vf", f"{view},format=rgb24", "-f", "rawvideo", f"{folder}/rgb"], check=True)
         return pathlib.Path(f"{folder}/rgb").read_bytes()
 
 
