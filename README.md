@@ -219,13 +219,14 @@ tools/android-journey.py emulator-5554
 
 Then run `tools/android-stages.sh emulator-5554 one-warmth`, which makes a phone without a choice of screen colors, and the journey again.
 
-The modes made with root need an emulator with a root manager. `tools/android-root.sh` prepares a plain one for Magisk, without `-writable-system`. Start that emulator again with the file that the script writes, and then add Night Light and Extra dim:
+The modes made with root need an emulator with a root manager. `tools/android-root.sh` prepares a plain one for Magisk, without `-writable-system`. Start that emulator again with the file that the script writes, and then add Night Light, Extra dim and Shizuku:
 
 ```sh
 emulator -avd <name>
 tools/android-root.sh emulator-5554
 emulator -avd <name> -ramdisk out/android-root/ramdisk.img
 tools/android-stages.sh emulator-5554
+tools/android-shizuku.sh emulator-5554
 tools/android-journey.py emulator-5554
 ```
 

@@ -1670,6 +1670,44 @@ def root_schedule():
     until(lambda: same(compositor(), own), "Android's own colors are back")
 
 
+@needs_root
+def shizuku_root():
+    """What Shizuku adds to a look made with root, and which of the two gives a look its gray."""
+    before = with_shizuku()
+    own, none = compositor(), (False, {})
+    let_in(True)
+    use_root()
+    pick("Dusk")
+    until(lambda: holds("Dusk"), "Dusk is on, with its own numbers")
+    settled()
+    check(lent() == none and find("Dusk") and not find("More gray"), "Shizuku gives it no gray level, and the app offers none")
+
+    fast = rate() > 60
+    if fast:
+        reach("Hold 60 Hz", up=True)
+        tap("Keep")
+        until(lambda: shows(PEAK="60.0", LOW="60.0"), "it holds 60 Hz")
+    reach("Gray for single apps")
+    reach("Settings")
+    until(lambda: lent() == (False, {SETTINGS: 0}), "Android has the level for Settings alone")
+    tap("Done")
+    check(holds("Dusk"), "the numbers stay through both")
+
+    reach("Stop using root")
+    until(lambda: lent() == (True, {SETTINGS: 0}), "without root, Shizuku gives Dusk its half gray")
+    until(lambda: same(compositor(), own) == (not stages), "Android's own color is back" + (", with Dusk's warmth" if stages else ""))
+    use_root()
+    until(lambda: holds("Dusk") and lent() == (False, {SETTINGS: 0}), "with root again, the numbers take over")
+
+    shizuku(False)
+    pick("True color", keep=False)
+    until(lambda: same(compositor(), own), "without Shizuku, True color still takes the numbers away")
+    if fast:
+        check(shows(PEAK="60.0", LOW="60.0"), "the refresh rate waits for Shizuku")
+    shizuku(True)
+    until(lambda: state() == before and lent() == none, "once Shizuku runs, the rest goes back too", 20)
+
+
 SWITCH = "Make screen extra dim"
 
 
@@ -1720,6 +1758,7 @@ LENT = {
     "shizuku-fallback": shizuku_fallback,
     "shizuku-schedule": shizuku_schedule,
     "shizuku-stops": shizuku_stops,
+    "shizuku-root": shizuku_root,
 }
 
 if sh("getprop ro.kernel.qemu") != "1" and sh("getprop ro.boot.qemu") != "1":
