@@ -4,6 +4,8 @@
 
 # Sanguine
 
+[![BloodPkg](https://bloodpkg.org/badge/vinspee/sanguine.svg)](https://bloodpkg.org/pkg/vinspee/sanguine/)
+
 Six modes. One menu. No window.
 
 Website: [sanguine.vinspee.me](https://sanguine.vinspee.me)
