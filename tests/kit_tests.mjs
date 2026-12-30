@@ -142,7 +142,8 @@ test("after any order of events the phone shows the mode it should", () => {
   assert.equal(seen.size, 6 * 2 * 3 * 2);
 });
 
-// Source: the plan for the kit, "a run cut short": iOS can stop a shortcut at any step. Every state that any
+// Source: the plan for the kit, "a run cut short": iOS can stop a shortcut at any step. Also the page's way
+// out when the modes do nothing: a person can tap one app shortcut without the other. Every state that any
 // number of cut and whole runs can reach is visited, and each one must have a way back.
 test("after runs that were cut short, the next mode sets everything right", () => {
   const seen = new Set();
@@ -159,8 +160,8 @@ test("after runs that were cut short, the next mode sets everything right", () =
   while (queue.length) {
     const s = queue.shift();
 
-    // The way back. A cut helper can leave its app stored, so open a listed app and close it. Then run any
-    // mode. An app that is open keeps true color until it closes.
+    // The way back. A cut helper, or app opened by hand, can leave an app stored, so open a listed app and
+    // close it. Then run any mode. An app that is open keeps true color until it closes.
     let phone = s.phone;
     let open = s.front;
     if (s.stuck) {
@@ -183,13 +184,17 @@ test("after runs that were cut short, the next mode sets everything right", () =
       do {
         // A state before the last step is a cut run. Cutting a helper can leave its app stored.
         step = steps.next();
-        add({ ...s, ...change, phone: copy(now), stuck: step.done ? change.stuck ?? s.stuck : s.stuck || input !== undefined });
+        add({ ...s, ...change, phone: copy(now), stuck: step.done ? change.stuck ?? s.stuck : s.stuck || id.startsWith("app-") });
       } while (!step.done);
     };
     for (const m of HAND) each(m.id, undefined, {});
     each("true-color", undefined, {});
     if (s.front) each("app-closed", s.front, { front: null });
-    else for (const app of APPS) each("app-opened", app, { front: app, stuck: false });
+    else {
+      for (const app of APPS) each("app-opened", app, { front: app, stuck: false });
+      each("app-opened", undefined, { stuck: true });
+      each("app-closed", undefined, {});
+    }
   }
   assert.ok(ways > 5000, `only ${ways} ways back were tried`);
 });
