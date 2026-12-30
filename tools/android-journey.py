@@ -325,12 +325,19 @@ def dark_theme():
     check("custom" in sh("cmd uimode night"), "Android follows your schedule again")
 
 
-def open_tiles():
-    """The middle of the tile, once the whole panel has slid in. The first call sometimes opens only half of it."""
+def show_tiles():
+    """Opens the whole panel. The first call to Android sometimes opens only half of it."""
     end = time.monotonic() + 8
-    while not find("Display brightness") and time.monotonic() < end:
+    while time.monotonic() < end:
         sh("cmd statusbar expand-settings")
         time.sleep(0.5)
+        if find("Display brightness"):
+            break
+
+
+def open_tiles():
+    """The middle of the tile, once the panel has slid in."""
+    show_tiles()
     return still("Sanguine")
 
 
@@ -345,7 +352,8 @@ def tile():
     pick("Lamp", keep=False)
     wait_for("Keep")
     close_app()
-    open_tiles()
+    # The look goes back after 15 seconds. The wait that a tap needs can take most of them on a busy computer.
+    show_tiles()
     until(lambda: find("Lamp"), "the tile names the look that is on")
     until(lambda: find("True color") and state() == before, "when nobody keeps the look, the open panel shows that too", 20)
     close_tiles()
