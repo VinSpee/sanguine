@@ -151,11 +151,18 @@ def allow():
 
 
 def show(words, up=False, seconds=30):
-    """Scrolls a page or a list to something further down, or further up, and answers where it is. The finger
-    goes along the edge, because a gray level in the middle takes it for its own."""
+    """Scrolls a page or a list to something further down, or further up, and answers where it stands still. The
+    finger goes along the edge, because a gray level in the middle takes it for its own. Android can start the
+    screen over from its top in between: the emulator applies its own skin a few seconds after each restart."""
     end = time.monotonic() + seconds
-    while not find(words) and time.monotonic() < end:
-        sh("input swipe 1060 900 1060 1700 500" if up else "input swipe 1060 1700 1060 900 500")
+    last = None
+    while time.monotonic() < end:
+        spot = find(words)
+        if spot and spot == last:
+            return spot
+        if not spot:
+            sh("input swipe 1060 900 1060 1700 500" if up else "input swipe 1060 1700 1060 900 500")
+        last = spot
     return still(words)
 
 
