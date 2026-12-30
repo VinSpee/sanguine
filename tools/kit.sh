@@ -21,9 +21,18 @@ for who in "$(id -F)" "$(id -un)" "$(scutil --get ComputerName)"; do
 done
 export scratch
 failed=0
-tr '\n' '\0' < "$scratch/changed" | xargs -0 -P 4 -I {} sh -euc '
-    mkdir -p "$scratch/signed/$(dirname "$1")"
-    shortcuts sign --mode anyone --input "$scratch/unsigned/$1" --output "$scratch/signed/$1"
+# Files with the same name are signed one after another. Signed at the same moment, some came back with each
+# other's contents and some came back damaged.
+sed 's|.*/||' "$scratch/changed" | sort -u | tr '\n' '\0' | xargs -0 -P 4 -I {} sh -uc '
+    cd "$scratch/unsigned"
+    find . -name "$1" | {
+        status=0
+        while read -r file; do
+            mkdir -p "$scratch/signed/$(dirname "$file")"
+            shortcuts sign --mode anyone --input "$file" --output "$scratch/signed/$file" < /dev/null || status=1
+        done
+        exit $status
+    }
 ' sign {} || failed=1
 node tools/kit.mjs accept "$scratch/signed"
 if [ "$failed" = 1 ]; then

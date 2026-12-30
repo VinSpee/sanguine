@@ -262,6 +262,6 @@ docker build -t sanguine-site .                      # nginx serving the pages o
 docker run --rm -p 8080:8080 sanguine-site           # http://localhost:8080, health at /healthz
 ```
 
-`tools/kit.sh` builds the iPhone shortcuts in `site/kit/` from the table in `site/kit.js` and has Apple sign the ones that changed. It needs a Mac signed in to iCloud, and no developer account. Apple keeps a copy of every file it signs, which the page's Add buttons open, so run it only when the table or the steps in `tools/kit.mjs` change. A shortcut with a time has one file for each offset from UTC, because iOS stores the time as one moment.
+`tools/kit.sh` builds the iPhone shortcuts in `site/kit/` from the table in `site/kit.js` and has Apple sign the ones that changed. It needs a Mac signed in to iCloud, and no developer account. It leaves out a signed file whose contents are not the ones it sent, and on a Mac the tests open every signed file to check the same. Apple keeps a copy of every file it signs, which the page's Add buttons open, so run it only when the table or the steps in `tools/kit.mjs` change. A shortcut with a time has one file for each offset from UTC, because iOS stores the time as one moment.
 
 `pkg/objc` and `pkg/jni` are unchanged copies from Blood 0.0.23 with their own MIT license. The Android app contains Shizuku's API library, also under the MIT license, in `android/app/src/main/assets/licenses`. Sanguine is under the MIT license in `LICENSE`.

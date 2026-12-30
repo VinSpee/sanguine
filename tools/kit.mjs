@@ -1,7 +1,9 @@
 // Builds the iPhone shortcuts from the rows in site/kit.js. tools/kit.sh runs this and has Apple sign the files.
+import { execFileSync, spawnSync } from "node:child_process";
 import { createHash, X509Certificate } from "node:crypto";
-import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -189,28 +191,57 @@ export const files = () =>
 export const sha256 = (data) => createHash("sha256").update(data).digest("hex");
 
 /**
- * The id in the iCloud link of a signed file, once its signature is seen to name only Apple. The file starts
- * with "AEA1", then at byte 8 the length of a property list that holds the certificates, one after another.
+ * The certificates of a signed file, the signer's first. The file starts with "AEA1", then at byte 8 the
+ * length of a property list that holds them one after another.
  */
-export function appleId(file) {
+function certificates(file) {
   if (file.toString("latin1", 0, 4) !== "AEA1") throw new Error("not a signed shortcut");
   const head = file.subarray(12, 12 + file.readUInt32LE(8));
-  const names = [];
+  const found = [];
   for (let i = 0; i + 4 < head.length; i++) {
     if (head[i] !== 0x30 || head[i + 1] !== 0x82) continue;
     const end = i + 4 + head.readUInt16BE(i + 2);
     try {
-      names.push(new X509Certificate(head.subarray(i, end)).subject.split("\n"));
+      found.push(new X509Certificate(head.subarray(i, end)));
       i = end - 1;
     } catch {
       // These two bytes also turn up inside other data. Only a whole certificate counts.
     }
   }
+  return { head, found };
+}
+
+/** The id in the iCloud link of a signed file, once its signature is seen to name only Apple. */
+export function appleId(file) {
+  const { head, found } = certificates(file);
+  const names = found.map((c) => c.subject.split("\n"));
   const id = names[0]?.join().match(/^CN=([0-9a-f]{32}),O=Apple Inc\.,C=US$/)?.[1];
   if (!id || names.length !== 3 || !names.every((n) => n.includes("O=Apple Inc.")) || head.includes("AppleID")) {
     throw new Error(`the signature names someone other than Apple: ${JSON.stringify(names)}`);
   }
   return id;
+}
+
+/** A property list as text to compare, or undefined when it is damaged. */
+function contents(plist) {
+  const { error, status, stdout } = spawnSync("plutil", ["-convert", "xml1", "-o", "-", "-"], { input: plist, encoding: "utf8" });
+  if (error) throw error;
+  if (status !== 0) return undefined;
+  // Signing puts in the version of the Mac's own Shortcuts app and leaves out empty lists.
+  return stdout.replace(/^\t<key>WFWorkflowClientVersion<\/key>\n.*\n/m, "").replace(/^\t<key>\w+<\/key>\n\t<array\/>\n/gm, "");
+}
+
+/** Whether the signed file at `path` holds `text`, its unsigned source. Only a Mac has the tools that open one. */
+export function holds(path, text) {
+  const scratch = mkdtempSync(join(tmpdir(), "kit-"));
+  try {
+    const key = join(scratch, "key.pem");
+    writeFileSync(key, certificates(readFileSync(path)).found[0].publicKey.export({ type: "spki", format: "pem" }));
+    execFileSync("aa", ["extract", "-d", scratch], { input: execFileSync("aea", ["decrypt", "-i", path, "-sign-pub", key]) });
+    return contents(readFileSync(join(scratch, "Shortcut.wflow"))) === contents(text);
+  } finally {
+    rmSync(scratch, { recursive: true });
+  }
 }
 
 const manifestUrl = new URL("manifest.js", KIT);
@@ -229,17 +260,25 @@ function write(folder, paths) {
   }
 }
 
-/** Moves the signed files into the site, or none of them when a signature names someone other than Apple. */
+/**
+ * Moves the signed files that hold their source into the site, or none of them when a signature names
+ * someone other than Apple.
+ */
 function accept(folder) {
   const old = manifest();
   const kit = {};
   const added = [];
+  const refused = [];
   for (const file of files()) {
     const from = join(folder, file.path);
-    if (existsSync(from)) {
+    const came = existsSync(from);
+    if (came && holds(from, source(file))) {
       kit[file.path] = { id: appleId(readFileSync(from)), source: sha256(source(file)) };
       added.push(file.path);
-    } else if (old[file.path]) kit[file.path] = old[file.path];
+      continue;
+    }
+    if (came) refused.push(file.path);
+    if (old[file.path]) kit[file.path] = old[file.path];
   }
   for (const path of added) {
     const to = fileURLToPath(new URL(path, KIT));
@@ -256,6 +295,10 @@ globalThis.SANGUINE_KIT = {
 if (typeof module !== "undefined") module.exports = globalThis.SANGUINE_KIT;
 `);
   console.log(`${added.length} signed by Apple and no one else.`);
+  if (refused.length) {
+    console.error(`These came back with other contents and were left out. Run this again to sign them.\n${refused.join("\n")}`);
+    process.exitCode = 1;
+  }
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

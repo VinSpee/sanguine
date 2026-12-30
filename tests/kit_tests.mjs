@@ -3,7 +3,8 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { basename } from "node:path";
 import test from "node:test";
-import { appleId, files, manifest, sha256, shortcut, source } from "../tools/kit.mjs";
+import { fileURLToPath } from "node:url";
+import { appleId, files, holds, manifest, sha256, shortcut, source } from "../tools/kit.mjs";
 
 const kit = createRequire(import.meta.url)("../site/kit.js");
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
@@ -275,4 +276,11 @@ test("every shortcut is signed as it is built now, by Apple and no one else", ()
   }
   const kept = readdirSync(KIT, { recursive: true }).filter((f) => f.endsWith(".shortcut"));
   assert.deepEqual(kept.sort(), all.map((f) => f.path).sort());
+});
+
+// Source: a bug. Ten files came back from signing with the start time of another time zone, or damaged.
+const mac = process.platform === "darwin";
+test("every signed file holds its own shortcut", { skip: !mac && "only a Mac has the tools that open a signed file" }, () => {
+  const wrong = files().filter((file) => !holds(fileURLToPath(new URL(`../site/kit/${file.path}`, import.meta.url)), source(file)));
+  assert.deepEqual(wrong.map((file) => file.path), []);
 });
