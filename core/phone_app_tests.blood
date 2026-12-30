@@ -298,7 +298,7 @@ priv fn took(m: Trial, before: Case, mut c: Case) {
             anew(m, mut c, if was is .TrueColor { scheduled(m, before) ?? before.pick } else if away { was } else { .TrueColor })
         }
         .Follow => { if c.follow { anew(m, mut c, scheduled(m, c) ?? HOURS[c.hour].1) } else { c.by_hand = .Some(was) } }
-        .Root(to) => { if to != before.root { anew(m, mut c, if possible(m, c, was) { was } else { .TrueColor }) } }
+        .Root(to) => { if to != before.root { anew(m, mut c, if shows(m, c, was) { was } else { .TrueColor }) } }
         .Gray(to) => {
             if tried(before) is .None && !(on is .TrueColor) && !before.root && before.gray[on.index()] != to {
                 c.stood[on.index()] = sure(c, on)
@@ -339,7 +339,7 @@ priv fn finish(m: Trial, mut c: Case) -> bool {
     true
 }
 
-/// What a whole run for `ask` leaves behind, and the numbers of its look. The note's record of each setting is
+/// What a whole run for `ask` leaves behind, and the numbers of its look. What the note says of each setting is
 /// left out: any run may finish what an earlier one began, and `check` sees what goes back in the end.
 priv fn left_by(m: Trial, c0: Case, ask: Event, shut: bool) -> (Case, Option<i32>) {
     let c = Case { shut, ..c0 }
@@ -348,7 +348,7 @@ priv fn left_by(m: Trial, c0: Case, ask: Event, shut: bool) -> (Case, Option<i32
     begin(mut c, .Step)
     let sent = numbers(c)
     if c.note is .Some(n) {
-        c.note = .Some(sanguine.phone.Note { flip: .Done, held: [Option<sanguine.phone.Held>.None; 14], ..n })
+        c.note = .Some(sanguine.phone.Note { flip: .Done, want: sanguine.phone.UNSET, held: [Option<sanguine.phone.Held>.None; 14], ..n })
     }
     (Case { shut: c0.shut, ..c }, sent)
 }
@@ -376,13 +376,17 @@ priv fn look(m: Trial, c: Case, mode: sanguine.Mode, gray: u8, shell: bool) -> s
     stages(m).look(mode, gray, level, stuck)
 }
 
-/// Whether the phone can show `mode` at all.
-priv fn possible(m: Trial, c: Case, mode: sanguine.Mode) -> bool { look(m, c, mode, 0, false) is .Sets(_) }
+/// Whether the phone can show something of `mode` now, or give it gray. 60 Hz alone is no look.
+priv fn shows(m: Trial, c: Case, mode: sanguine.Mode) -> bool {
+    if m.level && c.phone.shell { return look(m, c, mode, 0, false) is .Sets(_) }
+    [s for s in sanguine.phone.stages_of(sets(m, c, mode, sure(c, mode), c.phone.shell)) if !(s is .Steady)].len() > 0
+}
 
 /// What `mode` sets with `gray` percent of gray, with Shizuku or without it. A look has a gray level where
-/// Shizuku can set it, and where it is still there from before, and none when it is made with root.
+/// Shizuku can set it, and where it is still there from before, and none when it is made with root. A look that
+/// the phone cannot show sets nothing, 60 Hz included.
 priv fn sets(m: Trial, c: Case, mode: sanguine.Mode, gray: u8, shell: bool) -> [Option<i32>; 14] {
-    let want = match look(m, c, mode, gray, shell) { .Sets(w) => w, _ => sanguine.phone.UNSET }
+    let .Sets(want) = look(m, c, mode, gray, shell) else { return sanguine.phone.UNSET }
     if shell && c.hold && !m.other && !(mode is .TrueColor) {
         want[sanguine.phone.Key.Peak.index()] = .Some(sanguine.phone.SIXTY)
         want[sanguine.phone.Key.Low.index()] = .Some(sanguine.phone.SIXTY)
@@ -471,8 +475,7 @@ priv fn tried(c: Case) -> Option<sanguine.Mode> {
 /// The look before the apps left alone. One of which nothing is left on this phone is true color.
 priv fn chosen(m: Trial, c: Case) -> sanguine.Mode {
     let mode = c.by_hand ?? scheduled(m, c) ?? .TrueColor
-    if m.level && c.phone.shell && possible(m, c, mode) { return mode }
-    if sanguine.phone.stages_of(sets(m, c, mode, sure(c, mode), c.phone.shell)).len() == 0 { .TrueColor } else { mode }
+    if shows(m, c, mode) { mode } else { .TrueColor }
 }
 
 priv fn expected(m: Trial, c: Case) -> sanguine.Mode { if m.apps && c.front { .TrueColor } else { chosen(m, c) } }
@@ -488,7 +491,8 @@ impl verify.Model<Case, Event> for Trial {
     fn init(m: Self, mut out: Vec<Case>) {
         let gray = [0u8; 6]
         for mode in sanguine.MODES { gray[mode.index()] = mode.start().gray }
-        let phone = sanguine.phone.Phone { fixed: m.fixed, ..m.start }
+        let usual: Option<i32> = if m.night { m.start.usual } else { .None }
+        let phone = sanguine.phone.Phone { fixed: m.fixed, usual, ..m.start }
         out.push(Case {
             phone, sent: sanguine.phone.UNSET, asked: .None, note: .None, granted: m.granted, asking: false
             pick: .Lamp, proven: m.kept, chosen: .None, asks: false, follow: m.follow, theirs: [false; 14]
@@ -740,7 +744,7 @@ test "with Shizuku a look has the gray you chose, and without it the nearest" {
 }
 
 test "with Shizuku each of two looks has the gray you chose for it" {
-    explore(Trial { events: [Event.Show(.Dusk), .Show(.Lamp), .Gray(80), .Shizuku], night: false, dim: false, level: true })
+    explore(Trial { events: [Event.Show(.Dusk), .Show(.Lamp), .Gray(80), .Tap, .Shizuku], night: false, dim: false, level: true })
 }
 
 test "with Shizuku the permission comes by itself, and a phone without gray levels gets none" {
@@ -835,6 +839,18 @@ test "a look made with root does not write a setting that something else changed
     explore(Trial { events: also(changes([sanguine.phone.Key.Gray, .Inversion]), [Event.Show(.TrueColor), .Show(.Darkroom), .Tap, .Front, .Root(true), .Restart, .Shut]), night: false, dim: false, apps: true, kept: [true; 7] })
 }
 
+test "Shizuku gives a look made with root no gray level, and the look has the one that you chose when the use of root stops" {
+    explore(Trial { events: [Event.Show(.TrueColor), .Show(.Dusk), .Gray(80), .Root(true), .Root(false), .Shizuku, .Restart], night: false, dim: false, level: true })
+}
+
+test "a look made with root holds 60 Hz and the gray of a single app while Shizuku runs, and all of it goes back" {
+    explore(Trial { events: [Event.Show(.Darkroom), .Steady(true), .Tone(.Some(100)), .Root(true), .Root(false), .Shizuku], night: false, dim: false, kept: [true; 7] })
+}
+
+test "without color modes, a look goes between its own numbers, its own warmth and yours" {
+    explore(Trial { events: [Event.Show(.Newsprint), .Root(true), .Root(false), .Shizuku], night: true, dim: false, fixed: true, start: yours(), kept: [true; 7] })
+}
+
 /// The phone after each of `events`, with nothing left to do.
 priv fn after(m: Trial, events: [Event]) -> Case {
     let starts: Vec<Case> = []
@@ -920,6 +936,22 @@ test "an update keeps the look that is on, and it still goes back" {
     let .Do { step: .Write(n), .. } = sanguine.phone.serve(.Wake, f) else { return assert false }
     assert n.held[sanguine.phone.Key.GrayKind.index()] is .Some(kind) && kind.next == .Some(12)
     assert n.held[sanguine.phone.Key.Theme.index()] is .Some(theme) && theme.next == .Some(1)
+}
+
+// Source: the put-back rule, and the ask for root, by which each mode has its own numbers. The two files are as
+// the version with root and without Shizuku left them with Newsprint on, for a display that counts light.
+test "an update keeps a look made with root, and Shizuku changes nothing about it" {
+    let f = sanguine.phone.Facts { su: true, shizuku: .Ready, ..EVENING.clone() }
+    f.stages.level = true
+    f.phone.shell = true
+    f.phone.values = [.Some(0), .None, .Some(0), .None, .None, .None, .None, .None, .None, .Some(0), .None, .None, .None, .None]
+    f.note = sanguine.phone.Note.decode("{\"mode\":\"Newsprint\",\"trial\":false,\"flip\":\"Done\",\"turned\":null,\"held\":[{\"key\":\"GrayKind\",\"was\":null,\"last\":0,\"next\":0},{\"key\":\"Gray\",\"was\":null,\"last\":0,\"next\":0},{\"key\":\"Inversion\",\"was\":null,\"last\":0,\"next\":0},{\"key\":\"Numbers\",\"was\":-1,\"last\":3,\"next\":3}],\"picks\":1}", f.stages, .None)
+    f.prefs = try { std.json.decode<sanguine.phone.Prefs>("{\"pick\":\"Newsprint\",\"proven\":[\"Exact\"],\"chosen\":{\"mode\":\"Newsprint\",\"at\":29971440},\"picks\":1,\"follow\":false,\"watch\":false,\"leave\":[\"photos\"],\"theirs\":[],\"root\":true,\"counts\":\"Light\"}")? } catch { std.json.Bad { .. } => sanguine.phone.Prefs {} }
+    f = updated(f)
+    assert f.on() == .Newsprint
+    assert sanguine.phone.serve(.Wake, f) is .Do { step: .Set { key: .Numbers, to: .Some(3) }, .. }
+    f.phone.values[sanguine.phone.Key.Numbers.index()] = .Some(3)
+    assert sanguine.phone.serve(.Wake, f) == .Rest
 }
 
 // Source: the put-back rule, "a setting that no longer holds Sanguine's last value belongs to whoever changed

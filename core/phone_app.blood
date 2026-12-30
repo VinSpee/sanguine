@@ -221,11 +221,11 @@ priv fn Facts.comes_to(f: Facts, m: sanguine.Mode, kept: bool, shell: bool) -> L
 /// What `m` sets when nobody picks it, but the schedule brings it, or an app left alone goes, or Shizuku
 /// comes or goes. By itself Sanguine never asks, so the look comes without a part that nobody has kept yet.
 /// While a warmth is stuck, a look that is on keeps the Night Light it has, or the person's own slider would
-/// turn it off. That is not so for one that Shizuku left without its warmth, or that root now makes.
+/// turn it off. That is not so for one that Shizuku left before its warmth was there, or that root now makes.
 priv fn Facts.alone(f: Facts, m: sanguine.Mode) -> [Option<i32>; 14] {
     let .Sets(want) = f.comes_to(m, true, f.phone.shell) else { return UNSET }
     let same = f.on() == m && f.sent() == want[Key.Numbers.index()]
-    if f.phone.waits(.Warmth) && same && f.note is .Some(n) && !(n.flip is .Owed && n.want[Key.Warmth.index()] is .Some(_)) {
+    if f.phone.waits(.Warmth) && same && f.note is .Some(n) && !n.lacks_warmth(f.phone) {
         for k in [Key.Warmth, .Night, .Schedule] { want[k.index()] = n.want[k.index()] }
     }
     for s in f.fresh(want) { want = s.without(want) }
@@ -271,8 +271,10 @@ pub fn Facts.slots(f: Facts) -> Vec<sanguine.Slot> {
     if f.prefs.follow { [s for s in sanguine.start_slots() if f.answered(s.mode)] } else { [] }
 }
 
-/// What the person or the schedule chose, before the apps left alone.
+/// What the person or the schedule chose, before the apps left alone. A look that waits for its answer stays
+/// that, also when it needs Shizuku and Shizuku has stopped.
 pub fn Facts.chosen(f: Facts) -> sanguine.Mode {
+    if f.waiting() { return f.on() }
     let m = sanguine.mode_at(f.prefs.chosen, f.slots(), f.now) ?? .TrueColor
     if f.can(m) { m } else { .TrueColor }
 }
@@ -495,8 +497,10 @@ pub fn serve(move asked: Ask, seen: Facts) -> Order {
     }
     if next(f.note, f.phone) is .Some(step) { return .Do { step, question: false } }
     if denied && tapped { return .Open(f.turns_on() ?? f.usual()) }
-    // Other numbers take root, and a pick.
-    if !waiting && f.note is .Some(n) && !(n.mode is .TrueColor) && !f.needs_root(n.mode) {
+    // Other numbers take root, and a pick. After a no, a look keeps the numbers it has: a new gray switch would
+    // make Android send its own color, and nothing could send them again.
+    let stays = f.shut_out() && f.sent() is .Some(_)
+    if !waiting && !stays && f.note is .Some(n) && !(n.mode is .TrueColor) && !f.needs_root(n.mode) {
         let want = f.alone(n.mode)
         if want != n.want { return .Do { step: .Write(n.retune(want, f.phone)), question: false } }
     }

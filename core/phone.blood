@@ -138,6 +138,12 @@ priv fn Note.still(n: Note, k: Key, phone: Phone) -> Option<Held> {
     if n.held[k.index()] is .Some(h) && n.owns(k, now, phone.usual) { .Some(Held { last: now, ..h }) } else { .None }
 }
 
+/// The look has a warmth that nobody has written yet, and nothing else has changed the setting.
+pub fn Note.lacks_warmth(n: Note, phone: Phone) -> bool {
+    let now = phone.get(.Warmth)
+    n.want[Key.Warmth.index()] is .Some(_) && now != n.want[Key.Warmth.index()] && n.owns(.Warmth, now, phone.usual)
+}
+
 /// The numbers that the look sends to the compositor. `None` is a look without any.
 pub fn Note.numbers(n: Note) -> Option<i32> {
     if n.held[Key.Numbers.index()] is .Some(h) && h.next != .Some(KEPT) { h.next } else { .None }
