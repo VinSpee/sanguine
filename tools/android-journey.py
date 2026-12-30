@@ -889,6 +889,22 @@ def drag(percent):
     return next(n for n in range(percent - 1, percent + 2) if find(f"Gray at {n} percent"))
 
 
+def quick_steps():
+    """Taps faster than Shizuku takes a level. Each step counts from the tap before it, not from the last level that
+    Android took."""
+    if not rooted:
+        return print("  not checked without root: quick steps while Shizuku is slow")
+    service = sh(f"pgrep -f '{APP}:shel[l]'")
+    slow = f"while :; do kill -STOP {service}; sleep 0.3; kill -CONT {service}; sleep 0.02; done"
+    for words, end in [("More gray", 85), ("Less gray", 55)]:
+        x, y = still(words)
+        try:
+            sh(f"({slow}) & busy=$!; for i in 1 2 3 4 5 6; do input tap {x} {y}; sleep 0.1; done; kill $busy")
+        finally:
+            sh(f"kill -CONT {service}")
+        until(lambda: find(f"Gray at {end} percent"), f"six quick taps on {words} are six steps")
+
+
 def steps_without_a_flash():
     """Steps the gray up and down with Android's animations off. A flash of full color between two levels lasts
     one frame, and a record has about one in three of those, so this takes 16 steps."""
@@ -951,6 +967,8 @@ def shizuku_gray():
     is_gray_at(50, white)
     tap("More gray")
     until(lambda: find("Gray at 55 percent"), "a step more is 55 percent")
+    is_gray_at(55, white)
+    quick_steps()
     is_gray_at(55, white)
     steps_without_a_flash()
     is_gray_at(drag(20), white)

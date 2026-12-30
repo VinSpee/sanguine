@@ -44,8 +44,12 @@ object Engine {
      */
     @Volatile private var refusal: Pair<Int?, Boolean?> = null to null
 
-    /** The open screen, which gets the last report of every run. */
+    /** The open screen, which gets the last report of a run, unless the person has asked for something since. */
     var screen: ((ByteArray) -> Unit)? = null
+
+    /** How often the person asked for something. */
+    @Volatile
+    private var taps = 0
 
     /** The tile while Android shows it, which gets the last order of every run. A look can go back at that time. */
     var tile: ((JSONObject) -> Unit)? = null
@@ -56,11 +60,15 @@ object Engine {
     /** [about] is the app that the ask is about, if any. [done] gets Blood's last order, on the main thread. */
     fun ask(context: Context, code: Int, value: Int = 0, about: String = "", done: (JSONObject) -> Unit = {}) {
         val app = context.applicationContext
+        if (code != Core.WAKE) taps++
+        val tap = taps
         worker.post {
             val (report, last) = run(app, code, value, about)
             if (last.getString("act") == "rest") setAlarms(app, if (last.isNull("alarm")) null else last.getLong("alarm"))
             main.post {
-                screen?.invoke(report)
+                // The screen already shows a gray level that the person just tapped, and counts the next step from
+                // it. A report from before that tap would take it back.
+                if (tap == taps) screen?.invoke(report)
                 tile?.invoke(last)
                 Watcher.follow(app, last)
                 done(last)
