@@ -1071,7 +1071,7 @@ def shizuku_apps():
     open_app()
     reach("Gray for single apps")
     reach("Settings")
-    until(lambda: find("Gray at 100 percent"), "Settings starts all gray")
+    check(show("Gray at 100 percent"), "Settings starts all gray")
     until(lambda: lent()[1] == {SETTINGS: 0}, "Android has the level for Settings alone")
     has = colorful(white)
     check(has < 10, f"Settings is gray now, at most {has} percent off")
