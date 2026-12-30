@@ -31,7 +31,8 @@ pub fn next(env: u64, _core: u64, code: i32, index: i32, report: u64) -> u64 {
 }
 
 /// The codes of `BloodView.postEvent`: a report for the screen, and how the Activity stands, which is
-/// the pipe's number, then whether it is dark, then whether Android can add the tile. Last, the apps.
+/// the pipe's number, then whether it is dark, whether Android can add the tile, and the place in `LOCATING`.
+/// Last, the apps.
 priv const REPORT: i32 = 1
 priv const HERE: i32 = 2
 priv const APPS: i32 = 3
@@ -77,10 +78,11 @@ priv fn Host.hear(mut h: Host, code: i32, data: [u8]) {
         h.screen.facts = sanguine.phone.Facts.decode(text)
         h.screen.drag = .None
     }
-    if code == HERE && data.len() == 6 {
+    if code == HERE && data.len() == 7 {
         h.pipe = std.bytes.load_u32_le(data, 0).to_i32()
         h.screen.dark = data[4] == 1
         h.screen.can_add_tile = data[5] == 1
+        h.screen.locating = sanguine.android.LOCATING[std.num.min(data[6], 5).to_u64()]
     }
     if code == APPS {
         let text = try { std.text.from_utf8_slice(data)? } catch { std.Malformed => "" }
@@ -90,7 +92,7 @@ priv fn Host.hear(mut h: Host, code: i32, data: [u8]) {
 }
 
 /// The code and the value that `Core.next` takes, then the length of a text and the text: an app's package,
-/// or what to send to a computer. Codes from 20 are the Activity's own.
+/// a change of a step, or what to send to a computer. Codes from 20 are the Activity's own.
 priv fn wire(m: sanguine.android.Msg) -> Vec<u8> {
     match m {
         .Show(mode) => [1, mode.index().to_u8(), 0]
@@ -105,12 +107,16 @@ priv fn wire(m: sanguine.android.Msg) -> Vec<u8> {
         .Gray { app, to } => texted(11, to, app)
         // -1 in one byte.
         .Plain(app) => texted(11, 255, app)
+        .Add(count) => [12, count.to_u8(), 0]
+        .Edit { slot, change } => texted(13, slot.to_u8(), std.json.encode<sanguine.Edit>(change))
+        .Forget => [15, 0, 0]
         .Send(text) => texted(20, 0, text)
         .AddTile => [21, 0, 0]
         .Access => [22, 0, 0]
         .Notices => [23, 0, 0]
         .Stay => [24, 0, 0]
         .Shizuku => [25, 0, 0]
+        .Locate => [26, 0, 0]
         .Drag { .. } | .Open(_) | .Done | .Compare => []
     }
 }
@@ -155,7 +161,7 @@ pub fn event(handle: u64, kind: u32, mods: u32, a: i32, b: i32, now_ns: u64, red
     }
     for m in h.screen.asked { let _ = Pipe.put(h.pipe, wire(m)) }
     h.screen.asked = []
-    let back = if h.screen.list() is .Some(_) { ui.android.REQ_BACK } else { 0 }
+    let back = if h.screen.page() is .Some(_) { ui.android.REQ_BACK } else { 0 }
     let flags = h.surface.requests(0, false) | back
     std.hot.box_put<Host>(handle, move h)
     flags

@@ -15,19 +15,26 @@ pub const MONO: u8 = ui.FACE_MONO
 @derive(Copy, Eq, Show)
 pub enum List { LeftAlone, Grayer }
 
+/// What the person has opened: a list of apps, or a step of the schedule by its place in `Prefs.slots`.
+@derive(Copy, Eq, Show)
+pub enum Page { Apps(List), Step(u64) }
+
 /// `Send` shares a text to use on a computer, and `AddTile` asks Android to add the tile. `Follow` and
 /// `Watch` are the switches of the schedule and of the apps left alone, and `Leave` is one app of their list.
 /// `Access` opens Android's page for usage access, `Notices` asks for notifications, `Stay` asks to run in the
 /// background, and `Shizuku` takes the person to their next step there. `Gray` is a level in percent for one
 /// app, or for the look that is on when `app` is empty, and `Drag` is one that a finger still holds. `Plain`
-/// takes an app's gray away again. `Open` and `Done` are for the lists of apps. `Root` starts or stops the use
-/// of root. `Compare` opens the check of what the display counts, and `Count` answers it.
+/// takes an app's gray away again. `Open` and `Done` are for a page. `Root` starts or stops the use of root.
+/// `Compare` opens the check of what the display counts, and `Count` answers it. `Add` puts a step on the
+/// schedule after so many others, and `Edit` changes one. `Locate` is the next step to the phone's location, and
+/// `Forget` stops the use of it.
 @derive(Eq, Show)
 pub enum Msg {
     Show(sanguine.Mode), Keep, Send(str), AddTile, Follow, Watch, Leave(str), Access, Notices, Stay
-    Shizuku, Steady(bool), Plain(str), Open(List), Done, Root(bool), Compare, Count(sanguine.Counts)
+    Shizuku, Steady(bool), Plain(str), Open(Page), Done, Root(bool), Compare, Count(sanguine.Counts)
     Gray { app: str, to: u8 }
     Drag { app: str, to: u8 }
+    Add(u64), Edit { slot: u64, change: sanguine.Edit }, Locate, Forget
 }
 
 /// An app that the phone can open: its package and its name.
@@ -43,8 +50,9 @@ pub struct Screen {
     /// The person's own text size in Android's settings.
     pub scale: f32 = 1.0
     pub apps: Vec<App> = []
-    /// The list of apps that is open, and how often one was: each time it starts at the top again.
-    pub open: Option<List> = .None
+    pub locating: Locating = .Unasked
+    /// The page that is open, and how often one was: each time it starts at the top again.
+    pub open: Option<Page> = .None
     pub openings: u64 = 0
     /// The level under a finger, until the next `Facts` have it.
     pub drag: Option<sanguine.phone.Tone> = .None
@@ -53,17 +61,25 @@ pub struct Screen {
     pub asked: Vec<Msg> = []
 }
 
-/// The list of apps on the screen. It makes way for the question, and `Grayer` has no use without Shizuku.
-pub fn Screen.list(s: Screen) -> Option<List> {
-    if s.facts is .Some(f) && f.granted && !f.waiting() && !(s.open is .Some(.Grayer) && !(f.shizuku is .Ready)) { s.open } else { .None }
+/// The page on the screen. It makes way for the question. `Grayer` has no use without Shizuku, and a step none
+/// without the schedule, or before Blood has added it.
+pub fn Screen.page(s: Screen) -> Option<Page> {
+    let .Some(f) = s.facts else { return .None }
+    if !f.granted || f.waiting() { return .None }
+    let there = match s.open {
+        .Some(.Apps(.Grayer)) => f.shizuku is .Ready
+        .Some(.Step(i)) => f.prefs.follow && i < f.prefs.slots.len()
+        _ => true
+    }
+    if there { s.open } else { .None }
 }
 
 @derive(Copy)
-priv struct Ink { ground: ui.Color, surface: ui.Color, ink: ui.Color, muted: ui.Color }
+pub struct Ink { pub ground: ui.Color, pub surface: ui.Color, pub ink: ui.Color, pub muted: ui.Color }
 
 priv fn c(rgb: u32) -> ui.Color { ui.Color.from_rgb(rgb, 1.0) }
 
-priv fn Screen.ink(s: Screen) -> Ink {
+pub fn Screen.ink(s: Screen) -> Ink {
     if s.dark {
         Ink { ground: c(0x0B0B0B), surface: c(0x0B0B0B), ink: c(0xFFFFFF), muted: c(0xC2C2BC) }
     } else {
@@ -80,7 +96,7 @@ pub fn parts(f: sanguine.phone.Facts, m: sanguine.Mode, gray: bool) -> str {
     if m is .TrueColor { return "Your own settings." }
     match if f.on() == m && f.note is .Some(n) { sanguine.phone.Look.Sets(n.want) } else { f.look(m) } {
         .NeedsRoot => "Needs root. Night Light cannot take away green."
-        .NeedsNightLight => if f.stages.level && !(f.shizuku is .Unavailable) { "Needs Night Light or Shizuku." } else { "Needs Night Light." }
+        .NeedsNightLight => "Needs ${stage_needed(f)}."
         .Sets(want) => {
             let out: Vec<str> = []
             for s in sanguine.phone.stages_of(want) {
@@ -148,7 +164,7 @@ priv fn refusal(f: sanguine.phone.Facts) -> str {
     if f.refused is .Some(_) { "Android refused the last change. Check the permission, then pick a mode again." } else { "" }
 }
 
-priv fn words(s: Screen, mut v: ui.View<Msg>, key: str, text: str, size: f32, face: u8, color: ui.Color) {
+pub fn words(s: Screen, mut v: ui.View<Msg>, key: str, text: str, size: f32, face: u8, color: ui.Color) {
     let font = s.font(size, face)
     let st = v.style(ui.Style { color: .Some(color), font: ui.Font { line_height: size * s.scale * 1.4, ..font }, transition: .Snap })
     v.text_box(key, text, .Fill, .Hug, st)
@@ -156,13 +172,14 @@ priv fn words(s: Screen, mut v: ui.View<Msg>, key: str, text: str, size: f32, fa
 
 /// A button in one bit: filled when it is the step to take, outlined when it is not. A button's own label
 /// never wraps, so the label is drawn over it and the button keeps it for a screen reader. `state` is what
-/// the reader says about it besides, for one of a set.
-priv fn button(s: Screen, mut v: ui.View<Msg>, key: str, label: str, filled: bool, move msg: Msg, state: u8 = 0) {
+/// the reader says about it besides, for one of a set or for one that does nothing now.
+pub fn button(s: Screen, mut v: ui.View<Msg>, key: str, label: str, filled: bool, move msg: Msg, state: u8 = 0) {
     let c = s.ink()
-    let (back, front) = if filled { (c.ink, c.surface) } else { (c.surface, c.ink) }
+    let off = state & ui.DISABLED != 0
+    let (back, front) = if filled { (c.ink, c.surface) } else { (c.surface, if off { c.muted } else { c.ink }) }
     v.stack(key, ui.Box { w: .Fill, h: .Hug, min_h: 52.0 }) { mut v =>
         let under = v.style(ui.Style {
-            bg: .Some(back), pressed_bg: .Some(back), border: .Some(c.ink), border_w: 2.0
+            bg: .Some(back), pressed_bg: .Some(back), border: .Some(c.ink), border_w: if off { 1.0 } else { 2.0 }
             corners: .Sharp, color: .Some(ui.Color.clear()), pressed_color: .Some(ui.Color.clear()), transition: .Snap
         })
         v.button_box("press", label, .Fill, .Fill, under, move msg)
@@ -177,22 +194,25 @@ priv fn button(s: Screen, mut v: ui.View<Msg>, key: str, label: str, filled: boo
     }
 }
 
-/// One mode. The button under the drawing carries the whole sentence for a screen reader. `gray` is as in
-/// `parts`.
+/// One mode among the looks. `gray` is as in `parts`.
 priv fn row(s: Screen, f: sanguine.phone.Facts, mut v: ui.View<Msg>, m: sanguine.Mode, gray: bool) {
-    let c = s.ink()
-    let on = f.on() == m
     let can = f.look(m) is .Sets(_)
+    card(s, mut v, "mode", m.index(), m, parts(f, m, gray), f.on() == m, can, ui.SELECTABLE | (if can { 0 } else { ui.DISABLED }), .Show(m))
+}
+
+/// A look with its color and what `say` says about it. The button under the drawing carries the whole sentence
+/// for a screen reader, with `state`. `can` is false for one that this phone cannot show now.
+pub fn card(s: Screen, mut v: ui.View<Msg>, key: str, ix: u64, m: sanguine.Mode, say: str, on: bool, can: bool, state: u8, move msg: Msg) {
+    let c = s.ink()
     let (back, front, quiet) = if on { (c.ink, c.surface, c.surface) } else { (c.surface, if can { c.ink } else { c.muted }, c.muted) }
-    let say = parts(f, m, gray)
-    v.stack_at("mode", m.index(), ui.Box { w: .Fill, h: .Hug }) { mut v =>
+    v.stack_at(key, ix, ui.Box { w: .Fill, h: .Hug }) { mut v =>
         let under = v.style(ui.Style {
             bg: .Some(back), pressed_bg: .Some(back), border: .Some(c.ink), border_w: if on || can { 2.0 } else { 1.0 }
             corners: .Sharp, color: .Some(ui.Color.clear()), pressed_color: .Some(ui.Color.clear()), transition: .Snap
         })
-        v.button_box("pick", "${m.name()}. $say", .Fill, .Fill, under, .Show(m))
+        v.button_box("pick", if say == "" { m.name() } else { "${m.name()}. $say" }, .Fill, .Fill, under, move msg)
         let owner = v.last_id()
-        v.describe(ui.SELECTABLE | (if on { ui.SELECTED } else { 0 }) | (if can { 0 } else { ui.DISABLED }), "")
+        v.describe(state | (if on { ui.SELECTED } else { 0 }), "")
         let over = v.style(ui.Style { pad: ui.Insets.xy(14.0, 12.0), focus_for: owner })
         v.row("face", ui.Box { w: .Fill, h: .Hug, gap: 14.0, align: .Center, style: over }) { mut v =>
             v.decorative()
@@ -201,7 +221,7 @@ priv fn row(s: Screen, f: sanguine.phone.Facts, mut v: ui.View<Msg>, m: sanguine
             let chip = v.style(ui.Style { bg: .Some(paint), border: .Some(front), border_w: 1.0, corners: .Sharp })
             v.rect("white", ui.Box { w: .Fixed { pt: 32.0 }, h: .Fixed { pt: 32.0 }, style: chip })
             v.col("words", ui.Box { w: .Fill, h: .Hug, gap: 2.0 }) { mut v =>
-                words(s, mut v, "name", m.name(), 18.0, BODY, front)
+                words(s, mut v, "name", m.name(), if say == "" { 16.0 } else { 18.0 }, BODY, front)
                 if say != "" { words(s, mut v, "parts", say, 14.0, BODY, quiet) }
             }
         }
@@ -209,7 +229,7 @@ priv fn row(s: Screen, f: sanguine.phone.Facts, mut v: ui.View<Msg>, m: sanguine
 }
 
 /// A switch, filled while it is on. The button under the words carries them all for a screen reader.
-priv fn switch(s: Screen, mut v: ui.View<Msg>, key: str, ix: u64, name: str, say: str, on: bool, move msg: Msg) {
+pub fn switch(s: Screen, mut v: ui.View<Msg>, key: str, ix: u64, name: str, say: str, on: bool, move msg: Msg) {
     let c = s.ink()
     let (back, front, quiet) = if on { (c.ink, c.surface, c.surface) } else { (c.surface, c.ink, c.muted) }
     v.stack_at(key, ix, ui.Box { w: .Fill, h: .Hug, min_h: 52.0 }) { mut v =>
@@ -303,33 +323,6 @@ priv fn shizuku(s: Screen, f: sanguine.phone.Facts, mut v: ui.View<Msg>, why: st
     }
 }
 
-/// "Newsprint at 7:00 AM, Lamp at 7:00 PM, Candle at 10:00 PM."
-priv fn times() -> str {
-    "${std.text.join(["${slot.mode.name()} at ${sanguine.clock(slot.minute)}" for slot in sanguine.start_slots()], ", ")}."
-}
-
-/// The looks of the schedule that wait for their answer, or an empty text.
-pub fn waits(f: sanguine.phone.Facts) -> str {
-    let names = [slot.mode.name() for slot in sanguine.start_slots() if !f.answered(slot.mode)]
-    if names.len() == 0 { return "" }
-    let (verb, it) = if names.len() == 1 { ("waits", "it") } else { ("wait", "them") }
-    "${list(names)} $verb until you pick and keep $it once."
-}
-
-priv fn schedule(s: Screen, f: sanguine.phone.Facts, mut v: ui.View<Msg>) {
-    let c = s.ink()
-    let on = f.prefs.follow
-    switch(s, mut v, "switch", 0, "Schedule", times(), on, .Follow)
-    if !on { return }
-    words(s, mut v, "until", "${f.words()}.", 16.0, BODY, c.ink)
-    if waits(f) != "" { words(s, mut v, "waits", waits(f), 16.0, BODY, c.ink) }
-    words(s, mut v, "late", "Android can start a look 10 minutes late, or an hour late while the phone lies idle.", 14.0, BODY, c.muted)
-    if f.limited {
-        words(s, mut v, "limited", "If you do not open Sanguine for a week, Android holds back most looks of the schedule. It does not when Sanguine can run in the background.", 16.0, BODY, c.ink)
-        button(s, mut v, "stay", "Let it run in the background", true, .Stay)
-    }
-}
-
 /// The names of the apps on the list, as a sentence.
 pub fn chosen(s: Screen, f: sanguine.phone.Facts) -> str {
     let names = [a.name.clone() for a in s.apps if f.prefs.leave.contains(a.id)]
@@ -347,7 +340,7 @@ priv fn alone(s: Screen, f: sanguine.phone.Facts, mut v: ui.View<Msg>) {
         words(s, mut v, "locked", "If Android says that this setting is restricted, open Sanguine's App info in Android's Settings, then the menu at the top, and choose Allow restricted settings.", 14.0, BODY, c.muted)
     }
     words(s, mut v, "chosen", chosen(s, f), 16.0, BODY, c.ink)
-    button(s, mut v, "choose", "Choose apps", false, .Open(.LeftAlone))
+    button(s, mut v, "choose", "Choose apps", false, .Open(.Apps(.LeftAlone)))
 }
 
 /// "Maps at 100 percent, Photos at 40 percent."
@@ -372,7 +365,7 @@ priv fn extras(s: Screen, f: sanguine.phone.Facts, mut v: ui.View<Msg>) {
             .Other => words(s, mut v, "steady", "Hold 60 Hz is not available. This phone keeps its refresh rate in a setting of its own.", 14.0, BODY, c.muted)
             .Slow | .Unsaid => {}
         }
-        if f.stages.tone { button(s, mut v, "open", "Gray for single apps", false, .Open(.Grayer)) }
+        if f.stages.tone { button(s, mut v, "open", "Gray for single apps", false, .Open(.Apps(.Grayer))) }
         if toned(s, f) != "" { words(s, mut v, "now", toned(s, f), 14.0, BODY, c.muted) }
     }
 }
@@ -421,7 +414,7 @@ priv fn leave(s: Screen, f: sanguine.phone.Facts, mut v: ui.View<Msg>) {
 priv const SQUARES: [(u8, u8, u8); 3] = [(54, 54, 54), (255, 0, 0), (127, 127, 127)]
 
 /// Things that belong together, nearer to each other than to the rest of the page.
-priv fn group() -> ui.Box { ui.Box { w: .Fill, h: .Hug, gap: 8.0 } }
+pub fn group() -> ui.Box { ui.Box { w: .Fill, h: .Hug, gap: 8.0 } }
 
 priv fn compare(s: Screen, said: Option<sanguine.Counts>, mut v: ui.View<Msg>) {
     words(s, mut v, "ask", "Phones apply exact colors in two ways. Which side is as bright as the middle square?", 16.0, BODY, s.ink().ink)
@@ -531,14 +524,21 @@ priv fn looks(s: Screen, f: sanguine.phone.Facts, mut v: ui.View<Msg>) {
     v.col("schedule", group()) { mut v => schedule(s, f, mut v) }
     v.col("alone", group()) { mut v => alone(s, f, mut v) }
     extras(s, f, mut v)
-    if f.prefs.root || s.can_add_tile {
+    let located = f.prefs.place is .Some(_)
+    if f.prefs.root || located || s.can_add_tile {
         v.col("more", group()) { mut v =>
             if comparable && !comparing { button(s, mut v, "again", "Compare the squares again", false, .Compare) }
             if f.prefs.root { button(s, mut v, "rootless", "Stop using root", false, .Root(false)) }
+            if located { button(s, mut v, "forget", "Stop using location", false, .Forget) }
             if s.can_add_tile { button(s, mut v, "tile", "Add the Quick Settings tile", false, .AddTile) }
         }
     }
     leave(s, f, mut v)
+}
+
+priv fn Screen.turn_to(mut s: Screen, page: Page) {
+    s.open = .Some(page)
+    s.openings += 1
 }
 
 impl ui.App<Msg> for Screen {
@@ -554,15 +554,18 @@ impl ui.App<Msg> for Screen {
                 v.col("refused", ui.Box { w: .Fill, h: .Hug, style: bar }) { mut v => words(s, mut v, "why", refusal(f), 16.0, BODY, c.surface) }
             }
             let pad = v.style(ui.Style { pad: ui.Insets.xy(20.0, 24.0) })
-            if s.list() is .Some(list) {
-                v.key(.Escape, ui.Mods {}, .Done)
-                v.scroll("list${s.openings}", ui.Box { w: .Fill, h: .Fill, gap: 16.0, style: pad }) { mut v => picker(s, f, mut v, list) }
+            let page = s.page()
+            if page is .Some(_) { v.key(.Escape, ui.Mods {}, .Done) }
+            let sheet = ui.Box { w: .Fill, h: .Fill, gap: 16.0, style: pad }
+            if page is .Some(.Step(i)) { return v.scroll("step${s.openings}", ui.Box { gap: 24.0, ..sheet }) { mut v => step_page(s, f, mut v, i) } }
+            if page is .Some(.Apps(list)) {
+                v.scroll("list${s.openings}", sheet) { mut v => picker(s, f, mut v, list) }
                 let foot = v.style(ui.Style { pad: ui.Insets.xy(20.0, 12.0) })
                 return v.col("foot", ui.Box { w: .Fill, h: .Hug, style: foot }) { mut v => button(s, mut v, "done", "Done", true, .Done) }
             }
             // How far a page is scrolled goes with its name. Under one name for both, the looks would come up in
             // their middle after a setup screen that was scrolled down.
-            v.scroll(if f.granted { "page" } else { "setup" }, ui.Box { w: .Fill, h: .Fill, gap: 16.0, style: pad }) { mut v =>
+            v.scroll(if f.granted { "page" } else { "setup" }, sheet) { mut v =>
                 // A refused look is not on, so there is nothing to keep. It goes back when its time is over.
                 if f.granted && f.waiting() && f.left is .Some(left) && refusal(f) == "" { return question(s, f, left, mut v) }
                 words(s, mut v, "title", "Sanguine", 32.0, DISPLAY, c.ink)
@@ -578,11 +581,18 @@ impl ui.App<Msg> for Screen {
         match msg {
             .Compare => {}
             .Done => s.open = .None
-            .Open(list) => {
-                s.open = .Some(list)
-                s.openings += 1
+            .Add(count) => {
+                s.turn_to(.Step(count))
+                s.asked.push(.Add(count))
+            }
+            .Edit { change: .Remove, .. } => {
+                s.open = .None
+                s.asked.push(msg.clone())
+            }
+            .Open(page) => {
+                s.turn_to(page)
                 // The apps that are on come first, and only now, so that none moves away under a finger.
-                if s.facts is .Some(f) {
+                if page is .Apps(list) && s.facts is .Some(f) {
                     let on = turned_on(f, list)
                     let first = [a.clone() for a in s.apps if on.contains(a.id)]
                     for a in s.apps { if !on.contains(a.id) { first.push(a.clone()) } }

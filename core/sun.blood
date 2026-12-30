@@ -1,0 +1,74 @@
+/// When the sun rises and sets at a place, by the formulas of NOAA's solar calculator. The date and the place
+/// are enough, so nothing here needs a network.
+namespace sanguine
+
+/// A place in tenths of a degree, north and east, which is within about 8 km of the one it stands for. Nothing
+/// more exact is ever saved.
+@derive(Copy, Eq, Hash, Ord, Show, std.Json)
+pub struct Place { pub north: i16, pub east: i16 }
+
+pub fn Place.near(north: f64, east: f64) -> Place {
+    Place { north: tenths(north, 90.0), east: tenths(east, 180.0) }
+}
+
+priv fn tenths(deg: f64, most: f64) -> i16 { std.f64.round(std.f64.clamp(deg, -most, most) * 10.0).to_i16() }
+
+/// A clock on the wall somewhere on earth. `zone` is how many minutes it is ahead of UTC at the noon of
+/// yesterday, today and tomorrow, because a clock can change between them.
+@derive(Copy, Eq, Show)
+pub struct Here { pub now: i64, pub zone: [i32; 3], pub place: Option<Place> }
+
+impl Moment for Here {
+    fn minute(h: Here) -> i64 { h.now }
+    fn at(h: Here, minute: i64) -> Here { Here { now: minute, ..h } }
+    fn sun(h: Here, sun: Sun, date: i64) -> Option<i64> {
+        let .Some(p) = h.place else { return .None }
+        let zone = h.zone[std.num.clamp(date - h.now / DAY + 1, 0, 2).to_u64()].to_f64()
+        let (north, east) = (p.north.to_f64() / 10.0, p.east.to_f64() / 10.0)
+        // Beside the date line, the noon of this date in UTC can be on the date before or after it here.
+        let noon = 720.0 - 4.0 * east + zone
+        let away = std.f64.floor(noon / 1440.0).to_i64()
+        let .Some(t) = sun_minute(date - away, north, east, sun) else { return .None }
+        .Some(std.f64.rem_euclid(std.f64.round(t + zone), 1440.0).to_i64())
+    }
+}
+
+priv fn rad(deg: f64) -> f64 { deg * std.f64.PI / 180.0 }
+priv fn deg(rad: f64) -> f64 { rad * 180.0 / std.f64.PI }
+
+/// How far north of the equator the sun stands, in radians, and how many minutes a sundial is ahead of an even
+/// clock, at the part `frac` of `day`.
+priv fn sun_at(day: i64, frac: f64) -> (f64, f64) {
+    // In centuries from the noon that began the year 2000.
+    let t = (2440587.5 + day.to_f64() + frac - 2451545.0) / 36525.0
+    let l0 = rad(std.f64.rem_euclid(280.46646 + t * (36000.76983 + t * 0.0003032), 360.0))
+    let m = rad(357.52911 + t * (35999.05029 - 0.0001537 * t))
+    let e = 0.016708634 - t * (0.000042037 + 0.0000001267 * t)
+    let c = std.f64.sin(m) * (1.914602 - t * (0.004817 + 0.000014 * t)) + std.f64.sin(2.0 * m) * (0.019993 - 0.000101 * t) + std.f64.sin(3.0 * m) * 0.000289
+    let omega = rad(125.04 - 1934.136 * t)
+    let lam = l0 + rad(c - 0.00569 - 0.00478 * std.f64.sin(omega))
+    let eps0 = 23.0 + (26.0 + (21.448 - t * (46.815 + t * (0.00059 - t * 0.001813))) / 60.0) / 60.0
+    let eps = rad(eps0 + 0.00256 * std.f64.cos(omega))
+    let decl = std.f64.asin(std.f64.sin(eps) * std.f64.sin(lam))
+    let y = std.f64.tan(eps / 2.0) * std.f64.tan(eps / 2.0)
+    let eot = 4.0 * deg(y * std.f64.sin(2.0 * l0) - 2.0 * e * std.f64.sin(m) + 4.0 * e * y * std.f64.sin(m) * std.f64.cos(2.0 * l0) - 0.5 * y * y * std.f64.sin(4.0 * l0) - 1.25 * e * e * std.f64.sin(2.0 * m))
+    (decl, eot)
+}
+
+/// When the sun rises or sets around the noon of `day`, in minutes from the start of `day`. Both count in UTC,
+/// and days from the start of 1970. `None` when it does neither there that day.
+pub fn sun_minute(day: i64, north: f64, east: f64, sun: Sun) -> Option<f64> {
+    let frac = 0.5 - east / 360.0
+    let out = 0.0
+    // Once with the sun of noon, and then with the sun at the first answer.
+    for _ in 0..2 {
+        let (decl, eot) = sun_at(day, frac)
+        // The sun's upper edge shows while its middle is up to 0.833 degrees under the horizon.
+        let x = std.f64.cos(rad(90.833)) / (std.f64.cos(rad(north)) * std.f64.cos(decl)) - std.f64.tan(rad(north)) * std.f64.tan(decl)
+        if x < -1.0 || x > 1.0 { return .None }
+        let half = 4.0 * deg(std.f64.acos(x))
+        out = 720.0 - 4.0 * east - eot + (if sun is .Rise { -half } else { half })
+        frac = out / 1440.0
+    }
+    .Some(out)
+}

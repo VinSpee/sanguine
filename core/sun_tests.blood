@@ -1,0 +1,68 @@
+/// The sun's times against an independent source.
+///
+/// Source: the ask for steps at sunrise and sunset on the phone, worked out there from the date and a place that
+/// is saved "to a tenth of a degree", with the zone offset that the phone reports. The wanted times are PyEphem
+/// 4.2.1's, an ephemeris that shares no formula with this one, for the sun's middle 50 arc minutes under the
+/// horizon.
+namespace sanguine.sun_tests
+
+priv fn within(got: Option<f64>, want: f64) -> bool { got is .Some(g) && std.f64.abs(g - want) < 1.0 }
+
+test "sun times are within a minute of an independent ephemeris" {
+    let wants: [(i64, f64, f64, f64, f64); 5] = [
+        (20816, 42.33, -83.05, 780.9, 1327.9), (20990, 42.33, -83.05, 595.6, 1512.5), (20990, -33.87, 151.21, -180.1, 413.8)
+        (21173, 64.15, -21.94, 682.2, 929.2), (20897, -0.18, -78.47, 678.1, 1404.6)
+    ]
+    for (day, north, east, rise, set) in wants {
+        assert within(sanguine.sun_minute(day, north, east, .Rise), rise)
+        assert within(sanguine.sun_minute(day, north, east, .Set), set)
+    }
+}
+
+/// Noon on `date` in a place whose clock is `zone` minutes ahead of UTC on the date before, this one and the next.
+priv fn noon(date: i64, zone: [i32; 3], north: f64, east: f64) -> sanguine.Here {
+    sanguine.Here { now: date * sanguine.DAY + 720, zone, place: .Some(sanguine.Place.near(north, east)) }
+}
+
+/// `got` is a whole minute, so it is up to half of one away from the ephemeris, and a day off is further.
+priv fn near(got: Option<i64>, want: f64) -> bool { got is .Some(g) && std.f64.abs(g.to_f64() - want) < 0.6 }
+
+test "each date has its own sun times by the clock on the wall, also where the clock changes" {
+    let wants: [(i64, [i32; 3], [(f64, f64); 3]); 3] = [
+        (20816, [-300; 3], [(480.35, 1026.98), (480.58, 1027.73), (480.77, 1028.53)])
+        (20891, [-300, -240, -240], [(407.62, 1116.0), (465.9, 1177.17), (464.18, 1178.32)])
+        (21128, [-240, -240, -300], [(490.02, 1100.63), (491.27, 1099.47), (432.5, 1038.33)])
+    ]
+    for (date, zone, days) in wants {
+        let here = noon(date, zone, 42.3, -83.0)
+        for i in 0..3 {
+            let at = date + i.to_i64() - 1
+            assert near(here.sun(.Rise, at), days[i].0) && near(here.sun(.Set, at), days[i].1)
+        }
+    }
+}
+
+test "beside the date line the sun times are those of the date on the wall" {
+    let west = noon(20897, [825; 3], -44.0, -176.6)
+    assert near(west.sun(.Rise, 20897), 452.83) && near(west.sun(.Set, 20897), 1184.53)
+    let east = noon(20897, [-540; 3], 52.8, 173.2)
+    assert near(east.sun(.Rise, 20897), 569.32) && near(east.sun(.Set, 20897), 1300.88)
+}
+
+test "a sunset after midnight has its minute on the same date" {
+    assert near(noon(20990, [0; 3], 64.1, -21.9).sun(.Set, 20990), 2.55)
+}
+
+test "a day when the sun does not set has no sun times, and neither has a phone without a place" {
+    let north = noon(20990, [120; 3], 69.6, 19.0)
+    let slot = sanguine.Slot { minute: 1140, mode: .Lamp, sun: .Some(sanguine.SunStart { sun: .Set, shift: -30 }) }
+    for here in [north, sanguine.Here { place: .None, ..noon(20816, [-300; 3], 42.3, -83.0) }] {
+        assert here.sun(.Rise, here.now / sanguine.DAY) is .None && here.sun(.Set, here.now / sanguine.DAY) is .None
+        assert slot.by_clock(here) && slot.today(here) == 1140
+    }
+}
+
+test "a place is kept to a tenth of a degree" {
+    let wants: [(f64, f64, i16, i16); 5] = [(42.3314, -83.0458, 423, -830), (-33.8688, 151.2093, -339, 1512), (0.04, -0.04, 0, 0), (89.99, 179.96, 900, 1800), (-90.0, -180.0, -900, -1800)]
+    for (north, east, a, b) in wants { assert sanguine.Place.near(north, east) == (sanguine.Place { north: a, east: b }) }
+}
