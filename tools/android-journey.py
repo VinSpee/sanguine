@@ -40,7 +40,7 @@ KEYS = [KIND, WARMTH, GRAY, NIGHT, LEVEL, DIM, THEME, SCHEDULE, INVERSION]
 STAGE_KEYS = [WARMTH, NIGHT, LEVEL, DIM, SCHEDULE]
 # After an app has died, Android connects its tile again in 5 seconds, or in 20 when memory is low. A tap waits for that.
 TILE_BACK = 30.0
-# On a very busy computer, one look at the screen takes up to 10 seconds and can come back empty. So no wait gives up before this many.
+# On a very busy computer, one look at the screen takes up to 10 seconds. So no wait gives up before this many.
 LOOKS = 5
 
 serial = sys.argv[1]
@@ -85,15 +85,22 @@ def shows(**want):
 
 def nodes():
     """The words on the screen, with the middle of each and whether it is the selected one."""
-    run = subprocess.run(["android", "layout", f"--device={serial}", "--no-idle", "--flat", "--full"], capture_output=True, text=True)
-    found = []
-    # The first call on a new emulator installs a helper there and prints words about that instead.
-    for window in json.loads(run.stdout) if run.stdout.startswith("[") else []:
-        for n in window["content"]:
-            words = n.get("content-desc") or n.get("text")
-            if words and n.get("center"):
-                found.append((words, json.loads(n["center"]), "selected" in str(n.get("state")).lower()))
-    return found
+    end = time.monotonic() + 60
+    while True:
+        run = subprocess.run(["android", "layout", f"--device={serial}", "--no-idle", "--flat", "--full"], capture_output=True, text=True)
+        found, front = [], False
+        # The first call on a new emulator installs a helper there and prints words about that instead.
+        for window in json.loads(run.stdout) if run.stdout.startswith("[") else []:
+            for n in window["content"]:
+                words = n.get("content-desc") or n.get("text")
+                if words and n.get("center"):
+                    found.append((words, json.loads(n["center"]), "selected" in str(n.get("state")).lower()))
+                    front |= window.get("active", False)
+        # On a very busy computer, the window in front can come back without its words. Then nobody knows what it shows.
+        if front:
+            return found
+        if time.monotonic() > end:
+            check(False, f"the window in front has words (now {run.stdout[:300] or run.stderr[:300]})")
 
 
 def find(words):
@@ -333,12 +340,12 @@ def dark_theme():
 
 def show_tiles():
     """Opens the whole panel. The first call to Android sometimes opens only half of it."""
-    end = time.monotonic() + 8
-    while time.monotonic() < end:
-        sh("cmd statusbar expand-settings")
-        time.sleep(0.5)
-        if find("Display brightness"):
-            break
+
+    def whole():
+        sh("cmd statusbar expand-settings; sleep 0.5")
+        return find("Display brightness")
+
+    until(whole, "Quick Settings is open")
 
 
 def open_tiles():
@@ -516,14 +523,14 @@ def schedule():
     kill()
     sh("cmd alarm set-timezone Etc/GMT+8")
     until(lambda: state() == looks["Candle"], "a time zone where it is night changes the look to Candle")
+    # In this zone it is 8 PM now. So the real time, at any hour of the day, changes the look right before the restart.
+    sh(f"cmd alarm set-timezone Etc/GMT{(time.gmtime().tm_hour - 8) % 24 - 12:+d}")
+    set_clock(today("23:00:00"))
+    until(lambda: state() == looks["Candle"], "at 11 PM in another time zone the look is Candle")
     # After a restart with the clock ahead, Android does not say which app is in front until that time comes.
     set_clock(int(time.time()))
     reboot()
-    hour = int(sh("date +%H"))
-    mode = "Newsprint" if 7 <= hour < 19 else "Lamp" if 19 <= hour < 22 else "Candle"
-    # Android turns Extra dim off in each restart, and what something else changes stays until the next look.
-    look = looks[mode] | ({DIM: "0"} if looks[mode][DIM] == "1" else {})
-    until(lambda: state() == look, f"after a restart at {sh('date +%R')} the look is {mode}", 60)
+    until(lambda: state() == looks["Lamp"], f"after a restart at {sh('date +%R')} the look is Lamp", 60)
     until(lambda: alarms() == 2, "the restart has set the alarms again", 60)
     for at, mode in [("12:00:00", "Newsprint"), ("22:30:00", "Candle")]:
         set_clock(today(at))
