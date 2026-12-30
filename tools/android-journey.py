@@ -525,8 +525,10 @@ def schedule():
     until(lambda: state() == looks["Candle"], "a time zone where it is night changes the look to Candle")
     # In this zone it is 8 PM now. So the real time, at any hour of the day, changes the look right before the restart.
     sh(f"cmd alarm set-timezone Etc/GMT{(time.gmtime().tm_hour - 8) % 24 - 12:+d}")
-    set_clock(today("23:00:00"))
-    until(lambda: state() == looks["Candle"], "at 11 PM in another time zone the look is Candle")
+    # The look is Candle already. Noon comes first, so that the wait for Candle ends only when the app has nothing left to do.
+    for at, mode in [("12:00:00", "Newsprint"), ("23:00:00", "Candle")]:
+        set_clock(today(at))
+        until(lambda: state() == looks[mode], f"at {at} in another time zone the look is {mode}")
     # After a restart with the clock ahead, Android does not say which app is in front until that time comes.
     set_clock(int(time.time()))
     reboot()
