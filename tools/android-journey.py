@@ -38,6 +38,8 @@ THEME = "ui_night_mode"
 INVERSION = "accessibility_display_inversion_enabled"
 KEYS = [KIND, WARMTH, GRAY, NIGHT, LEVEL, DIM, THEME, SCHEDULE, INVERSION]
 STAGE_KEYS = [WARMTH, NIGHT, LEVEL, DIM, SCHEDULE]
+# After an app has died, Android connects its tile again in 5 seconds, or in 20 when memory is low. A tap waits for that.
+TILE_BACK = 30.0
 
 serial = sys.argv[1]
 
@@ -353,12 +355,12 @@ def tile():
     kill()
     x, y = open_tiles()
     sh(f"input tap {x} {y}")
-    until(lambda: state() == before, "a tap with the app not running goes to True color")
+    until(lambda: state() == before, "a tap with the app not running goes to True color", TILE_BACK)
     close_tiles()
     kill()
     x, y = open_tiles()
     sh(f"input tap {x} {y}")
-    until(lambda: state() == look, "the next tap goes back to the look")
+    until(lambda: state() == look, "the next tap goes back to the look", TILE_BACK)
     sh(f"input swipe {x} {y} {x} {y} 1000")
     until(lambda: f"{APP}/{APP}.MainActivity" in sh("dumpsys window | grep mCurrentFocus"), "a long press opens the app")
     true_color(before)
@@ -926,7 +928,7 @@ def root_refused():
     kill()
     x, y = open_tiles()
     sh(f"input tap {x} {y}")
-    until(says_no, "with the app not running, a tap on the tile opens it, and it says why there is no look")
+    until(says_no, "with the app not running, a tap on the tile opens it, and it says why there is no look", TILE_BACK)
     check(untouched(), "nothing changed")
     # Quick Settings starts the app's work, as an alarm or a change of color does at times that are hard to aim at.
     open_tiles()
