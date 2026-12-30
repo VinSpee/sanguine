@@ -3,7 +3,7 @@ namespace sanguine.tests
 /// Saturday, December 26, 2026, as days since 1970.
 priv const TODAY: i64 = 20813
 
-priv fn at(hour: i64, minute: i64) -> i64 { TODAY * 1440 + hour * 60 + minute }
+priv fn at(hour: i64, minute: i64) -> sanguine.Sky { sanguine.Sky { now: TODAY * 1440 + hour * 60 + minute } }
 
 priv fn running() -> sanguine.Settings {
     let s = sanguine.Settings.start()
@@ -35,7 +35,7 @@ test "a mode picked by hand lasts until the next slot" {
     assert s.shown(at(22, 0), "") == Option.Some(sanguine.Mode.Candle)
     s.press(.Choose(.Dusk), at(22, 1))
     s.press(.Follow, at(22, 2))
-    assert s.shown(at(23, 0) + 1440, "") == Option.Some(sanguine.Mode.Dusk)
+    assert s.shown(at(47, 0), "") == Option.Some(sanguine.Mode.Dusk)
 }
 
 // Source: the ask, "a true color shortcut", and the plan, "One shortcut shows true color until you
@@ -69,12 +69,12 @@ test "a slider changes only the mode it was moved in" {
 // Source: the plan, "You can change the times and the modes".
 test "a slot's hour, minutes and mode change on their own" {
     let s = running()
-    s.press(.SlotHour { slot: 1, hour: 17 }, at(12, 0))
-    s.press(.SlotMinute { slot: 1, minute: 45 }, at(12, 0))
-    s.press(.SlotMode { slot: 1, mode: .Dusk }, at(12, 0))
+    s.press(.EditSlot { slot: 1, edit: .Hour(17) }, at(12, 0))
+    s.press(.EditSlot { slot: 1, edit: .Minute(45) }, at(12, 0))
+    s.press(.EditSlot { slot: 1, edit: .Show(.Dusk) }, at(12, 0))
     assert s.shown(at(17, 44), "") == Option.Some(sanguine.Mode.Newsprint)
     assert s.shown(at(17, 45), "") == Option.Some(sanguine.Mode.Dusk)
-    s.press(.SlotHour { slot: 1, hour: 18 }, at(12, 0))
+    s.press(.EditSlot { slot: 1, edit: .Hour(18) }, at(12, 0))
     assert sanguine.clock(s.slots[1].minute) == "6:45 PM"
 }
 
@@ -123,4 +123,33 @@ test "settings from before the comfort switches keep every choice" {
     let s = sanguine.Settings.from_text(old)
     assert s.on && s.comfort.len() == 0 && s.slots[0].minute == 360
     assert std.json.encode<sanguine.Settings>(s) == old
+}
+
+// Source: the plan for the schedule's steps, "A sun step also keeps a clock time" and "The start is a clock
+// time, sunrise or sunset", across a relaunch. Every quarter hour with every way to follow the sun.
+test "every start of a slot reads back as it was saved" {
+    let suns: Vec<Option<sanguine.SunStart>> = [.None]
+    for sun in [sanguine.Sun.Rise, .Set] {
+        for q in -12i16..=12i16 { suns.push(.Some(sanguine.SunStart { sun, shift: q * 15 })) }
+    }
+    assert suns.len() == 51
+    for sun in suns {
+        for q in 0u16..96u16 {
+            let s = sanguine.Settings.start()
+            s.slots.push(sanguine.Slot { minute: q * 15, mode: .Darkroom, sun })
+            assert sanguine.Settings.from_text(std.json.encode<sanguine.Settings>(s)) == s
+        }
+    }
+}
+
+// Source: the same plan, "A schedule holds 1 to 8 steps" and "a shift of -180 to +180 minutes", for a file
+// that somebody edited by hand.
+test "a schedule edited outside the menu comes back within its limits" {
+    let s = sanguine.Settings.start()
+    s.slots = [sanguine.Slot { minute: 1500, mode: .Lamp, sun: .Some(sanguine.SunStart { sun: .Set, shift: -9000 }) } for _ in 0..12]
+    let read = sanguine.Settings.from_text(std.json.encode<sanguine.Settings>(s))
+    assert read.slots.len() == 8
+    assert read.slots[7] == (sanguine.Slot { minute: 60, mode: .Lamp, sun: .Some(sanguine.SunStart { sun: .Set, shift: -180 }) })
+    s.slots = []
+    assert sanguine.Settings.from_text(std.json.encode<sanguine.Settings>(s)) == sanguine.Settings.start()
 }

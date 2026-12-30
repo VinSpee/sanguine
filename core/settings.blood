@@ -42,7 +42,11 @@ pub fn Settings.start() -> Settings {
 pub fn Settings.from_text(text: str) -> Settings {
     let s = try { std.json.decode<Settings>(text)? } catch { std.json.Bad { .. } => return Settings.start() }
     if s.dials.len() != MODES.len() || s.slots.len() == 0 { return Settings.start() }
-    for slot in mut s.slots { slot.minute = slot.minute % 1440 }
+    s.slots.truncate(MOST)
+    for slot in mut s.slots {
+        slot.minute = slot.minute % 1440
+        if slot.sun is .Some(sun) { slot.sun = .Some(SunStart { shift: std.num.clamp(sun.shift, -FAR, FAR), ..sun }) }
+    }
     s
 }
 
@@ -52,9 +56,8 @@ pub enum Press {
     Peek
     Follow
     Turn { dial: Dial, to: u8 }
-    SlotMode { slot: u64, mode: Mode }
-    SlotHour { slot: u64, hour: u16 }
-    SlotMinute { slot: u64, minute: u16 }
+    AddSlot
+    EditSlot { slot: u64, edit: Edit }
     Leave(str)
     Comfort(Comfort)
 }
@@ -63,12 +66,12 @@ pub enum Press {
 priv fn Settings.times(s: Settings) -> Vec<Slot> { if s.follow { s.slots.clone() } else { [] } }
 
 /// The mode you or the schedule chose, before the shortcut and the apps left alone.
-pub fn Settings.mode(s: Settings, now: i64) -> Mode { mode_at(s.pick, s.times(), now) ?? .Newsprint }
+pub fn Settings.mode(s: Settings, now: Sky) -> Mode { mode_at(s.pick, s.times(), now) ?? .Newsprint }
 
 pub fn Settings.leaves(s: Settings, app: str) -> bool { app != "" && s.leave.contains(app) }
 
 /// The mode to show now, or `None` while Sanguine is off.
-pub fn Settings.shown(s: Settings, now: i64, front: str) -> Option<Mode> {
+pub fn Settings.shown(s: Settings, now: Sky, front: str) -> Option<Mode> {
     if !s.on { return .None }
     if s.peek || s.leaves(front) { return .Some(.TrueColor) }
     .Some(s.mode(now))
@@ -79,27 +82,28 @@ pub fn Settings.hold(s: Settings, mode: Mode) -> Hold {
     Hold { dark: mode.dark(), dither: s.comfort.contains(.Dither), even: s.comfort.contains(.Even), steady: s.comfort.contains(.Steady) }
 }
 
-pub fn Settings.press(mut s: Settings, move press: Press, now: i64) {
+pub fn Settings.press(mut s: Settings, move press: Press, now: Sky) {
     match press {
         .Power => { s.on = !s.on; s.peek = false }
-        .Choose(m) => { s.on = true; s.peek = false; s.pick = .Some(Pick { mode: m, at: now }) }
+        .Choose(m) => { s.on = true; s.peek = false; s.pick = .Some(Pick { mode: m, at: now.now }) }
         .Peek => { if s.on { s.peek = !s.peek } }
         .Follow => {
             // Turning the schedule off keeps the mode that is showing.
             let m = s.mode(now)
             s.follow = !s.follow
-            s.pick = if s.follow { .None } else { .Some(Pick { mode: m, at: now }) }
+            s.pick = if s.follow { .None } else { .Some(Pick { mode: m, at: now.now }) }
         }
         .Turn { dial, to } => {
             let i = s.mode(now).index()
             s.dials[i] = s.dials[i].with(dial, to)
         }
-        .SlotMode { slot, mode } => { if slot < s.slots.len() { s.slots[slot].mode = mode } }
-        .SlotHour { slot, hour } => {
-            if slot < s.slots.len() { s.slots[slot].minute = hour % 24 * 60 + s.slots[slot].minute % 60 }
+        .AddSlot => {
+            s.pick = pick_kept(s.pick, s.times(), now)
+            add_slot(mut s.slots, now)
         }
-        .SlotMinute { slot, minute } => {
-            if slot < s.slots.len() { s.slots[slot].minute = s.slots[slot].minute / 60 * 60 + minute % 60 }
+        .EditSlot { slot, edit: change } => {
+            s.pick = pick_kept(s.pick, s.times(), now)
+            edit(mut s.slots, slot, change)
         }
         .Leave(app) => {
             if s.leave.contains(app) { s.leave.retain { a => a != app } } else { s.leave.push(move app) }
@@ -112,7 +116,7 @@ pub fn Settings.press(mut s: Settings, move press: Press, now: i64) {
 
 /// The line under the switch that says why the screen looks as it does. `app` is the name of the
 /// app in front.
-pub fn Settings.words(s: Settings, now: i64, front: str, app: str) -> str {
+pub fn Settings.words(s: Settings, now: Sky, front: str, app: str) -> str {
     if !s.on { return "Off" }
     if s.leaves(front) { return "True color while $app is in front" }
     if s.peek { return "True color until you press the shortcut again" }

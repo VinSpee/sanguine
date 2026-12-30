@@ -13,7 +13,7 @@ pub fn front_app() -> (str, str) needs { Sys } {
 pub fn sync() -> bool needs { sanguine.World, Sys, objc.Runtime, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Stdio } {
     let s = load_settings()
     let (front, _) = front_app()
-    let shown = s.shown(now_minute(), front)
+    let shown = s.shown(sky(s), front)
     draw_icon(shown)
     let .Some(mode) = shown else { return sanguine.settle(.Back) }
     let held = sanguine.settle(.Hold(s.hold(mode)))

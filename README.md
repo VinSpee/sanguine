@@ -21,7 +21,21 @@ Sanguine is a menu bar app for the Mac that tints, grays and dims the whole scre
 | Candle | 70, 38, 0 percent | 100 | 10:00 PM |
 | Darkroom | 80, 0, 0 percent | 100 | |
 
-Candle and Darkroom also switch the Mac to the dark theme, so apps and pages that follow it turn dark instead of dim white. Each mode except True color has its own sliders for gray and dimming. A mode you pick by hand lasts until the next scheduled time. Control-Option-Command-0 shows true color and brings the mode back. The menu also holds the schedule, a list of apps to leave alone, and Open at login.
+Candle and Darkroom also switch the Mac to the dark theme, so apps and pages that follow it turn dark instead of dim white. Each mode except True color has its own sliders for gray and dimming. A mode you pick by hand lasts until the next scheduled time. Control-Option-Command-0 shows true color and brings the mode back. The menu also holds a list of apps to leave alone, and Open at login.
+
+## Schedule
+
+The default times are only a start. The menu lists the steps of the schedule in the order of today's times. Open a step to change its mode or when it starts:
+
+- **At a time** starts it at the hour and the quarter hour that you choose.
+- **At sunrise** and **At sunset** follow the sun, and the menu shows today's time. **Earlier or later** moves the start by up to 3 hours, 15 minutes at a time.
+- **Remove this step** takes it off the schedule.
+
+**Add a step** adds one at 11:30 PM, or an hour or more earlier if another step starts then. It has the mode that the schedule already shows at that time, so nothing changes until you edit it. To end the day in Darkroom, add a step and choose Darkroom.
+
+A schedule has 1 to 8 steps. If two steps start in the same minute, the upper one in the menu runs. A change to the schedule does not end a mode that you picked by hand.
+
+The sun times come from macOS, so Sanguine does not ask for your location. When macOS has no sun times, the step starts at the time it had before it followed the sun, and the menu says "Sunset unknown" or "Sunrise unknown".
 
 ## Comfort switches
 
@@ -75,6 +89,7 @@ The script downloads Blood 0.0.23, checks its SHA-256, builds the app, signs it 
 
 - **Gray, tint and dimming.** `SLSSetAccessibilityAdjustments`, a SkyLight call that Apple does not document, takes nine numbers that mix the red, green and blue of every display. macOS keeps them until it restarts. The simpler `CGSetDisplayTransferByTable` tints too, but on the Mac this was written on it had no effect while a gray filter was on.
 - **Night Shift.** A mode pauses it, so the two do not tint the screen twice. This uses Apple's private CoreBrightness framework.
+- **Sunrise and sunset.** The same framework gives the times that Night Shift uses for "Sunset to Sunrise".
 - **Dithering and evenness.** These are `enableDither` and `uniformity2D`, two undocumented properties that the display driver keeps for each display output.
 - **60 Hz.** `CGDisplaySetDisplayMode`, a documented call. macOS undoes it when the app ends, even after a crash.
 - **Dark theme.** `SLSSetAppearanceThemeLegacy`, another undocumented SkyLight call, sets it. The Auto setting stays as it is.
