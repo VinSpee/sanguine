@@ -213,13 +213,16 @@ def true_color(before):
 def record(view, seconds=1, during=lambda: None):
     """Every frame of the composed screen while `during` runs, after ffmpeg's filter `view`. Screenshots leave the looks out."""
     with tempfile.TemporaryDirectory() as folder:
-        film = subprocess.Popen(["adb", "-s", serial, "shell", f"screenrecord --time-limit {seconds} /data/local/tmp/look.mp4"])
+        # The seconds count from the first frame in the file. A record that ends before it fails, and on a busy
+        # computer the first frame can take longer than a second.
+        look = "/data/local/tmp/look.mp4"
+        film = subprocess.Popen(["adb", "-s", serial, "shell", f"rm -f {look}; screenrecord {look} & film=$!; while [ ! -s {look} ] && kill -0 $film; do sleep 0.05; done; sleep {seconds}; kill -INT $film; wait $film"])
         during()
         if film.poll() is not None:
             raise SystemExit("FAILED: the record ended before what it was to show")
         if film.wait():
             raise SystemExit("Android did not record its screen")
-        adb("pull", "/data/local/tmp/look.mp4", f"{folder}/look.mp4")
+        adb("pull", look, f"{folder}/look.mp4")
         # By itself ffmpeg evens out the time between frames, which drops most of those that come soon after
         # another. With its own clock instead of the film's, it complains about each of them.
         subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", f"{folder}/look.mp4", "-fps_mode", "passthrough", "-enc_time_base", "demux", "-vf", f"{view},format=rgb24", "-f", "rawvideo", f"{folder}/rgb"], check=True)
