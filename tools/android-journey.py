@@ -915,11 +915,13 @@ def root_refused():
 
     let_in(True)
     pick("Darkroom", keep=False)
-    until(lambda: find("Keep this look?") and holds("Darkroom"), "with root allowed, Darkroom is on, and the app asks")
+    until(lambda: holds("Darkroom"), "with root allowed, Darkroom is on")
     let_in(False)
-    sh(f"pkill -9 -u {uid} -x su")
-    until(says_no, "root goes away during the question, and the app says so when the time is up", 20)
-    until(untouched, "the look that nobody kept goes back all the same")
+    # The app says it only while it asks. So nothing reads the screen before this, which can take seconds on a busy computer.
+    note = sh(f"pkill -9 -u {uid} -x su; cat /data/user/0/{APP}/no_backup/note.json; true")
+    check('"trial":true' in note, "root goes away while the app asks about it")
+    until(lambda: says_no() and not find("Keep this look?"), "the app says that root is gone, in place of the question")
+    until(untouched, "the look that nobody kept goes back all the same", 20)
 
     let_in(True)
     pick("Darkroom")
