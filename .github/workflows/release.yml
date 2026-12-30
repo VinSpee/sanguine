@@ -13,6 +13,8 @@ on:
       - install.sh
       - pkg/**
       - tools/**
+      # These make the iPhone shortcuts, which are not in the disk image.
+      - '!tools/kit.*'
       - package.lock
       - workspace.blood
 

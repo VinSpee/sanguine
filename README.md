@@ -8,7 +8,7 @@ Six modes. One menu. No window.
 
 Website: [sanguine.vinspee.me](https://sanguine.vinspee.me)
 
-Sanguine is a menu bar app for the Mac that tints, grays and dims the whole screen. It is written in [Blood](https://github.com/anomalyco/blood) and has no Swift, Objective-C or C of its own. There is also [an Android app](#android) with the same modes, as near as Android's own settings get to them, or exact on a rooted phone.
+Sanguine is a menu bar app for the Mac that tints, grays and dims the whole screen. It is written in [Blood](https://github.com/anomalyco/blood) and has no Swift, Objective-C or C of its own. There is also [an Android app](#android) with the same modes, as near as Android's own settings get to them, or exact on a rooted phone, and [a kit of shortcuts](#iphone-and-ipad) for iPhone and iPad.
 
 ## Modes
 
@@ -193,6 +193,20 @@ Shizuku stops when the phone restarts, and so do the gray levels. Sanguine then 
 
 - Some makers keep the refresh rate in a setting of their own. Sanguine looks for one, and does not offer 60 Hz on such a phone.
 - Shizuku works for the main user of the phone only.
+## iPhone and iPad
+
+[sanguine.vinspee.me/phone](https://sanguine.vinspee.me/phone/) has a kit of eight shortcuts for iOS 27 and iPadOS 27: one for each mode, and two that show true color while an app you choose is open. There is no app. The shortcuts switch settings that iOS already has:
+
+| Mode | Zoom, with its Grayscale filter | Night Shift | Color Filters, with a red tint | Reduce White Point | Dark appearance | Time |
+| --- | --- | --- | --- | --- | --- | --- |
+| True color | | | | | | |
+| Newsprint | on | | | | | 7:00 AM |
+| Dusk | | on | | | | |
+| Lamp | on | on | | | | 7:00 PM |
+| Candle | on | on | | on | on | 10:00 PM |
+| Darkroom | on | | on | on | on | |
+
+A shortcut can only turn these settings on and off. The page says how to set the filters and the warmth by hand, once.
 
 ## Work on it
 
@@ -236,16 +250,18 @@ The signing key is the secret `ANDROID_SIGNING_KEY` in the repository's `release
 
 `dmg/background.svg` is the picture in the disk image's window, and `dmg/layout.py` places the icons on it. After you change the picture, run `tools/picture.sh`, which needs Google Chrome, and commit the two PNG files it writes.
 
-`site/` holds the website: the main page, the Android setup page in `site/android`, and one stylesheet for both. `site/sanguine.js` carries a copy of the numbers in `core/look.blood` and `core/day.blood`, and the words of both pages are a shorter version of this file, so change them together.
+`site/` holds the website: the main page, the Android setup page in `site/android`, the iPhone page in `site/phone`, and one stylesheet for all three. `site/sanguine.js` carries a copy of the numbers in `core/look.blood` and `core/day.blood`, `site/kit.js` carries the modes and times again for the iPhone shortcuts, and the words of the pages are a shorter version of this file, so change them together.
 
 The setup page speaks to the phone through [ya-webadb](https://github.com/yume-chan/ya-webadb). The `Dockerfile` bundles the parts that `adb/` names, which is the site's only build step. The page downloads the app from the site itself, at `/sanguine.apk`. `nginx.conf` passes that on from the latest GitHub release, because GitHub does not let another site's page read the file.
 
-Both pages load the cookieless visit counter at `owlee.vinspee.me` after their own script, so an unresponsive counter does not delay them. Counting runs only on `sanguine.vinspee.me` and ignores query and hash changes, and `nginx.conf` allows only the site itself and `owlee.vinspee.me` in `script-src` and `connect-src`.
+Every page loads the cookieless visit counter at `owlee.vinspee.me` after its own scripts, so an unresponsive counter does not delay it. Counting runs only on `sanguine.vinspee.me` and ignores query and hash changes, and `nginx.conf` allows only the site itself and `owlee.vinspee.me` in `script-src` and `connect-src`.
 
 ```sh
-node --test tests/*.mjs                              # the pages' numbers, schedule and setup against the app's
-docker build -t sanguine-site .                      # nginx serving both pages on port 8080
+node --test tests/*.mjs                              # the pages and the iPhone shortcuts against the apps
+docker build -t sanguine-site .                      # nginx serving the pages on port 8080
 docker run --rm -p 8080:8080 sanguine-site           # http://localhost:8080, health at /healthz
 ```
+
+`tools/kit.sh` builds the iPhone shortcuts in `site/kit/` from the table in `site/kit.js` and has Apple sign the ones that changed. It needs a Mac signed in to iCloud, and no developer account. It leaves out a signed file whose contents are not the ones it sent, and on a Mac the tests open every signed file to check the same. Apple keeps a copy of every file it signs, which the page's Add buttons open, so run it only when the table or the steps in `tools/kit.mjs` change. A shortcut with a time has one file for each offset from UTC, because iOS stores the time as one moment.
 
 `pkg/objc` and `pkg/jni` are unchanged copies from Blood 0.0.23 with their own MIT license. The Android app contains Shizuku's API library, also under the MIT license, in `android/app/src/main/assets/licenses`. Sanguine is under the MIT license in `LICENSE`.
