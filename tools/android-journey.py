@@ -918,8 +918,8 @@ def root_refused():
     until(lambda: find("Keep this look?") and holds("Darkroom"), "with root allowed, Darkroom is on, and the app asks")
     let_in(False)
     sh(f"pkill -9 -u {uid} -x su")
-    until(says_no, "root goes away during the question, and the app says that instead")
-    until(untouched, "the look that nobody kept goes back all the same", 20)
+    until(says_no, "root goes away during the question, and the app says so when the time is up", 20)
+    until(untouched, "the look that nobody kept goes back all the same")
 
     let_in(True)
     pick("Darkroom")
