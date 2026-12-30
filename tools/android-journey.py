@@ -1055,9 +1055,11 @@ def shizuku(on):
     if sh("pidof shizuku_server; true"):
         return
     start = sh(f"pm path {SHIZUKU}").removeprefix("package:").replace("/base.apk", "/lib/arm64/libshizuku.so")
-    # From root this would be Shizuku as root, which lends more than the shell user can do.
-    as_shell(f"runcon u:r:shell:s0 sh -c {start}")
-    until(lambda: sh("pidof shizuku_server; true"), "Shizuku runs")
+    # From root this would be Shizuku as root, which lends more than the shell user can do. Without root there is
+    # nothing to change, and Android refuses to try.
+    as_shell(f"runcon u:r:shell:s0 sh -c {start}" if rooted else start)
+    # Shizuku runs a moment before it watches for the apps that start or come to the front.
+    until(lambda: " 2000 null android.app.IUidObserver" in sh("dumpsys activity processes"), "Shizuku runs")
 
 
 def lent():
@@ -1553,28 +1555,20 @@ def red():
     return sh(f"pgrep -f '{APP}:re[d]'; true")
 
 
-def pixels(*places):
-    """The exact colors at these places on a screenshot. It has the red in it, and none of Android's own color stages."""
+def brightest():
+    """The highest red, green and blue anywhere on a screenshot. It has the red in it, and none of Android's own color
+    stages. On a page with something white these are the numbers of white."""
     with tempfile.TemporaryDirectory() as folder:
         sh("screencap -p /data/local/tmp/red.png")
         adb("pull", "/data/local/tmp/red.png", f"{folder}/red.png")
-        size = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=width,height", "-of", "csv=p=0", f"{folder}/red.png"], check=True, capture_output=True, text=True).stdout
-        wide, high = map(int, size.strip().split(","))
         page = subprocess.run(["ffmpeg", "-loglevel", "error", "-i", f"{folder}/red.png", "-vf", "format=rgb24", "-f", "rawvideo", "-"], check=True, capture_output=True).stdout
-    spots = [((x % wide) + (y % high) * wide) * 3 for x, y in places]
-    return [tuple(page[at : at + 3]) for at in spots]
+    return tuple(max(page[at::3]) for at in range(3))
 
 
-def white():
-    """The exact color of a white pixel: the one in the chip of True color."""
-    return pixels((130, show("True color", up=True)[1]))[0]
+def only_red():
+    return brightest()[1:] == (0, 0)
 
 
-def all_red(*places):
-    return all(g == b == 0 for _, g, b in pixels(*places))
-
-
-CORNERS = [(2, 2), (-3, 2), (2, -3), (-3, -3), (300, 300)]
 RED, WHITE = (204, 0, 0), (255, 255, 255)
 
 
@@ -1586,57 +1580,59 @@ def shizuku_darkroom():
         return print("  skipped: this emulator's compositor takes no shader from an app")
     pick("Darkroom", keep=False)
     until(lambda: find("Keep this look?"), "the first red asks")
-    check(white() == RED, f"white is exactly {RED} while it asks")
+    check(brightest() == RED, f"white is exactly {RED} while it asks")
     until(lambda: state() == before and not red(), "without an answer, all of it goes back", 20)
-    check(white() == WHITE, "white is white again")
+    check(brightest() == WHITE, "white is white again")
 
     pick("Darkroom")
     until(lambda: shows(THEME="2") and red(), "you keep Darkroom")
     look = settled()
-    check(white() == RED, f"white is exactly {RED}")
+    check(brightest() == RED, f"white is exactly {RED}")
     close_app()
     kill()
-    check(red() and all_red(*CORNERS), "with the app not running, the home screen is red up to its corners")
-    sh("settings put system accelerometer_rotation 0; settings put system user_rotation 1")
-    sh("am start -W -a android.settings.SETTINGS")
+    check(red() and only_red(), "with the app not running, no pixel of the home screen has green or blue")
+    # The home screen turns itself back, so Settings comes first.
+    sh("am start -W -a android.settings.SETTINGS; wm user-rotation lock 1")
     until(lambda: "mCurrentRotation=ROTATION_90" in sh("dumpsys window displays | grep mCurrentRotation"), "the phone is on its side")
-    check(all_red(*CORNERS), "the red still covers every corner")
-    sh("settings put system user_rotation 0")
+    check(only_red(), "no pixel has green or blue")
+    sh("wm user-rotation free")
     close_app()
     sh("input keyevent SLEEP; sleep 2; input keyevent WAKEUP; wm dismiss-keyguard; sleep 1")
-    check(all_red(*CORNERS), "it is there after the screen was off")
+    check(only_red(), "it is there after the screen was off")
 
     kill()
     sh(f"kill -9 {red()}")
-    check(not all_red(*CORNERS), "when the process of the red ends, the red ends too, with the app not running")
+    check(not only_red(), "when the process of the red ends, the red ends too, with the app not running")
     open_app()
-    until(lambda: red() and white() == RED, "the app brings it back")
+    until(lambda: red() and brightest() == RED, "the app brings it back")
+    time.sleep(6)  # One that ends in its first five seconds does not come back by itself.
     sh(f"kill -9 {red()}")
-    time.sleep(6)
-    until(lambda: red() and white() == RED, "and by itself while it runs")
+    until(lambda: red() and brightest() == RED, "and by itself while it runs")
 
     close_app()
     kill()
     shizuku(False)
     until(lambda: state() == before and not red(), "Shizuku stops with the app not running: the red ends, and the rest of Darkroom goes back", 20)
-    check(not all_red(*CORNERS), "the screen has its colors")
+    check(not only_red(), "the screen has its colors")
     open_app()
-    show("Darkroom. Needs Shizuku", up=True)
+    show("Darkroom. Needs Shizuku to run", up=True)
     tap("Darkroom")
-    time.sleep(1)
-    check(state() == before, "a tap on Darkroom changes nothing now")
     close_app()
+    check(settled() == before, "a tap on Darkroom changes nothing now")
     shizuku(True)
-    until(lambda: state() == look and red() and all_red(*CORNERS), "once Shizuku runs, Darkroom is back by itself", 20)
+    open_app()  # On Android 17, Shizuku 13.6.0 tells only an app that starts or comes to the front after it.
+    until(lambda: state() == look and red() and only_red(), "once Shizuku runs, Darkroom is back with no new pick", 20)
+    close_app()
 
     reboot()
     until(lambda: state() == before and not red(), "a restart ends the red, and the rest of Darkroom goes back", 60)
     shizuku(True)
-    until(lambda: state() == look and red(), "once Shizuku runs, Darkroom is back by itself", 20)
+    open_app()
+    until(lambda: state() == look and red(), "once Shizuku runs, Darkroom is back with no new pick", 20)
     close_app()
     kill()
     true_color(before)
-    check(not red() and white() == WHITE, "True color ends the red")
+    check(not red() and brightest() == WHITE, "True color ends the red")
     pick("Darkroom")
     until(red, "Darkroom is on again")
     adb("uninstall", APP)
@@ -1648,10 +1644,10 @@ def shizuku_darkroom_step():
     before = with_shizuku()
     if find("Darkroom. Needs root"):
         return print("  skipped: this emulator's compositor takes no shader from an app")
-    set_clock(today("21:00:00"))
+    set_clock(today("18:00:00"))
     looks = learn("Newsprint", "Candle", "Darkroom")
     reach("Schedule")
-    until(lambda: state() == looks["Newsprint"] and not red(), "Lamp waits, so at 9 PM the schedule shows Newsprint")
+    until(lambda: state() == looks["Newsprint"] and not red(), "the schedule shows Newsprint")
     reach("Add a step")
     reach("Darkroom")
     wait_for("Darkroom starts at 11:30 PM and lasts until Newsprint at 7:00 AM")
@@ -1660,9 +1656,9 @@ def shizuku_darkroom_step():
     set_clock(today("23:29:30"))
     until(lambda: state() == looks["Candle"], "before 11:30 PM the look is Candle")
     by_alarm("23:29:35", lambda: state() == looks["Darkroom"] and red())
-    check(all_red(*CORNERS), "the screen is red up to its corners")
+    check(only_red(), "no pixel has green or blue")
     by_alarm(int(today("06:59:30")) + 86400, lambda: state() == looks["Newsprint"] and not red())
-    check(not all_red(*CORNERS), "the screen is not red any more")
+    check(not only_red(), "the screen is not red any more")
 
     set_clock(today("23:29:30"))
     until(lambda: state() == looks["Candle"], "in the evening the look is Candle again")
@@ -1671,14 +1667,15 @@ def shizuku_darkroom_step():
     until(lambda: int(sh("date +%H%M")) >= 2331, "the time of the Darkroom step has passed without Shizuku", 120)
     check(settled() == looks["Candle"] and not red(), "Candle, the step before it, is still on")
     open_app()
-    show("Darkroom. 11:30 PM. Waits: needs Shizuku to run", up=True)
+    show(f"Darkroom. 11:30 PM. Waits: needs {darkroom}")
     open_step("Darkroom. 11:30 PM")
-    wait_for("Darkroom needs Shizuku to run, so this step waits. The step before it goes on")
+    wait_for(f"Darkroom needs {darkroom}, so this step waits. The step before it goes on")
     done("Darkroom. 11:30 PM")
     close_app()
     kill()
     shizuku(True)
-    until(lambda: state() == looks["Darkroom"] and red(), "once Shizuku runs, the step is on", 20)
+    set_clock(today("23:40:00"))  # As in `shizuku_darkroom`: something has to start the app.
+    until(lambda: state() == looks["Darkroom"] and red(), "once Shizuku runs, the step is on at the app's next start", 20)
     kill()
     shizuku(False)
     until(lambda: state() == looks["Candle"] and not red(), "Shizuku stops in the middle of the step: Candle goes on", 20)
@@ -2293,7 +2290,7 @@ if sh("getprop ro.kernel.qemu") != "1" and sh("getprop ro.boot.qemu") != "1":
 rooted = sh("id -u") == "0"
 sh("settings put global hide_error_dialogs 1")  # The dialog of a second crash keeps the crashed app running.
 # What Darkroom needs besides Android's own settings.
-darkroom = "Shizuku" if int(sh("getprop ro.build.version.sdk")) >= 37 else "root"
+darkroom = "Shizuku to run" if int(sh("getprop ro.build.version.sdk")) >= 37 else "root"
 stages = sh("cmd overlay lookup android android:bool/config_nightDisplayAvailable") == "true"
 manager = "magisk" in sh("which magisk; true")
 one_warmth = "Color mode: -1" in sh("dumpsys color_display")
