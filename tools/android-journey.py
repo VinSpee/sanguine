@@ -1119,7 +1119,7 @@ def shizuku_setup():
     open_app()
     until(lambda: find("Open Shizuku"), "without the permission, the app says to open Shizuku")
     shizuku(True)
-    if darkroom != "root":  # As in `shizuku_darkroom`: Shizuku tells an app that comes to the front.
+    if darkroom != "root":  # As in `shizuku_darkroom`.
         close_app()
         open_app()
     until(lambda: find("Use Shizuku"), "once Shizuku runs, the app sees it by itself")
@@ -1624,7 +1624,7 @@ def shizuku_darkroom():
     close_app()
     check(settled() == before, "a tap on Darkroom changes nothing now")
     shizuku(True)
-    open_app()  # On Android 17, Shizuku 13.6.0 tells only an app that starts or comes to the front after it.
+    open_app()  # On Android 17, Shizuku 13.6.0 tells no app that it has started, and this one asks when it comes to the front.
     until(lambda: state() == look and red() and only_red(), "once Shizuku runs, Darkroom is back with no new pick", 20)
     close_app()
 
