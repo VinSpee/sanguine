@@ -560,7 +560,9 @@ impl ui.App<Msg> for Screen {
                 let foot = v.style(ui.Style { pad: ui.Insets.xy(20.0, 12.0) })
                 return v.col("foot", ui.Box { w: .Fill, h: .Hug, style: foot }) { mut v => button(s, mut v, "done", "Done", true, .Done) }
             }
-            v.scroll("page", ui.Box { w: .Fill, h: .Fill, gap: 16.0, style: pad }) { mut v =>
+            // How far a page is scrolled goes with its name. Under one name for both, the looks would come up in
+            // their middle after a setup screen that was scrolled down.
+            v.scroll(if f.granted { "page" } else { "setup" }, ui.Box { w: .Fill, h: .Fill, gap: 16.0, style: pad }) { mut v =>
                 // A refused look is not on, so there is nothing to keep. It goes back when its time is over.
                 if f.granted && f.waiting() && f.left is .Some(left) && refusal(f) == "" { return question(s, f, left, mut v) }
                 words(s, mut v, "title", "Sanguine", 32.0, DISPLAY, c.ink)
