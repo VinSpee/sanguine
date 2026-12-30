@@ -298,9 +298,8 @@ pub fn next(note: Option<Note>, phone: Phone) -> Option<Step> {
             else { n.still(k, phone) }
     }
     if n.mode is .TrueColor && held == [Option<Held>.None; 14] { return .Some(.Erase) }
-    // When something else has moved the gray switch, the new warmth may still wait for the next look. A
-    // fixed one waits for the shell user.
-    let shown = (numbers || !phone.fixed) && n.held[Key.Gray.index()] is .Some(h) && phone.get(.Gray) == h.next
+    // When something else has moved the gray switch, the new warmth may still wait for the next look.
+    let shown = n.held[Key.Gray.index()] is .Some(h) && phone.get(.Gray) == h.next
     let settled = Note { flip: if shown { .Done } else { n.flip }, held, ..n }
     if settled == n { .None } else { .Some(.Write(settled)) }
 }
