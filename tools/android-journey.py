@@ -1695,6 +1695,8 @@ def shizuku_root():
 
     reach("Stop using root")
     until(lambda: lent() == (True, {SETTINGS: 0}), "without root, Shizuku gives Dusk its half gray")
+    # Nobody has kept half gray or Night Light yet.
+    tap("Keep")
     until(lambda: same(compositor(), own) == (not stages), "Android's own color is back" + (", with Dusk's warmth" if stages else ""))
     use_root()
     until(lambda: holds("Dusk") and lent() == (False, {SETTINGS: 0}), "with root again, the numbers take over")
