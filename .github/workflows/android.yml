@@ -38,7 +38,9 @@ jobs:
             out/blood-*
             ~/.cache/blood
           key: blood-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/blood.sh', 'package.lock') }}
-      - run: tools/blood.sh test core --release
+      # The tests that try every order of events end by their own count of states. The largest takes a hosted Mac
+      # longer than the 30 seconds that Blood gives a test.
+      - run: tools/blood.sh test core --release --timeout=120
 
   apk:
     runs-on: macos-26
