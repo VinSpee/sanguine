@@ -445,12 +445,19 @@ def kill():
 
 def tap_and_kill(x, y, millis, victim=APP):
     """Kills the app, or Shizuku, so long after a tap makes the app write a new note."""
-    seen = f"$(stat -c %i /data/user/0/{APP}/no_backup/note.json 2>/dev/null)"
+    # Android names the note as soon as it is there. A loop that looks for it kills so late that the look is
+    # over by then on a phone without Night Light and Extra dim.
+    pause = f"sleep {millis / 1000}; " if millis else ""
     return (
-        f"pid=$(pidof {victim}); was={seen}; end=$(($(date +%s) + 3)); "
-        f'(while [ "{seen}" = "$was" ] && [ $(date +%s) -lt $end ]; do :; done; sleep {millis / 1000}; kill -9 $pid) & '
+        f"pid=$(pidof {victim}); "
+        f"(timeout 3 inotifyd - /data/user/0/{APP}/no_backup:y | while read -r event; do "
+        f'case "$event" in *note.json) {pause}kill -9 $pid; pkill inotifyd;; esac; done) & '
         f"sleep 0.2; input tap {x} {y}; wait"
     )
+
+
+def note():
+    return sh(f"cat /data/user/0/{APP}/no_backup/note.json 2>/dev/null; true")
 
 
 def stop_between_steps():
@@ -459,25 +466,29 @@ def stop_between_steps():
     candle = settled()
     true_color(before)
     middles = 0
-    # A look takes about 30 ms from its first note.
-    stops = range(0, 32, 4) if rooted else [0, 50, 100, 200, 400]
+    # A look takes about 30 ms from its first note, and half of that without Night Light and Extra dim.
+    stops = (range(0, 32, 4) if stages else range(0, 16, 2)) if rooted else [0, 50, 100, 200, 400]
     for stop in stops:
         for mode, end in [("Candle", candle), ("True color", before)]:
             open_app()
             x, y = wait_for(mode)
             sh(tap_and_kill(x, y, stop) if rooted else f"input tap {x} {y}; sleep {stop / 1000}; am crash {APP}")
-            now = state()
-            middles += now not in (before, candle)
+            left = note()
             open_app()
             now = settled()
+            # The app notes each step it finishes, so steps were left if it still writes. The settings show less:
+            # without Night Light and Extra dim, all of them change within a few milliseconds.
+            middles += note() != left
             check(now in (end, before, candle), f"killed {stop} ms into {mode}, the app finishes")
             if mode == "Candle" and now == before:
                 pick("Candle")
                 until(lambda: state() == candle, "Candle is on")
         true_color(before)
-    count = f"{middles} of {2 * len(stops)} kills came between two steps"
-    # A crash from the shell comes too late to aim, so only a rooted emulator can show stops in the middle.
-    check(middles >= 4, count) if rooted else print(f"  not checked without root: {count}", flush=True)
+    # A crash from the shell comes too late to aim, and only root reads the note.
+    if rooted:
+        check(middles >= 4, f"{middles} of {2 * len(stops)} kills came between two steps")
+    else:
+        print("  not checked without root: whether a kill came between two steps", flush=True)
 
 
 def answer(line):
