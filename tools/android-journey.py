@@ -1553,8 +1553,8 @@ def shizuku_schedule():
     until(lambda: state() == looks["Lamp"], "Lamp comes by itself, without the 60 Hz that nobody has kept", 20)
     if fast:
         open_app()
-        show("Pick Lamp again to try it with 60 Hz")
-        reach("Lamp", up=True)
+        show("Pick Lamp again to try it with 60 Hz", up=True)
+        pick("Lamp", keep=False)
         tap("Keep")
         for mode in looks:
             looks[mode] |= {PEAK: "60.0", LOW: "60.0"}
