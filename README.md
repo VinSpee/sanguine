@@ -8,7 +8,7 @@ Six modes. One menu. No window.
 
 Website: [sanguine.vinspee.me](https://sanguine.vinspee.me)
 
-Sanguine is a menu bar app for the Mac that tints, grays and dims the whole screen. It is written in [Blood](https://github.com/anomalyco/blood) and has no Swift, Objective-C or C of its own. There is also [an Android app](#android) with the same modes, as near as Android's own settings get to them.
+Sanguine is a menu bar app for the Mac that tints, grays and dims the whole screen. It is written in [Blood](https://github.com/anomalyco/blood) and has no Swift, Objective-C or C of its own. There is also [an Android app](#android) with the same modes, as near as Android's own settings get to them, or exact on a rooted phone.
 
 ## Modes
 
@@ -127,7 +127,7 @@ The permission stays through updates and ends when you uninstall the app. You ca
 
 From 2027, Google extends [a check of app developers](https://developer.android.com/blog/posts/android-developer-verification-2027) to every way of installing on phones that it certifies. Sanguine is not registered for it. To install or update Sanguine by opening the file, you then need [Google's advanced flow](https://support.google.com/android/answer/17588095), which has a 24-hour wait. The setup page and the two lines above do not need it.
 
-A mode is made only from settings that Android has itself. Android keeps them when the app is closed and when the phone restarts, except Extra dim, which it turns off at each restart.
+[Without root](#with-root), a mode is made only from settings that Android has itself. Android keeps them when the app is closed and when the phone restarts, except Extra dim, which it turns off at each restart.
 
 | Mode | Gray | Night Light | Extra dim | Dark theme |
 | --- | --- | --- | --- | --- |
@@ -136,9 +136,9 @@ A mode is made only from settings that Android has itself. Android keeps them wh
 | Lamp | on | 2596 K | | |
 | Candle | on | 2596 K | level 50 | on |
 
-These numbers are for Android's own Night Light. Other phones have other limits, and the app works out the warmth whose white is nearest to the mode's. Darkroom needs root, because Night Light cannot take away green. Android's gray is all or nothing, so Dusk has none.
+These numbers are for Android's own Night Light. Other phones have other limits, and the app works out the warmth whose white is nearest to the mode's. Darkroom needs [root](#with-root), because Night Light cannot take away green. Android's gray is all or nothing, so Dusk has none.
 
-The first time a mode uses one of these four, the app asks "Keep this look?" and goes back after 15 seconds without an answer. The Quick Settings tile switches between True color and the last mode, or the mode for the hour while the schedule is on. Hold it to open the app.
+The first time a mode uses one of these four, or the exact colors of a rooted phone, the app asks "Keep this look?" and goes back after 15 seconds without an answer. The Quick Settings tile switches between True color and the last mode, or the mode for the hour while the schedule is on. Hold it to open the app.
 
 Turn on **Schedule** to get Newsprint from 7:00 AM, Lamp from 7:00 PM and Candle from 10:00 PM. A mode you pick by hand lasts until the next of these times. A mode takes part once you have picked it and kept it, because nobody may be there to answer when its time comes. Nothing runs in between: Android wakes the app at each time, after a restart and when the clock or the time zone changes.
 
@@ -156,8 +156,25 @@ True color puts every setting back the way it was, by the same rule as [on the M
 - From Android 15, usage access is locked for an app that you installed from a downloaded file. To unlock it, open Sanguine's App info in Android's Settings, then the menu at the top, and choose Allow restricted settings.
 - An app left alone can take a second or two to get its colors. While two apps share the screen, only the one you used last counts.
 - If you force Sanguine to stop in Android's Settings, the schedule and the apps left alone stop until you open it again.
-- Sanguine leaves the warmth alone on a phone whose settings offer no choice of screen colors, because Android does not reliably show one that an app sets there. Every warm mode then has the intensity that you set in Android's own Night Light settings. Newsprint stays plain gray when that is too warm for it.
-- No mode is warmer than the phone's own Night Light goes, which is 2596 K in Android's numbers.
+- Without root, Sanguine leaves the warmth alone on a phone whose settings offer no choice of screen colors, because Android does not reliably show one that an app sets there. Every warm mode then has the intensity that you set in Android's own Night Light settings. Newsprint stays plain gray when that is too warm for it.
+- Without root, no mode is warmer than the phone's own Night Light goes, which is 2596 K in Android's numbers.
+
+### With root
+
+On a rooted phone, press **Use root** in the app and let Sanguine in when your root manager asks. Some do not ask: allow Sanguine there, then press **Use root** again. When root is refused, now or when you pick a mode later, the app tells you and changes nothing. With root, every mode has the exact white and gray of [the table of modes](#modes), and Darkroom works too.
+
+Sanguine first turns off Android's own gray, Night Light, Extra dim, color inversion and fitting of white to the light in the room. Then it gives a mode's nine numbers to SurfaceFlinger, the part of Android that puts the screen together, with `service call SurfaceFlinger 1015`. Android does not document this call and takes it only from root.
+
+Some phones multiply color values by the numbers, and others multiply light. Android does not say which. While a mode with full gray is on, the app shows three squares and asks which side is as bright as the middle one. Your answer picks the right numbers for the phone, and the squares go away. **Compare the squares again** brings them back.
+
+A restart clears the numbers, and Android replaces them when one of its own color settings changes. Sanguine starts by itself after both and sends them again. True color takes them away and makes Android send its own colors again, also when Sanguine has lost its root access by then.
+
+The schedule and the apps left alone use these colors too. The first look made with root asks "Keep this look?" once more, and the schedule waits for that answer. If root is refused when the time of a mode comes, the mode before it stays.
+
+- Android decides when Sanguine may start after a change of a color setting. Until then, the screen shows Android's own colors.
+- Sanguine cannot tell when another app replaces the numbers without changing a setting. Open Sanguine to send them again.
+- If you uninstall the app without picking True color, the numbers stay until the phone restarts.
+- **Use root** shows only when the app can see a `su` command. Some root managers hide it until you allow the app in them.
 
 ## Work on it
 
@@ -180,6 +197,16 @@ tools/android-journey.py emulator-5554
 ```
 
 Run both again with `tools/android-stages.sh emulator-5554 one-warmth`, which makes a phone without a choice of screen colors.
+
+The modes made with root need an emulator with a root manager. `tools/android-root.sh` prepares a plain one for Magisk, without `-writable-system`. Start that emulator again with the file that the script writes, and then add Night Light and Extra dim:
+
+```sh
+emulator -avd <name>
+tools/android-root.sh emulator-5554
+emulator -avd <name> -ramdisk out/android-root/ramdisk.img
+tools/android-stages.sh emulator-5554
+tools/android-journey.py emulator-5554
+```
 
 To release, set `VERSION` in `core/about.blood`, merge, and push a tag that matches it, such as `v0.2.0`. The tag builds `Sanguine.dmg` and `sanguine.apk`, signs the Android app, and publishes both in a GitHub release. A tag that does not match the version publishes nothing.
 

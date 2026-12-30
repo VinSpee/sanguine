@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.pm.PackageManager.PERMISSION_GRANTED
 import android.content.res.Configuration
 import android.content.res.Resources
+import android.database.ContentObserver
 import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
@@ -19,6 +20,8 @@ import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.ZoneOffset
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -42,12 +45,12 @@ class Phone(private val context: Context) {
     private val granted get() = context.checkSelfPermission(WRITE_SECURE_SETTINGS) == PERMISSION_GRANTED
 
     /** `Facts` for Blood. [themed] is that this run has already asked Android to take over the theme. */
-    fun report(left: Int?, refused: Int?, themed: Boolean, app: String): ByteArray {
+    fun report(left: Int?, refused: Int?, rooted: Boolean?, themed: Boolean, app: String): ByteArray {
         val values = JSONArray()
         for (key in KEYS) values.put((if (key in HIDDEN) sent[key] else read(key)?.toIntOrNull()) ?: JSONObject.NULL)
         return JSONObject()
             .put("granted", granted)
-            .put("stages", JSONObject().put("night", night() ?: JSONObject.NULL).put("dim", DIM ?: JSONObject.NULL))
+            .put("stages", stages())
             .put("values", values)
             .put("turned", turned() ?: JSONObject.NULL)
             .put("stale", !themed && stale())
@@ -55,6 +58,8 @@ class Phone(private val context: Context) {
             .put("prefs", text(prefs) ?: JSONObject.NULL)
             .put("left", left ?: JSONObject.NULL)
             .put("refused", refused ?: JSONObject.NULL)
+            .put("su", Root.there)
+            .put("rooted", rooted ?: JSONObject.NULL)
             .put("now", LocalDateTime.now().toEpochSecond(ZoneOffset.UTC) / 60)
             .put("usage", usage)
             .put("front", front)
@@ -62,6 +67,11 @@ class Phone(private val context: Context) {
             .put("app", app)
             .toString().toByteArray()
     }
+
+    private fun stages() = JSONObject()
+        .put("night", night() ?: JSONObject.NULL)
+        .put("dim", DIM ?: JSONObject.NULL)
+        .put("balance", has("config_displayWhiteBalanceAvailable"))
 
     /**
      * Night Light is reported to turn the screen black on Samsung phones with Android 16, whatever the phone says
@@ -87,11 +97,19 @@ class Phone(private val context: Context) {
         check(Settings.Secure.putString(resolver, key, value)) { key }
     }
 
-    fun set(key: Int, value: Int?) {
+    /** [line] is what the root shell runs for the compositor's numbers. */
+    fun set(key: Int, value: Int?, line: String) {
+        if (key == NUMBERS) {
+            Root.send(line)
+            sent[KEYS[key]] = checkNotNull(value)
+            return
+        }
+        // Android may send its own color for this change, in place of the numbers.
+        sent.remove(KEYS[NUMBERS])
         if (KEYS[key] in HIDDEN) return setHidden(KEYS[key], checkNotNull(value))
         val before = read(TURNED)
         val old = read(KEYS[key])
-        write(KEYS[key], value?.toString())
+        if (KEYS[key] in GRAY) writeAndWait(KEYS[key], value?.toString()) else write(KEYS[key], value?.toString())
         // Blood asks only for a change. Without this, it would ask for one that Android ignores again and again.
         check(read(KEYS[key]) != old) { "${KEYS[key]} stays $old" }
         // Off and never set are one state to Android, which then notes no time.
@@ -99,6 +117,27 @@ class Phone(private val context: Context) {
         // Android notes the time a moment after the switch, and would write over the one that goes back.
         val end = SystemClock.elapsedRealtime() + 1000
         while (read(TURNED) == before && SystemClock.elapsedRealtime() < end) SystemClock.sleep(10)
+    }
+
+    /**
+     * Android's color service reads a change of the gray switch some milliseconds later, or up to a second on
+     * a busy phone. When the switch is back by then, it sees no change and leaves the old color on. It does
+     * not say when it has read one. But Android tells it and this app of a change at the same time.
+     */
+    private fun writeAndWait(key: String, value: String?) {
+        val told = CountDownLatch(1)
+        val observer = object : ContentObserver(null) {
+            override fun onChange(self: Boolean) = told.countDown()
+        }
+        resolver.registerContentObserver(Settings.Secure.getUriFor(key), false, observer)
+        try {
+            write(key, value)
+            // An app in the background hears of it 10 seconds late.
+            told.await(1, TimeUnit.SECONDS)
+        } finally {
+            resolver.unregisterContentObserver(observer)
+        }
+        SystemClock.sleep(READ_MILLIS)
     }
 
     /**
@@ -177,19 +216,28 @@ class Phone(private val context: Context) {
         }
     }
 
-    private companion object {
-        const val WARMTH = "night_display_color_temperature"
-        const val NIGHT = "night_display_activated"
-        const val THEME = "ui_night_mode"
-        const val TURNED = "night_display_last_activated_time"
+    companion object {
+        /** The place in [KEYS] of the numbers in the compositor, which are no setting. */
+        private const val NUMBERS = 10
+
+        /** For Android's color service, when it is slower to read a change than this app is to hear of it. */
+        private const val READ_MILLIS = 50L
+
+        private const val WARMTH = "night_display_color_temperature"
+        private const val NIGHT = "night_display_activated"
+        private const val THEME = "ui_night_mode"
+        private const val TURNED = "night_display_last_activated_time"
 
         /** `KEPT` in `core/phone.blood`. */
-        const val KEPT = -1
-        const val RESET_MODE_PACKAGE_DEFAULTS = 1
-        val HIDDEN = setOf("reduce_bright_colors_level", "reduce_bright_colors_activated")
+        private const val KEPT = -1
+        private const val RESET_MODE_PACKAGE_DEFAULTS = 1
+        private val HIDDEN = setOf("reduce_bright_colors_level", "reduce_bright_colors_activated", "numbers")
+
+        /** The gray switch. */
+        private val GRAY = setOf("accessibility_display_daltonizer", "accessibility_display_daltonizer_enabled")
 
         /** In the order of `KEYS` in `core/phone.blood`. */
-        val KEYS = listOf(
+        private val KEYS = listOf(
             "accessibility_display_daltonizer",
             WARMTH,
             "accessibility_display_daltonizer_enabled",
@@ -198,6 +246,9 @@ class Phone(private val context: Context) {
             "reduce_bright_colors_activated",
             THEME,
             "night_display_auto_mode",
+            "display_white_balance_enabled",
+            "accessibility_display_inversion_enabled",
+            "numbers",
         )
 
         /** What Android itself was built with. An overlay for this app cannot change these. */
@@ -230,6 +281,6 @@ class Phone(private val context: Context) {
         }
 
         /** This never changes while Android runs. */
-        val DIM: JSONObject? by lazy { dim() }
+        private val DIM: JSONObject? by lazy { dim() }
     }
 }

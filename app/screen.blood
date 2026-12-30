@@ -46,7 +46,7 @@ priv fn send(call: u64, blend: [f64; 9]) -> bool needs { Sys } {
 /// when they differ from the last ones, or when the user's own filter changed and replaced them.
 pub fn paint(mode: sanguine.Mode, dials: sanguine.Dials) -> bool needs { Sys } {
     let .Some(call) = color_call() else { return false }
-    let blend = mode.blend(dials)
+    let blend = mode.blend(dials, .Light)
     let now: Vec<f32> = []
     for x in blend { now.push(x.to_f32()) }
     for x in own_blend() { now.push(x.to_f32()) }

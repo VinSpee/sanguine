@@ -8,8 +8,7 @@ import android.content.Intent
 class Wake : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val pending = goAsync()
-        val code = if (intent.action == TRUE_COLOR) Core.SHOW else Core.WAKE
-        Engine.ask(context, code) { pending.finish() }
+        if (intent.action == TRUE_COLOR) Engine.ask(context, Core.SHOW) { pending.finish() } else Engine.settle(context) { pending.finish() }
     }
 
     companion object {

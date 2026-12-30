@@ -86,6 +86,11 @@ class MainActivity : Activity() {
         main.removeCallbacksAndMessages(null)
     }
 
+    override fun onStop() {
+        super.onStop()
+        Engine.forget()
+    }
+
     override fun onDestroy() {
         super.onDestroy()
         if (open === this) open = null

@@ -3,14 +3,32 @@
 ///
 /// Source: the ask for the Android app, "the note is written before the first change; True color puts
 /// back every setting Sanguine still owns and erases the note; a setting that no longer holds
-/// Sanguine's last value belongs to whoever changed it; a stop between any two steps loses nothing".
+/// Sanguine's last value belongs to whoever changed it; a stop between any two steps loses nothing". And
+/// the ask for its root tier, "switch the system's own color stages off first, and send the numbers again
+/// after any system color change and after a restart, because both replace them. The put-back rule covers
+/// this stage: True color clears it".
 ///
-/// The model takes two facts about Android 16 as given. From its `ColorDisplayService`: on a phone with
-/// color modes, a new warmth shows only once gray goes on or off after it. From its `SettingsProvider`: a
-/// hidden setting goes back to the value the person gave it, and only when Sanguine was the last to write
-/// it. `tools/android-journey.py` tries both on a real one, and a stop in the middle of `ShowTheme`, which
-/// is two calls to Android and one step here.
+/// The model takes some facts about Android 16 as given. From its `ColorDisplayService`: on a phone with
+/// color modes, a new warmth shows only once gray goes on or off after it, and Night Light and the white
+/// balance fade in and out until then. From its `DisplayTransformManager`: Android sends the compositor
+/// its own color only when that color changes. From its `SettingsProvider`: a hidden setting goes back to
+/// the value the person gave it, and only when Sanguine was the last to write it. Here Android reads each
+/// change of the gray switch before the next one, and on a phone `writeAndWait` in `Phone.kt` sees to
+/// that. `tools/android-journey.py` tries them on a real one, and also a stop in the middle of
+/// `ShowTheme`, which is two calls to Android and one step here, and that a change of Android's color
+/// starts the app, which is what `woken` stands for.
 namespace sanguine.phone.tests
+
+/// What Android's own settings do to the color: the warmth of a Night Light that is on, and the level of an
+/// Extra dim that is on.
+@derive(Copy, Eq, Hash, Ord, Show)
+priv struct Color { gray: bool, night: Option<Option<i32>>, dim: Option<Option<i32>>, balance: bool, inversion: bool }
+
+priv const PLAIN: Color = Color { gray: false, night: .None, dim: .None, balance: false, inversion: false }
+
+/// The one table that the compositor holds: a look's numbers, or Android's color as it last sent it.
+@derive(Copy, Eq, Hash, Ord, Show)
+priv enum Table { Ours(i32), Own(Color) }
 
 /// `phone.next` reads all it needs from the note and the phone, so a stop loses only `sent`. Each state
 /// between two steps is one that Android may stop the app in.
@@ -19,29 +37,46 @@ priv struct Case {
     /// The phone as it is, hidden settings included.
     phone: sanguine.phone.Phone
     /// The hidden settings that this run wrote.
-    sent: [Option<i32>; 8]
+    sent: [Option<i32>; 11]
     /// The hidden settings that Sanguine was the last to write.
-    ours: [bool; 8]
+    ours: [bool; 11]
     note: Option<sanguine.phone.Note>
     /// The phone as it would be if Sanguine had never run.
     base: sanguine.phone.Phone
     /// What the last pick asked for.
-    want: [Option<i32>; 8]
+    want: [Option<i32>; 11]
     /// The settings that the person changed since the last pick.
-    theirs: [bool; 8]
+    theirs: [bool; 11]
     /// The warmth that the screen shows.
     shown: Option<i32>
+    table: Table
+    /// Night Light or the white balance is fading in or out, so Android goes on sending its own color, and
+    /// the app does not start again after that.
+    fades: bool
     picks: u8
     changes: u8
 }
 
 @derive(Copy, Eq, Hash, Ord, Show)
-priv enum Event { Pick(u64), Step, Stop, Change { key: sanguine.phone.Key, to: Option<i32> } }
+priv enum Event { Pick(u64), Step, Stop, Restart, Change { key: sanguine.phone.Key, to: Option<i32> } }
 
 /// The looks and the settings that one run tries. `start` is what the settings hold before Sanguine.
-priv struct PutBack { keys: Vec<sanguine.phone.Key>, start: Vec<[Option<i32>; 8]>, looks: Vec<[Option<i32>; 8]>, picks: u8, changes: u8 }
+priv struct PutBack { keys: Vec<sanguine.phone.Key>, start: Vec<[Option<i32>; 11]>, looks: Vec<[Option<i32>; 11]>, picks: u8, changes: u8 }
 
-pub const UNSET: [Option<i32>; 8] = [.None, .None, .None, .None, .None, .None, .None, .None]
+/// Whether a look made of numbers is among them. The runs without one skip what only numbers care about,
+/// and stay small.
+priv fn PutBack.numbers(m: PutBack) -> bool {
+    [w for w in m.looks if w[sanguine.phone.Key.Numbers.index()] is .Some(_)].len() > 0
+}
+
+pub const UNSET: [Option<i32>; 11] = [Option<i32>.None; 11]
+
+/// The settings in `some`, and nothing else.
+pub fn only(some: Vec<(sanguine.phone.Key, i32)>) -> [Option<i32>; 11] {
+    let out = UNSET
+    for one in some { match one { (k, v) => { out[k.index()] = .Some(v) } } }
+    out
+}
 
 /// The phone as an app can read it.
 priv fn seen(c: Case) -> sanguine.phone.Phone {
@@ -53,13 +88,35 @@ priv fn seen(c: Case) -> sanguine.phone.Phone {
 /// To Android, a gray switch that nobody ever set is off.
 priv fn gray_on(v: Option<i32>) -> bool { v is .Some(x) && x != 0 }
 
+/// The color that Android's settings come to now. Only kind 0 is gray.
+priv fn own(c: Case) -> Color {
+    let p = c.phone
+    Color {
+        gray: gray_on(p.get(.Gray)) && p.get(.GrayKind) == .Some(0)
+        night: if p.get(.Night) == .Some(1) { .Some(c.shown) } else { .None }
+        dim: if p.get(.Dim) == .Some(1) { .Some(p.get(.DimLevel)) } else { .None }
+        balance: p.get(.Balance) == .Some(1)
+        inversion: p.get(.Inversion) == .Some(1)
+    }
+}
+
+/// Runs after each change of the phone's settings. `before` is `own` from before it.
+priv fn compose(mut c: Case, before: Color) {
+    let now = own(c)
+    if now != before { c.table = .Own(now) }
+    if now.night != before.night || now.balance != before.balance { c.fades = true }
+}
+
 /// Night Light turns at a time of its own each time, as Android notes it. Sanguine's turns are all one
 /// time, which never belongs to the person.
 priv fn write(mut c: Case, k: sanguine.phone.Key, to: Option<i32>, turned: Option<i64>) {
+    let before = own(c)
     let flips = k is .Gray && gray_on(c.phone.get(.Gray)) != gray_on(to)
     c.phone.values[k.index()] = to
     if k is .Night { c.phone.turned = turned }
     if flips { c.shown = c.phone.get(.Warmth) }
+    compose(mut c, before)
+    if flips { c.fades = false }
 }
 
 priv fn take(mut c: Case, step: sanguine.phone.Step) {
@@ -67,10 +124,14 @@ priv fn take(mut c: Case, step: sanguine.phone.Step) {
         .Write(n) => { c.note = .Some(n) }
         .Set { key, to } => {
             let i = key.index()
+            c.sent[sanguine.phone.Key.Numbers.index()] = .None
             if !key.hidden() { write(mut c, key, to, .Some(-1)) } else {
+                let before = own(c)
                 c.sent[i] = to
                 if to != .Some(sanguine.phone.KEPT) { c.phone.values[i] = to } else if c.ours[i] { c.phone.values[i] = c.base.values[i] }
                 c.ours[i] = to != .Some(sanguine.phone.KEPT)
+                compose(mut c, before)
+                if key is .Numbers { c.table = if to is .Some(code) && code != sanguine.phone.KEPT { .Ours(code) } else { .Own(PLAIN) } }
             }
             if key is .Theme { c.phone.stale = true }
         }
@@ -80,16 +141,16 @@ priv fn take(mut c: Case, step: sanguine.phone.Step) {
     }
 }
 
-priv fn choose(mut c: Case, look: u64, want: [Option<i32>; 8]) {
+priv fn choose(mut c: Case, look: u64, want: [Option<i32>; 11]) {
     c.note = sanguine.phone.pick(sanguine.MODES[look], false, want, c.note, seen(c))
     c.want = want
-    c.theirs = [false; 8]
+    c.theirs = [false; 11]
 }
 
 /// The case after every step that is left, or `None` if there is no end to them.
 priv fn finish(c0: Case) -> Option<Case> {
     let c = c0
-    for _ in 0..24 {
+    for _ in 0..40 {
         match sanguine.phone.next(c.note, seen(c)) {
             .Some(s) => take(mut c, s)
             .None => return .Some(c)
@@ -103,14 +164,25 @@ priv fn looks_ours(c: Case, k: sanguine.phone.Key, to: Option<i32>) -> bool {
     !k.hidden() && c.note is .Some(n) && n.held[k.index()] is .Some(h) && (to == h.last || to == h.next)
 }
 
-/// The person's own gray change to `to` shows no new warmth: it comes before the warmth, or gray stays as
-/// it was. Gray is then theirs to leave alone, and the warmth waits for the next look.
+/// Between the steps of a pick, the person changes the kind of gray while Android's own color still waits
+/// for gray to go on or off. The kind is then theirs to leave alone, and only kind 0 brings the color back.
+priv fn wrong_kind(c: Case) -> bool {
+    c.note is .Some(n) && n.flip != .Done && n.numbers() is .None && n.held[sanguine.phone.Key.Numbers.index()] is .Some(_)
+}
+
+/// The person's own gray change to `to` comes before what waits for one, or gray stays as it was. Gray is
+/// then theirs to leave alone, and the color waits for the next look.
 priv fn too_early(c: Case, to: Option<i32>) -> bool {
     let .Some(n) = c.note else { return false }
     match n.flip {
         .Done => false
         .Owed => true
-        .Back { .. } => c.shown != c.phone.get(.Warmth) && gray_on(c.phone.get(.Gray)) == gray_on(to)
+        .Back { .. } => {
+            let after = c
+            write(mut after, .Gray, to, .None)
+            let lost = if n.numbers() is .Some(_) { after.fades } else { after.table != .Own(own(after)) }
+            after.shown != after.phone.get(.Warmth) || lost
+        }
     }
 }
 
@@ -122,13 +194,16 @@ impl verify.Model<Case, Event> for PutBack {
     fn init(m: Self, mut out: Vec<Case>) {
         for values in m.start {
             let phone = sanguine.phone.Phone { values, turned: .Some(0), stale: false }
-            out.push(Case { phone, sent: UNSET, ours: [false; 8], note: .None, base: phone, want: UNSET, theirs: [false; 8], shown: phone.get(.Warmth), picks: 0, changes: 0 })
+            let c = Case { phone, sent: UNSET, ours: [false; 11], note: .None, base: phone, want: UNSET, theirs: [false; 11], shown: phone.get(.Warmth), table: .Own(PLAIN), fades: false, picks: 0, changes: 0 }
+            c.table = .Own(own(c))
+            out.push(c)
         }
     }
 
     fn actions(m: Self, _c: Case, mut out: Vec<Event>) {
         out.push(.Step)
         out.push(.Stop)
+        out.push(.Restart)
         for i in 0..=m.looks.len() { out.push(.Pick(i)) }
         for key in m.keys {
             for to in [Option<i32>.None, .Some(0), .Some(1), .Some(2)] { out.push(.Change { key, to }) }
@@ -153,23 +228,37 @@ impl verify.Model<Case, Event> for PutBack {
                 if c.sent == UNSET { return .None }
                 c.sent = UNSET
             }
+            // Without numbers a restart changes only Extra dim, which Android turns off. That is a `.Change`.
+            .Restart => {
+                if !(c.table is .Ours(_)) { return .None }
+                c.sent = UNSET
+                c.table = .Own(own(c))
+                c.fades = false
+            }
             .Change { key, to } => {
                 if c.changes == m.changes || (c.phone.get(key) == to && !c.ours[key.index()]) || looks_ours(c, key, to) { return .None }
-                if key is .Gray && too_early(c, to) { return .None }
+                if (key is .Gray && too_early(c, to)) || (key is .GrayKind && wrong_kind(c)) { return .None }
                 c.changes += 1
                 write(mut c, key, to, .Some(c.changes.to_i64()))
-                if key is .Warmth { c.shown = to }
+                if key is .Warmth {
+                    let before = own(c)
+                    c.shown = to
+                    compose(mut c, before)
+                }
                 if key is .Theme { c.phone.stale = false }
+                // The app watches the settings during a look made of numbers, and starts again after a fade.
+                if c.note is .Some(n) && n.numbers() is .Some(_) { c.fades = false }
                 c.base.values[key.index()] = to
                 if key is .Night { c.base.turned = c.phone.turned }
                 c.theirs[key.index()] = true
                 c.ours[key.index()] = false
             }
         }
+        if !m.numbers() { c.fades = false }
         .Some(c)
     }
 
-    fn check(_m: Self, c: Case, mut out: Vec<verify.FailureId>) {
+    fn check(m: Self, c: Case, mut out: Vec<verify.FailureId>) {
         if c.note is .None && c.phone.values != c.base.values {
             out.push(verify.FailureId.invariant("put back", .Custom("changed with no note")))
         }
@@ -189,6 +278,13 @@ impl verify.Model<Case, Event> for PutBack {
         } else {
             out.push(verify.FailureId.invariant("look", .Custom("never finishes")))
         }
+        let woken = c
+        woken.sent = UNSET
+        if m.numbers() && finish(woken) is .Some(end) {
+            let right: Table = if c.want[sanguine.phone.Key.Numbers.index()] is .Some(code) { .Ours(code) } else { .Own(own(end)) }
+            if end.table != right { out.push(verify.FailureId.invariant("numbers", .Custom("the compositor holds another look"))) }
+            if end.table is .Ours(_) && end.fades { out.push(verify.FailureId.invariant("numbers", .Custom("Android still fades over them"))) }
+        }
         let back = c
         choose(mut back, 0, UNSET)
         let .Some(end) = finish(back) else { return out.push(verify.FailureId.invariant("put back", .Custom("never finishes"))) }
@@ -196,6 +292,7 @@ impl verify.Model<Case, Event> for PutBack {
         if end.phone.values != c.base.values { out.push(verify.FailureId.invariant("put back", .Custom("not as you had it"))) }
         if end.shown != end.phone.get(.Warmth) { out.push(verify.FailureId.invariant("put back", .Custom("an old warmth shows"))) }
         if end.phone.stale { out.push(verify.FailureId.invariant("put back", .Custom("an old theme shows"))) }
+        if end.table != .Own(own(end)) { out.push(verify.FailureId.invariant("put back", .Custom("the screen is not in Android's own color"))) }
         if end.phone.turned != c.base.turned {
             out.push(verify.FailureId.invariant("put back", .Custom("the schedule reads the wrong time")))
         }
@@ -211,8 +308,8 @@ priv fn explore(move m: PutBack) needs { std.test.Asserts } {
 test "putting back leaves gray and the warmth as you had them, and no old warmth on the screen" {
     explore(PutBack {
         keys: [sanguine.phone.Key.GrayKind, .Warmth, .Gray]
-        start: [UNSET, [.Some(1), .Some(1), .Some(1), .None, .None, .None, .None, .None]]
-        looks: [[.Some(0), .Some(1), .Some(1), .None, .None, .None, .None, .None], [.None, .Some(2), .Some(0), .None, .None, .None, .None, .None]]
+        start: [UNSET, only([(.GrayKind, 1), (.Warmth, 1), (.Gray, 1)])]
+        looks: [only([(.GrayKind, 0), (.Warmth, 1), (.Gray, 1)]), only([(.Warmth, 2), (.Gray, 0)])]
         picks: 3
         changes: 2
     })
@@ -221,8 +318,8 @@ test "putting back leaves gray and the warmth as you had them, and no old warmth
 test "putting back leaves Night Light and its schedule as you had them" {
     explore(PutBack {
         keys: [sanguine.phone.Key.Night, .Schedule]
-        start: [UNSET, [.None, .None, .None, .Some(0), .None, .None, .None, .Some(1)], [.None, .None, .None, .Some(1), .None, .None, .None, .Some(1)]]
-        looks: [[.None, .None, .None, .Some(1), .None, .None, .None, .Some(0)], UNSET]
+        start: [UNSET, only([(.Night, 0), (.Schedule, 1)]), only([(.Night, 1), (.Schedule, 1)])]
+        looks: [only([(.Night, 1), (.Schedule, 0)]), UNSET]
         picks: 4
         changes: 3
     })
@@ -231,18 +328,63 @@ test "putting back leaves Night Light and its schedule as you had them" {
 test "putting back leaves Extra dim and the theme as you had them" {
     explore(PutBack {
         keys: [sanguine.phone.Key.DimLevel, .Dim, .Theme]
-        start: [UNSET, [.None, .None, .None, .None, .Some(1), .Some(1), .Some(2), .None]]
-        looks: [[.None, .None, .None, .None, .Some(2), .Some(1), .Some(2), .None], [.None, .None, .None, .None, .Some(0), .Some(1), .None, .None]]
+        start: [UNSET, only([(.DimLevel, 1), (.Dim, 1), (.Theme, 2)])]
+        looks: [only([(.DimLevel, 2), (.Dim, 1), (.Theme, 2)]), only([(.DimLevel, 0), (.Dim, 1)])]
         picks: 3
         changes: 2
     })
 }
 
-test "putting back leaves all eight settings as you had them, in any mix" {
+/// What a look made of numbers sets on a phone with every stage, but for the theme.
+priv fn exact(code: i32) -> [Option<i32>; 11] {
+    only([(.GrayKind, 0), (.Gray, 0), (.Night, 0), (.Dim, 0), (.Schedule, 0), (.Balance, 0), (.Inversion, 0), (.Numbers, code)])
+}
+
+/// Every setting is 1.
+priv fn all() -> [Option<i32>; 11] {
+    let out = [Option<i32>.Some(1); 11]
+    out[sanguine.phone.Key.Numbers.index()] = .None
+    out
+}
+
+test "putting back leaves every setting of a look without root as you had it, in any mix" {
     explore(PutBack {
-        keys: sanguine.phone.KEYS.to_vec()
-        start: [UNSET, [.Some(1), .Some(1), .Some(1), .Some(1), .Some(1), .Some(1), .Some(1), .Some(1)]]
-        looks: [[.Some(0), .Some(2), .Some(1), .Some(1), .Some(2), .Some(1), .Some(2), .Some(0)], [.None, .Some(1), .Some(0), .Some(1), .None, .None, .None, .Some(0)]]
+        keys: [k for k in sanguine.phone.KEYS if k.index() < 8]
+        start: [UNSET, all()]
+        looks: [
+            only([(.GrayKind, 0), (.Warmth, 2), (.Gray, 1), (.Night, 1), (.DimLevel, 2), (.Dim, 1), (.Theme, 2), (.Schedule, 0)])
+            only([(.Warmth, 1), (.Gray, 0), (.Night, 1), (.Schedule, 0)])
+        ]
+        picks: 3
+        changes: 1
+    })
+}
+
+test "a look's numbers are in force after your own change of gray, and true color takes them away" {
+    explore(PutBack {
+        keys: [sanguine.phone.Key.GrayKind, .Gray, .Inversion]
+        start: [UNSET, only([(.GrayKind, 1), (.Gray, 1)])]
+        looks: [only([(.GrayKind, 0), (.Gray, 0), (.Inversion, 0), (.Numbers, 6)]), only([(.GrayKind, 0), (.Gray, 1)])]
+        picks: 3
+        changes: 2
+    })
+}
+
+test "a look's numbers are in force with Night Light and the white balance off, and true color brings those back" {
+    explore(PutBack {
+        keys: [sanguine.phone.Key.Night, .Balance]
+        start: [only([(.Night, 1), (.Balance, 1), (.Schedule, 1)]), only([(.GrayKind, 1), (.Balance, 1)])]
+        looks: [exact(6)]
+        picks: 3
+        changes: 1
+    })
+}
+
+test "a look's numbers follow the one you picked last, through every setting you may have" {
+    explore(PutBack {
+        keys: [sanguine.phone.Key.Night, .Dim]
+        start: [all()]
+        looks: [exact(6), exact(11), only([(.Warmth, 2), (.Gray, 0), (.Night, 1), (.Schedule, 0)])]
         picks: 3
         changes: 1
     })
@@ -259,16 +401,17 @@ pub const STOCK: sanguine.phone.Stages = sanguine.phone.Stages {
         blue: sanguine.phone.Curve { a: -0.0000000189359041, b: 0.000302412211, c: -0.198650895 }
     })
     dim: .Some(sanguine.phone.ExtraDim { low: 25, high: 90, left: sanguine.phone.Curve { a: -0.4429953456, b: -0.2434077725, c: 0.9809063061 } })
+    balance: true
 }
 
 /// A phone without color modes, at the warmth that the person set. A real one with Android 17 had 2596 K.
 pub fn one_warmth(kelvin: i32) -> sanguine.phone.Stages {
     let .Some(n) = STOCK.night else { return STOCK }
-    sanguine.phone.Stages { night: .Some(sanguine.phone.NightLight { low: kelvin, high: kelvin, ..n }), dim: STOCK.dim }
+    sanguine.phone.Stages { night: .Some(sanguine.phone.NightLight { low: kelvin, high: kelvin, ..n }), dim: STOCK.dim, balance: STOCK.balance }
 }
 
 priv fn want(s: sanguine.phone.Stages, m: sanguine.Mode, k: sanguine.phone.Key) -> Option<i32> {
-    match s.look(m) { .Sets(w) => w[k.index()], _ => .None }
+    match s.look(m, .None) { .Sets(w) => w[k.index()], _ => .None }
 }
 
 // Source: the ask, "pick each mode's warmth from the phone's own Night Light formula so the white lands
@@ -298,13 +441,46 @@ test "with one warmth for every mode, a mode is warm only when that is nearer it
     for m in [sanguine.Mode.Dusk, .Lamp, .Candle] { assert want(one_warmth(2596), m, .Night) == .Some(1) }
 }
 
+/// What the compositor makes of a drawn color with the numbers on a line for the shell. It reads a table of
+/// four by four, column by column, and each `f` tells the phone's `service` that a number follows.
+priv fn composed(m: sanguine.Mode, counts: sanguine.Counts, r: f64, g: f64, b: f64) -> [f64; 4] {
+    let words = std.text.split(sanguine.phone.numbers_line(sanguine.phone.Numbers { mode: m, counts }.code()), " ")
+    assert words.len() == 38
+    assert std.text.join([words[i].clone() for i in 0..6], " ") == "service call SurfaceFlinger 1015 i32 1"
+    let drawn: [f64; 4] = [r, g, b, 1.0]
+    let out: [f64; 4] = [0.0; 4]
+    for i in 0..16 {
+        assert words[6 + i * 2] == "f"
+        out[i % 4] = out[i % 4] + (std.num.parse_f64(words[7 + i * 2]) ?? -99.0) * drawn[i / 4]
+    }
+    out
+}
+
+// Source: the ask for the root tier, "send each mode's exact nine numbers with `service call SurfaceFlinger
+// 1015 i32 1` followed by 16 numbers, column by column, and clear them with `i32 0`".
+test "the line for root gives the compositor a mode's numbers by columns" {
+    // The eye takes 0.2126 of white's brightness from red and 0.7152 from green. Candle's white is 0.70,
+    // 0.38 and 0, and Darkroom's 0.80 is 0.6038 of the light by the sRGB standard.
+    let want: [([f64; 4], [f64; 4]); 4] = [
+        (composed(.Candle, .Values, 1.0, 0.0, 0.0), [0.1488, 0.0808, 0.0, 1.0])
+        (composed(.Candle, .Values, 0.0, 1.0, 0.0), [0.5006, 0.2718, 0.0, 1.0])
+        (composed(.Darkroom, .Values, 1.0, 1.0, 1.0), [0.80, 0.0, 0.0, 1.0])
+        (composed(.Darkroom, .Light, 1.0, 1.0, 1.0), [0.6038, 0.0, 0.0, 1.0])
+    ]
+    for one in want {
+        match one { (got, right) => for i in 0..4 { assert got[i] - right[i] < 0.0002 && right[i] - got[i] < 0.0002 } }
+    }
+    assert sanguine.phone.numbers_line(sanguine.phone.KEPT) == "service call SurfaceFlinger 1015 i32 0"
+}
+
 // Source: the put-back rule. A note that does not read back exactly puts back the wrong thing.
 test "a note reads back as it was written" {
-    let held: [Option<sanguine.phone.Held>; 8] = [Option<sanguine.phone.Held>.None; 8]
+    let held: [Option<sanguine.phone.Held>; 11] = [Option<sanguine.phone.Held>.None; 11]
     held[0] = .Some(sanguine.phone.Held { was: .None, last: .None, next: .Some(0) })
     held[2] = .Some(sanguine.phone.Held { was: .Some(1), last: .Some(1), next: .Some(0) })
+    held[sanguine.phone.Key.Numbers.index()] = .Some(sanguine.phone.Held { was: .Some(-1), last: .None, next: .Some(6) })
     held[7] = .Some(sanguine.phone.Held { was: .Some(2), last: .Some(0), next: .None })
-    for flip in [sanguine.phone.Flip.Done, .Owed, .Back { to: .None }, .Back { to: .Some(1) }] {
+    for flip in [sanguine.phone.Flip.Done, .Owed, .Back { to: .None, kind: .None }, .Back { to: .Some(1), kind: .Some(0) }] {
         for turned in [Option<i64>.None, .Some(1766988000123)] {
             let n = sanguine.phone.Note { mode: .Candle, trial: true, flip, turned, held, picks: 7 }
             assert sanguine.phone.Note.decode(n.encode()) == .Some(n)

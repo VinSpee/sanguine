@@ -1,7 +1,7 @@
 #!/bin/sh
 # Turns on Night Light and Extra dim in a plain Android 16 emulator, whose own build has neither. Then
 # tools/android-journey.py can check warmth and dimness there. The emulator needs an image without Google
-# Play and the flag -writable-system.
+# Play, and the flag -writable-system or the root manager of tools/android-root.sh.
 #
 #     tools/android-stages.sh emulator-5554             a phone with a choice of screen colors
 #     tools/android-stages.sh emulator-5554 one-warmth  a phone without, where Sanguine writes no warmth
@@ -54,10 +54,18 @@ restart() {
     root
 }
 root
-adb remount >/dev/null 2>&1
-restart
-adb remount >/dev/null 2>&1
-adb push "$work/stages.apk" /product/overlay/sanguine-stages.apk >/dev/null
+if adb shell which magisk >/dev/null; then
+    # What `adb remount` puts over /system hides the root manager's own start, so this goes in as its module.
+    module=/data/adb/modules/sanguine-stages
+    adb shell mkdir -p "$module/system/product/overlay"
+    adb push "$work/stages.apk" "$module/system/product/overlay/sanguine-stages.apk" >/dev/null
+    adb shell "echo id=sanguine-stages >$module/module.prop; chcon -R u:object_r:system_file:s0 $module/system"
+else
+    adb remount >/dev/null 2>&1
+    restart
+    adb remount >/dev/null 2>&1
+    adb push "$work/stages.apk" /product/overlay/sanguine-stages.apk >/dev/null
+fi
 restart
 [ "$(adb shell cmd overlay lookup android android:bool/config_nightDisplayAvailable)" = true ]
 echo "Night Light and Extra dim are on in $serial"

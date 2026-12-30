@@ -19,6 +19,12 @@ object Engine {
     private const val ANSWER_MILLIS = 15_000L
     private const val MOST_STEPS = 80
 
+    /**
+     * Night Light fades for 3 seconds and the white balance for 4, after a change and at each start of the phone.
+     * Android sends its own color all that time.
+     */
+    private const val FADE_MILLIS = 5_000L
+
     /** The alarms, which Android tells apart by these numbers. */
     private const val QUESTION = 0
     private const val IDLE = 1
@@ -29,6 +35,13 @@ object Engine {
 
     /** When the question ends. Only this process knows, so a look that nobody kept ends with it too. */
     private var end = 0L
+
+    /**
+     * What the last run that did anything was refused, and what the root manager said in it. A wake that finds nothing
+     * to do reports this again. Many of those follow a refusal, such as the alarm of a question that has its answer,
+     * and the words about it must stay on the screen.
+     */
+    @Volatile private var refusal: Pair<Int?, Boolean?> = null to null
 
     /** The open screen, which gets the last report of every run. */
     var screen: ((ByteArray) -> Unit)? = null
@@ -54,6 +67,21 @@ object Engine {
         }
     }
 
+    /** Finishes what the note says. The numbers of a look go once more when a fade is over. */
+    fun settle(context: Context, done: () -> Unit) {
+        ask(context, Core.WAKE) { last ->
+            if (last.optBoolean("exact")) main.postDelayed({ ask(context, Core.WAKE) { done() } }, FADE_MILLIS) else done()
+        }
+    }
+
+    /**
+     * The person has left the screen, and with it the words about a refusal. This does not wait for the worker: the
+     * prompt of a root manager can hide the screen too, and the run that waits for its answer comes to an end later.
+     */
+    fun forget() {
+        refusal = null to null
+    }
+
     private fun left(): Int? {
         val millis = end - SystemClock.elapsedRealtime()
         return if (millis > 0) ((millis + 999) / 1000).toInt() else null
@@ -64,39 +92,55 @@ object Engine {
         phone.leaveCar()
         var ask = code
         var refused: Int? = null
+        var rooted: Boolean? = null
         var themed = false
+        var exact: Boolean? = null
         var key = 0
         var steps = 0
         while (true) {
             // Something else may write a setting back each time. Blood ends the run at a refusal.
-            if (steps++ == MOST_STEPS) {
+            if (steps++ >= MOST_STEPS) {
                 Log.w("Sanguine", "The steps never end")
                 refused = key
             }
-            val report = phone.report(left(), refused, themed, about)
+            val report = phone.report(left(), refused, rooted, themed, about)
             val next = Core.next(ask, index, report)
             if (next == null) {
                 Log.w("Sanguine", "Blood gave no answer")
-                return phone.report(left(), key, themed, about) to JSONObject().put("act", "none")
+                return phone.report(left(), key, rooted, themed, about) to JSONObject().put("act", "none")
             }
             val order = JSONObject(String(next))
-            ask = Core.WAKE
+            val act = order.getString("act")
+            // The same ask comes again with the root manager's answer.
+            if (act != "root") ask = Core.WAKE
             key = order.optInt("key", 0).coerceAtLeast(0)
+            // Blood has read the refusal. It stands only if this is the last order.
+            val read = refused
+            refused = null
             try {
-                when (order.getString("act")) {
+                if (exact != order.getBoolean("exact")) {
+                    exact = order.getBoolean("exact")
+                    ColorWatch.keep(app, exact)
+                }
+                when (act) {
+                    "root" -> rooted = Root.open()
                     "write" -> {
                         phone.writeNote(order.getString("text"))
                         if (order.getBoolean("question")) startQuestion(app)
                     }
                     "erase" -> phone.eraseNote()
-                    "set" -> phone.set(order.getInt("key"), if (order.isNull("value")) null else order.getInt("value"))
+                    "set" -> phone.set(order.getInt("key"), if (order.isNull("value")) null else order.getInt("value"), order.getString("text"))
                     "theme" -> {
                         themed = true
                         phone.showTheme()
                     }
                     "turned" -> phone.setTurned(if (order.isNull("value")) null else order.getLong("value"))
                     "save" -> phone.writePrefs(order.getString("text"))
-                    else -> return report to order
+                    else -> {
+                        if (code == Core.WAKE && steps == 1) return phone.report(left(), refusal.first, refusal.second, themed, about) to order
+                        refusal = read to rooted
+                        return report to order
+                    }
                 }
             } catch (e: Exception) {
                 Log.w("Sanguine", "Android refused $order", e)
