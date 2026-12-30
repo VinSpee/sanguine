@@ -22,7 +22,8 @@ Of every check whose scenario starts with "shizuku", the ask for Shizuku: "grant
 setup needs no computer; change warmth through the system's own setter, with no gray blink; offer any gray
 level, per app and for the whole screen; hold 60 Hz, noting the earlier values and putting them back;
 everything falls back when Shizuku is not running; a phone whose refresh keys differ shows the 60 Hz switch
-as unavailable".
+as unavailable". For "shizuku-unihertz", the ask for Unihertz phones: their own refresh setting is saved and
+put back too, so 60 Hz holds.
 Where a "shizuku" scenario has "darkroom" in its name, the ask for Darkroom through Shizuku: white reads
 (204, 0, 0); the red ends when its process ends or Shizuku stops; a step of the schedule starts and ends at its
 times with the app closed, and is skipped with the reason shown while Shizuku does not run.
@@ -55,6 +56,7 @@ KEYS = [KIND, WARMTH, GRAY, NIGHT, LEVEL, DIM, THEME, SCHEDULE, INVERSION]
 STAGE_KEYS = [WARMTH, NIGHT, LEVEL, DIM, SCHEDULE]
 PEAK, LOW = "peak_refresh_rate", "min_refresh_rate"
 RATES = [PEAK, LOW]
+MAKER = "agui_force_refresh_rate"
 SHIZUKU = "moe.shizuku.privileged.api"
 SETTINGS = "com.android.settings"
 # What the app says where a look cannot have a warmth of its own.
@@ -94,9 +96,9 @@ def until(ready, what, seconds=8.0):
 
 def state():
     """The settings, the theme that apps get, and car mode, which is how Sanguine makes Android show a theme."""
-    asks = [f"settings get secure {k}" for k in KEYS] + [f"settings get system {k}" for k in RATES] + ["am get-config | grep -oE '(not)?night'", "dumpsys uimode | grep -o 'mCarModeEnabled=[a-z]*'"]
+    asks = [f"settings get secure {k}" for k in KEYS] + [f"settings get system {k}" for k in RATES] + [f"settings get global {MAKER}", "am get-config | grep -oE '(not)?night'", "dumpsys uimode | grep -o 'mCarModeEnabled=[a-z]*'"]
     values = sh("; ".join(asks)).split("\n")
-    return {k: None if v == "null" else v for k, v in zip([*KEYS, *RATES, "theme", "car"], values, strict=True)}
+    return {k: None if v == "null" else v for k, v in zip([*KEYS, *RATES, MAKER, "theme", "car"], values, strict=True)}
 
 
 def shows(**want):
@@ -293,7 +295,7 @@ def fresh(app=APK):
         sh("service call SurfaceFlinger 1015 i32 0")  # A scenario that failed may have left its numbers.
     sh("settings put global auto_time 0; settings put global auto_time_zone 0; cmd alarm set-timezone Etc/GMT")
     set_clock(int(time.time()))
-    sh("; ".join([f"settings delete secure {k}" for k in KEYS] + [f"settings delete system {k}" for k in RATES]) + "; cmd uimode night yes; cmd uimode night no; cmd statusbar collapse")
+    sh("; ".join([f"settings delete secure {k}" for k in KEYS] + [f"settings delete system {k}" for k in RATES]) + f"; settings delete global {MAKER}" + "; cmd uimode night yes; cmd uimode night no; cmd statusbar collapse")
     drive("no")
     sh(f"settings put secure {KIND} 12; settings put secure {GRAY} 1")
     adb("install", str(app))
@@ -1510,6 +1512,68 @@ def shizuku_rate_unavailable():
         sh("settings delete system user_refresh_rate")
 
 
+def shizuku_unihertz():
+    """An emulator has no refresh manager of that maker, so `touch` and `choose` write what a real one does."""
+    before = with_shizuku()
+    if rate() <= 60:
+        return print("  skipped: this emulator's screen has nothing above 60 Hz")
+
+    def touch():
+        if state()[MAKER] == "3":
+            for hz in ["120.0", "60.0"]:
+                sh(f"settings put system {LOW} {hz}")
+
+    def choose(choice, hz):
+        sh(f"settings put system {LOW} {hz}; settings put global {MAKER} {choice}")
+
+    choose(3, "120.0")
+    before |= {LOW: "120.0", MAKER: "3"}
+    # Sanguine lists the refresh settings once for each process.
+    close_app()
+    kill()
+    pick("Lamp")
+    reach("Hold 60 Hz")
+    until(lambda: find("Keep this look?"), "on a phone with Unihertz's own refresh setting, the first 60 Hz asks")
+    tap("Keep")
+    until(lambda: shows(PEAK="60.0", LOW="60.0", MAKER="0"), "Unihertz's setting is at 60 Hz too, and both of Android's")
+    touch()
+    check(shows(LOW="60.0") and rate() == 60, "the screen stays at 60 Hz")
+    pick("True color", keep=False)
+    until(lambda: shows(PEAK="120.0", MAKER="3"), "True color puts Unihertz's own choice back")
+    touch()
+    before |= {LOW: "60.0"}
+    until(lambda: settled() == before, "the lowest rate is the phone's own again")
+
+    pick("Newsprint")
+    until(lambda: shows(PEAK="60.0", LOW="60.0", MAKER="0"), "the next look holds 60 Hz too")
+    settled()
+    shizuku(False)
+    pick("True color", keep=False)
+    until(lambda: state() == before | {PEAK: "60.0"}, "without Shizuku, Unihertz's own choice still goes back")
+    shizuku(True)
+    until(lambda: state() == before, "once Shizuku runs, the rest goes back too", 20)
+
+    pick("Newsprint")
+    until(lambda: shows(PEAK="60.0", LOW="60.0", MAKER="0"), "a look holds 60 Hz again")
+    settled()
+    choose(1, "90.0")
+    open_app()
+    time.sleep(2)
+    check(shows(LOW="90.0", MAKER="1"), "Sanguine does not write over a rate that you pick in Unihertz's settings")
+    true_color(before | {LOW: "90.0", MAKER: "1"})
+
+    if rooted:
+        # Until somebody picks a rate there, only the phone's build says that it is one of Unihertz's.
+        sh(f"settings delete global {MAKER}; settings delete system {LOW}; setprop ro.agui.refresh_rate_support yes")
+        before |= {LOW: None, MAKER: None}
+        close_app()
+        kill()
+        pick("Newsprint")
+        until(lambda: shows(PEAK="60.0", LOW="60.0", MAKER="0"), "a look holds 60 Hz where nobody has picked a rate yet")
+        true_color(before)
+        reboot()  # Nothing else takes that property away.
+
+
 def shizuku_fallback():
     before = with_shizuku()
     pick("Dusk")
@@ -2284,6 +2348,7 @@ LENT = {
     "shizuku-trial-put-back": shizuku_trial_put_back,
     "shizuku-rate": shizuku_rate,
     "shizuku-rate-unavailable": shizuku_rate_unavailable,
+    "shizuku-unihertz": shizuku_unihertz,
     "shizuku-fallback": shizuku_fallback,
     "shizuku-darkroom": shizuku_darkroom,
     "shizuku-darkroom-step": shizuku_darkroom_step,

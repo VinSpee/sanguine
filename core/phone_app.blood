@@ -105,17 +105,31 @@ pub enum Shizuku { Unavailable, Missing, Stopped, Unasked, Denied, Ready }
 @derive(Eq, Show, std.Json)
 pub struct Rates { pub top: i32, pub names: Option<Vec<str>> }
 
-/// Whether the two settings that Sanguine writes can hold the screen at 60 Hz. `Unsaid` is a screen that
-/// goes faster, on a phone whose settings nobody has listed.
+/// Whether the settings that Sanguine writes can hold the screen at 60 Hz. `Unsaid` is a screen that goes
+/// faster, on a phone whose settings nobody has listed.
 @derive(Copy, Eq, Show)
 pub enum Hold { Can, Slow, Other, Unsaid }
 
-/// A maker that has a refresh setting of its own may read only that one. `user_preferred_refresh_rate` is
-/// Android's, and it chooses among the rates that the other two leave.
+/// The refresh settings of a Unihertz phone: `Key.Maker`, and the apps that have a rate of their own in `SMART`.
+priv fn unihertz(name: str) -> bool {
+    match name {
+        "agui_force_refresh_rate" | "agui_refresh_rate_value_60hz" | "agui_refresh_rate_value_90hz" | "agui_refresh_rate_value_120hz" => true
+        _ => false
+    }
+}
+
+/// A maker that has a refresh setting of its own may read only that one, so Sanguine has to know it.
+/// `user_preferred_refresh_rate` is Android's, and it chooses among the rates that the other two leave.
 pub fn Rates.hold(r: Rates) -> Hold {
     let .Some(names) = r.names else { return if r.top > 60 { .Unsaid } else { .Slow } }
-    for n in names { if n != "peak_refresh_rate" && n != "min_refresh_rate" && n != "user_preferred_refresh_rate" { return .Other } }
+    for n in names { if n != "peak_refresh_rate" && n != "min_refresh_rate" && n != "user_preferred_refresh_rate" && !unihertz(n) { return .Other } }
     if r.top > 60 { .Can } else { .Slow }
+}
+
+/// Whether the phone has `Key.Maker`.
+priv fn Rates.maker(r: Rates) -> bool {
+    if r.names is .Some(names) { for n in names { if unihertz(n) { return true } } }
+    false
 }
 
 /// `left` is how many seconds are left to answer "Keep this look?", and `None` when nobody is asking.
@@ -219,9 +233,9 @@ priv fn Facts.comes_to(f: Facts, m: sanguine.Mode, kept: bool, shell: bool) -> L
     let .Sets(want) = look else { return look }
     let sure = f.prefs.proven.contains(.Steady)
     if !f.prefs.steady || (kept && !sure) { return look }
-    for k in [Key.Peak, .Low] {
+    for (k, sixty) in [(Key.Peak, SIXTY), (.Low, SIXTY), (.Maker, MAKER_SIXTY)] {
         want[k.index()] = match f.rates.hold() {
-            .Can => .Some(SIXTY)
+            .Can => if k is .Maker && !f.rates.maker() { .None } else { .Some(sixty) }
             .Unsaid => if sure && f.note is .Some(n) { n.want[k.index()] } else { .None }
             .Slow | .Other => .None
         }
@@ -233,7 +247,7 @@ priv fn Facts.comes_to(f: Facts, m: sanguine.Mode, kept: bool, shell: bool) -> L
 /// comes or goes. By itself Sanguine never asks, so the look comes without a part that nobody has kept yet.
 /// While a warmth is stuck, a look that is on keeps the Night Light it has, or the person's own slider would
 /// turn it off. That is not so for one that Shizuku left before its warmth was there, or that root now makes.
-priv fn Facts.alone(f: Facts, m: sanguine.Mode) -> [Option<i32>; 15] {
+priv fn Facts.alone(f: Facts, m: sanguine.Mode) -> [Option<i32>; 16] {
     let .Sets(want) = f.comes_to(m, true, f.phone.shell) else { return UNSET }
     let same = f.on() == m && f.sent() == want[Key.Numbers.index()]
     if f.phone.waits(.Warmth) && same && f.note is .Some(n) && !n.lacks_warmth(f.phone) {
@@ -244,15 +258,16 @@ priv fn Facts.alone(f: Facts, m: sanguine.Mode) -> [Option<i32>; 15] {
 }
 
 /// `want` without what something else has changed. Gray is one thing on the screen, whichever of its two
-/// settings makes it.
-priv fn Prefs.spared(p: Prefs, want: [Option<i32>; 15]) -> [Option<i32>; 15] {
+/// settings makes it, and `Low` goes with `Maker`, as in `Note.owns`.
+priv fn Prefs.spared(p: Prefs, want: [Option<i32>; 16]) -> [Option<i32>; 16] {
     let out = want
     for k in p.theirs { out[k.index()] = .None }
     if p.theirs.contains(.Gray) { out[Key.Level.index()] = .None }
+    if p.theirs.contains(.Maker) { out[Key.Low.index()] = .None }
     out
 }
 
-pub fn Facts.fresh(f: Facts, want: [Option<i32>; 15]) -> Vec<Stage> { [s for s in stages_of(want) if !f.prefs.proven.contains(s)] }
+pub fn Facts.fresh(f: Facts, want: [Option<i32>; 16]) -> Vec<Stage> { [s for s in stages_of(want) if !f.prefs.proven.contains(s)] }
 
 pub fn Facts.unproven(f: Facts, m: sanguine.Mode) -> Vec<Stage> {
     match f.look(m) { .Sets(want) => f.fresh(want), _ => [] }
@@ -262,7 +277,7 @@ pub fn Facts.unproven(f: Facts, m: sanguine.Mode) -> Vec<Stage> {
 pub fn Facts.answered(f: Facts, m: sanguine.Mode) -> bool {
     let g = f.clone()
     // The warmth of the look that is on goes back, so it says nothing about the looks without Shizuku.
-    if f.note is .Some(n) && n.owns(.Warmth, f.phone.get(.Warmth), f.phone.usual) && n.held[Key.Warmth.index()] is .Some(h) {
+    if f.note is .Some(n) && n.owns(.Warmth, f.phone) && n.held[Key.Warmth.index()] is .Some(h) {
         g.phone.values[Key.Warmth.index()] = h.was
     }
     for shell in [true, false] {
@@ -408,7 +423,7 @@ priv fn Facts.theirs(f: Facts) -> Vec<Key> {
     for k in KEYS {
         let now = f.phone.get(k)
         let want = n.want[k.index()]
-        let taken = if n.held[k.index()] is .Some(_) { !n.owns(k, now, f.phone.usual) } else { want is .Some(_) && want != now }
+        let taken = if n.held[k.index()] is .Some(_) { !n.owns(k, f.phone) } else { want is .Some(_) && want != now }
         if taken && !out.contains(k) { out.push(k) }
     }
     out
@@ -532,7 +547,7 @@ pub fn serve(move asked: Ask, seen: Facts) -> Order {
             }
         }
         .Steady(to) => {
-            if !waiting && f.prefs.steady != to { return .Save(f.changed(Prefs { steady: to, ..f.prefs.clone() }, [.Peak, .Low])) }
+            if !waiting && f.prefs.steady != to { return .Save(f.changed(Prefs { steady: to, ..f.prefs.clone() }, [.Peak, .Low, .Maker])) }
         }
         .Tone { app, gray } => {
             let p = f.prefs.clone()

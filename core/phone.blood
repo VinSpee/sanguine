@@ -11,19 +11,21 @@ namespace sanguine.phone
 /// its value. `Level` is how much color the whole screen keeps, in percent. `Peak` and `Low` are the most and
 /// the least that the screen draws in a second, as the bits of the `f32` that Android keeps. `Red` is 1 while a
 /// process that Shizuku started lays Darkroom's colors over the whole screen, and unset without one.
+/// `Maker` is the refresh rate that the person chose on a Unihertz phone: 0 is 60 Hz, 1 is 90, 2 is 120 and 3
+/// is `SMART`.
 @derive(Copy, Eq, Hash, Ord, Show, std.Json)
-pub enum Key { GrayKind, Warmth, Gray, Night, DimLevel, Dim, Theme, Schedule, Balance, Inversion, Numbers, Level, Peak, Low, Red }
+pub enum Key { GrayKind, Warmth, Gray, Night, DimLevel, Dim, Theme, Schedule, Balance, Inversion, Numbers, Level, Peak, Low, Red, Maker }
 
-pub const KEYS: [Key; 15] = [
-    .GrayKind, .Warmth, .Gray, .Night, .DimLevel, .Dim, .Theme, .Schedule, .Balance, .Inversion, .Numbers, .Level, .Peak, .Low, .Red
+pub const KEYS: [Key; 16] = [
+    .GrayKind, .Warmth, .Gray, .Night, .DimLevel, .Dim, .Theme, .Schedule, .Balance, .Inversion, .Numbers, .Level, .Peak, .Low, .Red, .Maker
 ]
 
-pub const UNSET: [Option<i32>; 15] = [Option<i32>.None; 15]
+pub const UNSET: [Option<i32>; 16] = [Option<i32>.None; 16]
 
 pub fn Key.index(k: Key) -> u64 {
     match k {
         .GrayKind => 0, .Warmth => 1, .Gray => 2, .Night => 3, .DimLevel => 4, .Dim => 5, .Theme => 6, .Schedule => 7
-        .Balance => 8, .Inversion => 9, .Numbers => 10, .Level => 11, .Peak => 12, .Low => 13, .Red => 14
+        .Balance => 8, .Inversion => 9, .Numbers => 10, .Level => 11, .Peak => 12, .Low => 13, .Red => 14, .Maker => 15
     }
 }
 
@@ -40,6 +42,13 @@ pub const UNSURE: i32 = -1
 
 /// 60 Hz, as `Peak` and `Low` hold it.
 pub const SIXTY: i32 = 0x42700000
+
+/// 60 Hz, as `Maker` holds it.
+pub const MAKER_SIXTY: i32 = 0
+
+/// The `Maker` with which the phone itself writes `Low`: 120 Hz when a finger moves on the screen, and 60
+/// two seconds after it has gone.
+pub const SMART: i32 = 3
 
 /// The mode's exact numbers, and what this phone's display counts.
 @derive(Copy, Eq, Show)
@@ -71,7 +80,7 @@ pub fn numbers_line(code: i32) -> str {
 /// `Level`, and a restart forgets it, so it is what Sanguine asked for since the last restart.
 @derive(Copy, Eq, Hash, Ord, Show)
 pub struct Phone {
-    pub values: [Option<i32>; 15]
+    pub values: [Option<i32>; 16]
     /// When Night Light last went on or off, which its schedule reads.
     pub turned: Option<i64>
     /// A theme is written and Android has not taken it over yet.
@@ -122,27 +131,31 @@ pub enum Flip { Done, Owed, Back { to: Option<i32>, kind: Option<i32> } }
 /// the look. `turned` is `Phone.turned` from before Sanguine. `want` is what the look sets on this phone,
 /// without the settings that something else had changed when it was written. `picks` is `Prefs.picks` then.
 @derive(Copy, Eq, Hash, Ord, Show)
-pub struct Note { pub mode: sanguine.Mode, pub trial: bool, pub flip: Flip, pub turned: Option<i64>, pub want: [Option<i32>; 15], pub held: [Option<Held>; 15], pub picks: i64 = 0 }
+pub struct Note { pub mode: sanguine.Mode, pub trial: bool, pub flip: Flip, pub turned: Option<i64>, pub want: [Option<i32>; 16], pub held: [Option<Held>; 16], pub picks: i64 = 0 }
 
-/// Whether the value `now` of a setting is one that Sanguine left there. The shell user can show a warmth
+/// Whether the value of a setting is one that Sanguine left there. The shell user can show a warmth
 /// but not leave it unset, so on the way back to an unset one the setting holds the usual one for a moment.
-pub fn Note.owns(n: Note, k: Key, now: Option<i32>, usual: Option<i32>) -> bool {
+/// `Low` goes with `Maker`: the phone's own page writes both, and `SMART` moves `Low` until Sanguine has
+/// noted that it is off.
+pub fn Note.owns(n: Note, k: Key, phone: Phone) -> bool {
     let .Some(h) = n.held[k.index()] else { return false }
     if k.hidden() || k is .Level | .Red { return true }
-    h.owns(now) || (k is .Warmth && (n.flip is .Owed || h.last != h.next) && h.next is .None && now == usual)
+    let now = phone.get(k)
+    if k is .Low && n.held[Key.Maker.index()] is .Some(m) {
+        return m.owns(phone.get(.Maker)) && (m.last == .Some(SMART) || h.owns(now))
+    }
+    h.owns(now) || (k is .Warmth && (n.flip is .Owed || h.last != h.next) && h.next is .None && now == phone.usual)
 }
 
 /// A held setting with the value that Sanguine left there, or `None` once something else has changed it. A
 /// note with another flip needs this, because whose the usual warmth is depends on the flip.
 priv fn Note.still(n: Note, k: Key, phone: Phone) -> Option<Held> {
-    let now = phone.get(k)
-    if n.held[k.index()] is .Some(h) && n.owns(k, now, phone.usual) { .Some(Held { last: now, ..h }) } else { .None }
+    if n.held[k.index()] is .Some(h) && n.owns(k, phone) { .Some(Held { last: phone.get(k), ..h }) } else { .None }
 }
 
 /// The look has a warmth that nobody has written yet, and nothing else has changed the setting.
 pub fn Note.lacks_warmth(n: Note, phone: Phone) -> bool {
-    let now = phone.get(.Warmth)
-    n.want[Key.Warmth.index()] is .Some(_) && now != n.want[Key.Warmth.index()] && n.owns(.Warmth, now, phone.usual)
+    n.want[Key.Warmth.index()] is .Some(_) && phone.get(.Warmth) != n.want[Key.Warmth.index()] && n.owns(.Warmth, phone)
 }
 
 /// The numbers that the look sends to the compositor. `None` is a look without any.
@@ -155,15 +168,15 @@ pub fn Note.numbers(n: Note) -> Option<i32> {
 /// away before any. Warmth comes before gray, because Android 16 applies a new warmth only when gray goes
 /// on or off, and on some phones not even then: see `NightLight.fixed`. When Night Light's schedule is back,
 /// Android itself works out whether Night Light should be on, so on the way back it comes last of what the app
-/// can write. `Red` comes before everything and goes after it, or between two looks the screen would be white
-/// for a moment, in the dark.
-priv fn Note.order(n: Note) -> [Key; 15] {
+/// can write. `Maker` comes before `Low`, because `SMART` would move `Low` again. `Red` comes before everything
+/// and goes after it, or between two looks the screen would be white for a moment, in the dark.
+priv fn Note.order(n: Note) -> [Key; 16] {
     if n.numbers() is .Some(_) {
-        [.Night, .DimLevel, .Dim, .Balance, .Inversion, .Schedule, .GrayKind, .Warmth, .Gray, .Level, .Theme, .Peak, .Low, .Numbers, .Red]
+        [.Night, .DimLevel, .Dim, .Balance, .Inversion, .Schedule, .GrayKind, .Warmth, .Gray, .Level, .Theme, .Maker, .Peak, .Low, .Numbers, .Red]
     } else if n.held[Key.Red.index()] is .Some(h) && h.next is .Some(_) {
-        [.Red, .Numbers, .GrayKind, .Warmth, .Gray, .Night, .DimLevel, .Dim, .Theme, .Balance, .Inversion, .Schedule, .Level, .Peak, .Low]
+        [.Red, .Numbers, .GrayKind, .Warmth, .Gray, .Night, .DimLevel, .Dim, .Theme, .Balance, .Inversion, .Maker, .Schedule, .Level, .Peak, .Low]
     } else {
-        [.Numbers, .GrayKind, .Warmth, .Gray, .Night, .DimLevel, .Dim, .Theme, .Balance, .Inversion, .Schedule, .Level, .Peak, .Low, .Red]
+        [.Numbers, .GrayKind, .Warmth, .Gray, .Night, .DimLevel, .Dim, .Theme, .Balance, .Inversion, .Maker, .Schedule, .Level, .Peak, .Low, .Red]
     }
 }
 
@@ -181,32 +194,34 @@ pub enum Step {
 
 /// The note to write to get to `mode`. `want` is what the look sets, all `None` for true
 /// color. `None` means there is nothing to put back.
-pub fn pick(mode: sanguine.Mode, trial: bool, want: [Option<i32>; 15], note: Option<Note>, phone: Phone) -> Option<Note> {
+pub fn pick(mode: sanguine.Mode, trial: bool, want: [Option<i32>; 16], note: Option<Note>, phone: Phone) -> Option<Note> {
     if mode is .TrueColor && note is .None { return .None }
-    let n = note ?? Note { mode, trial, flip: .Done, turned: phone.turned, want: UNSET, held: [Option<Held>.None; 15] }
+    let n = note ?? Note { mode, trial, flip: .Done, turned: phone.turned, want: UNSET, held: [Option<Held>.None; 16] }
     .Some(n.aim(mode, trial, want, phone, KEYS.to_vec()))
 }
 
 /// The note to write when the look that is on comes to something else: Shizuku came or went, or the
 /// person kept a part of it. It writes only the settings that change with it, because nothing says whether
 /// the person has changed a hidden one. Only for a note that `next` has nothing left to do for.
-pub fn Note.retune(n: Note, want: [Option<i32>; 15], phone: Phone) -> Note {
+pub fn Note.retune(n: Note, want: [Option<i32>; 16], phone: Phone) -> Note {
     n.aim(n.mode, n.trial, want, phone, [k for k in KEYS if want[k.index()] != n.want[k.index()]])
 }
 
-priv fn Note.aim(n: Note, mode: sanguine.Mode, trial: bool, want: [Option<i32>; 15], phone: Phone, keys: Vec<Key>) -> Note {
+priv fn Note.aim(n: Note, mode: sanguine.Mode, trial: bool, want: [Option<i32>; 16], phone: Phone, keys: Vec<Key>) -> Note {
     let held = n.held
     let turned = n.turned
     for k in keys {
         let i = k.index()
         let now: Option<i32> = if k.hidden() { .None } else { phone.values[i] }
-        let ours = n.owns(k, now, phone.usual)
+        let ours = n.owns(k, phone)
         let was: Option<i32> = if ours && n.held[i] is .Some(h) { h.was } else if k.hidden() { .Some(KEPT) } else if k is .Level | .Red { .None } else { now }
         if k is .Night && !ours { turned = phone.turned }
         held[i] = if want[i] is .Some(v) { .Some(Held { was, last: now, next: .Some(v) }) }
             else if ours { .Some(Held { was, last: now, next: was }) }
             else { .None }
     }
+    // With `SMART` back, the phone writes `Low` again, and 60 Hz is where that leaves it.
+    if held[Key.Maker.index()] is .Some(m) && m.next == .Some(SMART) { held[Key.Low.index()] = .None }
     let warms = keys.contains(.Warmth) && held[Key.Warmth.index()] is .Some(h) && h.last != h.next
     let shows = warms || (keys.contains(.Gray) && n.flip != .Done)
     // While Night Light or the white balance fades, Android sends its own color again and again. Nobody can
@@ -242,7 +257,7 @@ pub fn next(note: Option<Note>, phone: Phone) -> Option<Step> {
         }
         let .Some(h) = n.held[k.index()] else { continue }
         let now = phone.get(k)
-        let ours = n.owns(k, now, phone.usual)
+        let ours = n.owns(k, phone)
         // Where only the shell user can show a warmth, one can still wait for that after the gray switch has moved.
         if k is .Warmth && phone.shell && (n.flip is .Owed || (phone.fixed && h.last != h.next)) {
             let to = if h.next is .Some(_) { h.next } else { phone.usual }
@@ -296,15 +311,17 @@ pub fn next(note: Option<Note>, phone: Phone) -> Option<Step> {
         if now == h.next || !ours || (k.hidden() && h.last == h.next) || phone.waits(k) { continue }
         return .Some(.Set { key: k, to: h.next })
     }
-    // What is back as it was, and what something else has changed, leaves the note.
+    // What is back as it was, and what something else has changed, leaves the note. `Maker` stays as long as
+    // `Low` waits, because it says whose that one is.
     let held = n.held
     for k in KEYS {
         let .Some(h) = n.held[k.index()] else { continue }
         let now = phone.get(k)
-        held[k.index()] = if k.hidden() || now == h.next { if h.next == h.was { .None } else { .Some(Held { last: h.next, ..h }) } }
+        let stays = k is .Maker && held[Key.Low.index()] is .Some(_)
+        held[k.index()] = if k.hidden() || (now == h.next && n.owns(k, phone)) { if h.next == h.was && !stays { .None } else { .Some(Held { last: h.next, ..h }) } }
             else { n.still(k, phone) }
     }
-    if n.mode is .TrueColor && held == [Option<Held>.None; 15] { return .Some(.Erase) }
+    if n.mode is .TrueColor && held == [Option<Held>.None; 16] { return .Some(.Erase) }
     // When something else has moved the gray switch, the new warmth may still wait for the next look.
     let shown = n.held[Key.Gray.index()] is .Some(h) && phone.get(.Gray) == h.next
     let settled = Note { flip: if shown { .Done } else { n.flip }, held, ..n }
@@ -337,7 +354,7 @@ pub fn Note.encode(n: Note) -> str {
 /// were never the shell user, so the look without that says what they wanted.
 pub fn Note.decode(text: str, s: Stages, stuck: Option<i32>) -> Option<Note> {
     let f = try { std.json.decode<File>(text)? } catch { std.json.Bad { .. } => return .None }
-    let held: [Option<Held>; 15] = [Option<Held>.None; 15]
+    let held: [Option<Held>; 16] = [Option<Held>.None; 16]
     for l in f.held { held[l.key.index()] = .Some(Held { was: l.was, last: l.last, next: l.next }) }
     let want = UNSET
     if f.want is .Some(ws) { for w in ws { want[w.key.index()] = .Some(w.to) } }
@@ -419,10 +436,10 @@ priv fn ExtraDim.nearest(d: ExtraDim, white: f64) -> Option<i32> {
 
 /// What a mode comes to on this phone. `Sets` holds the settings it wants, in `KEYS` order.
 @derive(Copy, Eq, Show)
-pub enum Look { Sets([Option<i32>; 15]), NeedsRoot, NeedsShizuku, NeedsNightLight }
+pub enum Look { Sets([Option<i32>; 16]), NeedsRoot, NeedsShizuku, NeedsNightLight }
 
 /// The mode's theme, with every color stage of the phone off.
-priv fn Stages.bare(s: Stages, m: sanguine.Mode) -> [Option<i32>; 15] {
+priv fn Stages.bare(s: Stages, m: sanguine.Mode) -> [Option<i32>; 16] {
     let want = UNSET
     if m.dark() { want[Key.Theme.index()] = .Some(2) }
     for k in [Key.GrayKind, .Gray, .Inversion] { want[k.index()] = .Some(0) }
@@ -436,7 +453,7 @@ priv fn Stages.bare(s: Stages, m: sanguine.Mode) -> [Option<i32>; 15] {
 }
 
 /// The mode's own numbers and nothing of the phone's.
-pub fn Stages.exact(s: Stages, m: sanguine.Mode, counts: sanguine.Counts) -> [Option<i32>; 15] {
+pub fn Stages.exact(s: Stages, m: sanguine.Mode, counts: sanguine.Counts) -> [Option<i32>; 16] {
     if m is .TrueColor { return UNSET }
     let want = s.bare(m)
     want[Key.Numbers.index()] = .Some(Numbers { mode: m, counts }.code())
@@ -496,7 +513,7 @@ pub fn Stage.name(s: Stage) -> str {
 }
 
 /// The stages that `want` switches on.
-pub fn stages_of(want: [Option<i32>; 15]) -> Vec<Stage> {
+pub fn stages_of(want: [Option<i32>; 16]) -> Vec<Stage> {
     [s for s in STAGES if match s {
         .Gray => want[Key.Gray.index()] == .Some(1)
         .NightLight => want[Key.Night.index()] == .Some(1)
@@ -510,14 +527,14 @@ pub fn stages_of(want: [Option<i32>; 15]) -> Vec<Stage> {
 }
 
 /// What a look sets without this stage.
-pub fn Stage.without(s: Stage, want: [Option<i32>; 15]) -> [Option<i32>; 15] {
+pub fn Stage.without(s: Stage, want: [Option<i32>; 16]) -> [Option<i32>; 16] {
     let out = want
     let parts: Vec<(Key, Option<i32>)> = match s {
         .Gray => [(.GrayKind, .None), (.Gray, .Some(0))], .NightLight => [(.Warmth, .None), (.Night, .Some(0))]
         .ExtraDim => [(.DimLevel, .None), (.Dim, .None)], .DarkTheme => [(.Theme, .None)]
         // The rest of that look only clears the way for the numbers or the red.
-        .Exact | .Red => [(k, .None) for k in KEYS if !(k is .Theme | .Peak | .Low)]
-        .GrayLevel => [(.Level, .None)], .Steady => [(.Peak, .None), (.Low, .None)]
+        .Exact | .Red => [(k, .None) for k in KEYS if !(k is .Theme | .Peak | .Low | .Maker)]
+        .GrayLevel => [(.Level, .None)], .Steady => [(.Peak, .None), (.Low, .None), (.Maker, .None)]
     }
     for (k, to) in parts { out[k.index()] = to }
     out

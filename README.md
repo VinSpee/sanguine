@@ -199,7 +199,7 @@ For Darkroom, Shizuku starts a small process of Sanguine's own. It lays one clea
 Shizuku stops when the phone restarts, and so do the gray levels and the red. Sanguine then uses what it can do alone, and brings them back when Shizuku runs again. A step of the schedule with Darkroom waits until then, and the step before it goes on. What only Shizuku can undo waits for it too: if you pick True color while it is stopped, the app says that a part is still on and puts it back once Shizuku runs. On a phone without a choice of screen colors, that part includes the warmth of Night Light.
 
 - On Android 17, Shizuku 13.6.0 [does not find the apps that use it](https://github.com/RikkaApps/Shizuku/issues/2180), so it does not tell Sanguine that it has started. Open Sanguine after you start Shizuku. Otherwise Sanguine finds out the next time that it starts by itself, such as for a step of the schedule.
-- Some makers keep the refresh rate in a setting of their own. Sanguine looks for one, and does not offer 60 Hz on such a phone.
+- Some makers keep the refresh rate in a setting of their own. Sanguine knows the one on Unihertz phones. While a mode holds 60 Hz, that setting is at 60 Hz too, and True color puts your own choice back. On a phone with another maker's setting, Sanguine does not offer 60 Hz.
 - Shizuku works for the main user of the phone only.
 ## iPhone and iPad
 

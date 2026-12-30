@@ -14,8 +14,9 @@
 /// running", "without a place, a sun step starts at its clock time", and "a change by itself neither ends a
 /// pick nor brings an ended one back". From the ask for Shizuku: "offer any gray level, per app and for the
 /// whole screen", "everything falls back to tier 1 when Shizuku is not running", and "a phone whose refresh keys
-/// differ shows the 60 Hz switch as unavailable". A report from a phone without color modes, where a warmth that the
-/// app wrote never showed: only Shizuku changes it there. From the ask for Darkroom through Shizuku: offered
+/// differ shows the 60 Hz switch as unavailable". From the ask for Unihertz phones, "saving and restoring" the
+/// maker's own refresh setting, "so 60 Hz holds". A report from a phone without color modes, where a warmth that
+/// the app wrote never showed: only Shizuku changes it there. From the ask for Darkroom through Shizuku: offered
 /// "only where the hidden calls exist", "the red ends when the helper ends or Shizuku stops", and a step of the
 /// schedule is "skipped with the reason shown when Shizuku is not running". And for root, the ask for the root tier, "on a
 /// rooted phone that grants su": without a yes from the root manager, no look is made with root, and by the
@@ -26,7 +27,7 @@ namespace sanguine.phone.app_tests
 priv struct Case {
     phone: sanguine.phone.Phone
     /// The hidden settings that this run wrote.
-    sent: [Option<i32>; 15]
+    sent: [Option<i32>; 16]
     /// The gray level that Sanguine asked for since the last restart. The phone's own is in `phone`.
     asked: Option<i32>
     note: Option<sanguine.phone.Note>
@@ -41,7 +42,7 @@ priv struct Case {
     follow: bool
     slots: [Option<sanguine.Slot>; 4]
     place: Option<sanguine.Place>
-    theirs: [bool; 15]
+    theirs: [bool; 16]
     grays: [Option<sanguine.phone.Gray>; 6]
     steady: bool
     tone: Option<u8>
@@ -87,7 +88,7 @@ priv struct Case {
     hold: bool
     tinted: Option<u8>
     /// The settings that something else changed while they were as the look has them, since the last pick.
-    lost: [bool; 15]
+    lost: [bool; 16]
     /// A look with other numbers was begun in a run that has no yes from the root manager, or a run went back to
     /// the root manager after a no.
     forced: bool
@@ -110,6 +111,10 @@ priv enum Event {
     Cut { taken: bool }
     Root(bool), Count(sanguine.Counts), Shut, Fall, Late, Rise
     Add, Edit { slot: u64, change: sanguine.Edit }, Place(Option<sanguine.Place>)
+    /// The person picks a rate on the settings page of a Unihertz phone.
+    Rate(i32)
+    /// There, a finger moves on the screen, or has been gone for two seconds.
+    Touch
 }
 
 /// Noon, 8 PM and 11 PM, one minute in each of the starting steps.
@@ -127,7 +132,8 @@ priv const SETS: [i64; 3] = [1025, 1026, 1026]
 
 /// `events` are the ones that this run tries besides an answer, a step, a stop and the end of the 15
 /// seconds. All of them at once on a phone with every stage are too many states. `other` is a phone with a
-/// refresh setting of its maker's, and `fixed` one without color modes. `kept` are the stages that were kept
+/// refresh setting of its maker's that Sanguine does not know, `unihertz` one with that maker's, and `fixed`
+/// one without color modes. `kept` are the stages that were kept
 /// before, and `follow` is that the schedule is on from the start, with `steps`. With `calm` the clock and the
 /// app in front change only between two runs: a run that ends in a look made with root has so many steps that a
 /// change between any two of them gives too many states.
@@ -138,6 +144,7 @@ priv struct Trial {
     level: bool = false
     red: bool = false
     other: bool = false
+    unihertz: bool = false
     granted: bool = true
     fixed: bool = false
     apps: bool = false
@@ -195,7 +202,7 @@ priv fn facts(m: Trial, c: Case) -> sanguine.phone.Facts {
     }
     for g in c.grays { if g is .Some(one) { prefs.grays.push(one) } }
     if c.tone is .Some(gray) { prefs.tones.push(sanguine.phone.Tone { app: APP, gray }) }
-    let names: Option<Vec<str>> = if !c.phone.shell { .None } else { .Some(["peak_refresh_rate", if m.other { "user_refresh_rate" } else { "min_refresh_rate" }]) }
+    let names: Option<Vec<str>> = if !c.phone.shell { .None } else { .Some(["peak_refresh_rate", if m.other { "user_refresh_rate" } else if m.unihertz { "agui_force_refresh_rate" } else { "min_refresh_rate" }]) }
     sanguine.phone.Facts {
         granted: c.granted, stages: stages(m), phone, note: c.note, prefs, left, refused: if c.refused { .Some(.Numbers) } else { .None }
         now: now(c), usage: true, front: if c.front { "photos" } else { "home" }, su: rooted(m), rooted: c.rooted
@@ -228,13 +235,22 @@ priv fn numbers(c: Case) -> Option<i32> { if c.note is .Some(n) { n.numbers() } 
 /// Whether the phone has a root manager.
 priv fn rooted(m: Trial) -> bool { [e for e in m.events if e is .Root(_)].len() > 0 }
 
+priv fn with(p0: sanguine.phone.Phone, to: Vec<(sanguine.phone.Key, Option<i32>)>) -> sanguine.phone.Phone {
+    let p = p0
+    for (key, v) in to { p.values[key.index()] = v }
+    p
+}
+
+/// A choice on the settings page of a Unihertz phone comes with its lowest rate.
+priv fn both(key: sanguine.phone.Key, to: Option<i32>) -> Vec<(sanguine.phone.Key, Option<i32>)> {
+    if key is .Maker && to is .Some(choice) { [(.Low, .Some(sanguine.phone.tests.lowest(choice))), (key, to)] } else { [(key, to)] }
+}
+
 /// The phone as it would be if Sanguine had never run.
 priv fn untouched(m: Trial, c: Case) -> sanguine.phone.Phone {
-    let p = m.start
-    if c.changed is .Some((key, to)) {
-        p.values[key.index()] = to
-        if key is .Night { p.turned = .Some(1) }
-    }
+    let .Some((key, to)) = c.changed else { return m.start }
+    let p = with(m.start, both(key, to))
+    if key is .Night { p.turned = .Some(1) }
     p
 }
 
@@ -396,7 +412,7 @@ priv fn took(m: Trial, before: Case, mut c: Case) {
         .Steady(to) => {
             if tried(before) is .None && before.hold != to {
                 c.hold = to
-                part(m, mut c, on, [.Peak, .Low])
+                part(m, mut c, on, [.Peak, .Low, .Maker])
             }
         }
         .Tone(gray) => { c.tinted = gray }
@@ -434,7 +450,7 @@ priv fn left_by(m: Trial, c0: Case, ask: Event, shut: bool) -> (Case, Option<i32
     begin(mut c, .Step)
     let sent = numbers(c)
     if c.note is .Some(n) {
-        c.note = .Some(sanguine.phone.Note { flip: .Done, want: sanguine.phone.UNSET, held: [Option<sanguine.phone.Held>.None; 15], ..n })
+        c.note = .Some(sanguine.phone.Note { flip: .Done, want: sanguine.phone.UNSET, held: [Option<sanguine.phone.Held>.None; 16], ..n })
     }
     (Case { shut: c0.shut, ..c }, sent)
 }
@@ -475,11 +491,12 @@ priv fn shows(m: Trial, c: Case, mode: sanguine.Mode) -> bool {
 /// What `mode` sets with `gray` percent of gray, with Shizuku or without it. A look has a gray level where
 /// Shizuku can set it, and where it is still there from before, and none when it is made with root. A look that
 /// the phone cannot show sets nothing, 60 Hz included.
-priv fn sets(m: Trial, c: Case, mode: sanguine.Mode, gray: u8, shell: bool) -> [Option<i32>; 15] {
+priv fn sets(m: Trial, c: Case, mode: sanguine.Mode, gray: u8, shell: bool) -> [Option<i32>; 16] {
     let .Sets(want) = look(m, c, mode, gray, shell) else { return sanguine.phone.UNSET }
     if shell && c.hold && !m.other && !(mode is .TrueColor) {
         want[sanguine.phone.Key.Peak.index()] = .Some(sanguine.phone.SIXTY)
         want[sanguine.phone.Key.Low.index()] = .Some(sanguine.phone.SIXTY)
+        if m.unihertz { want[sanguine.phone.Key.Maker.index()] = .Some(0) }
     }
     want
 }
@@ -620,7 +637,7 @@ priv fn by_hand(m: Trial, mut c: Case, mode: sanguine.Mode) {
 /// A new pick, which ends the question before it and takes back what something else changed.
 priv fn anew(m: Trial, mut c: Case, mode: sanguine.Mode) {
     drop_open(mut c)
-    c.lost = [false; 15]
+    c.lost = [false; 16]
     by_hand(m, mut c, mode)
 }
 
@@ -663,6 +680,12 @@ priv fn expected(m: Trial, c: Case) -> sanguine.Mode { if m.apps && c.front { .T
 /// Whether nobody but the shell user can change this and have it show.
 priv fn lent(m: Trial, k: sanguine.phone.Key) -> bool { k is .Level | .Peak | .Low || (k is .Warmth && m.fixed) }
 
+/// Whether a look has `key` now, or owes it, so that a change of it is the person's.
+priv fn has(n: sanguine.phone.Note, phone: sanguine.phone.Phone, key: sanguine.phone.Key) -> bool {
+    let i = key.index()
+    n.held[i] is .Some(_) || (n.want[i] is .Some(_) && n.want[i] == phone.get(key))
+}
+
 impl verify.Named<Event> for Trial {
     fn action_name(_m: Self, a: Event) -> str { "$a" }
 }
@@ -675,13 +698,13 @@ impl verify.Model<Case, Event> for Trial {
         let phone = sanguine.phone.Phone { fixed: m.fixed, usual, ..m.start }
         out.push(Case {
             phone, sent: sanguine.phone.UNSET, asked: .None, note: .None, granted: m.granted, asking: false
-            pick: .Lamp, proven: m.kept, chosen: .None, asks: false, follow: m.follow, theirs: [false; 15]
+            pick: .Lamp, proven: m.kept, chosen: .None, asks: false, follow: m.follow, theirs: [false; 16]
             slots: four(m.steps), place: .None, steps: four(m.steps), started: [false; 4], spot: .None, edits: m.edits
             grays: [Option<sanguine.phone.Gray>.None; 6], steady: false, tone: .None, root: false, counts: .None
             ask: .Step, rooted: .None, refused: false, table: .None, shut: false, toned: 0, tint: 0, coming: false
             hour: 0, day: 0, front: false
             kept: m.kept, by_hand: .None, open: .None, gray, stood: gray, hold: false, tinted: .None
-            lost: [false; 15], forced: false, changed: .None
+            lost: [false; 16], forced: false, changed: .None
         })
     }
 
@@ -774,13 +797,25 @@ impl verify.Model<Case, Event> for Trial {
                 if c.shut { return .None }
                 c.shut = true
             }
+            .Touch => {
+                if !sanguine.phone.tests.moves(c.phone.values) { return .None }
+                c.phone.values = sanguine.phone.tests.touched(c.phone.values)
+            }
+            .Rate(choice) => {
+                if c.changed is .Some(_) || c.phone.get(.Maker) == .Some(choice) || (c.note is .Some(n) && n.owns(.Maker, with(c.phone, [(.Maker, .Some(choice))]))) { return .None }
+                c.changed = .Some((.Maker, .Some(choice)))
+                if c.note is .Some(n) && n.picks == 1 && has(n, c.phone, .Maker) {
+                    for k in [sanguine.phone.Key.Low, .Maker] { c.lost[k.index()] = true }
+                }
+                c.phone = with(c.phone, both(.Maker, .Some(choice)))
+            }
             .Change { key, to } => {
                 let note: Option<sanguine.phone.Note> = if c.note is .Some(n) && n.picks == 1 { .Some(n) } else { .None }
                 // Nobody can tell who wrote a value that Sanguine writes too.
-                if c.changed is .Some(_) || c.phone.get(key) == to || (c.note is .Some(n) && n.owns(key, to, .Some(2850))) { return .None }
+                if c.changed is .Some(_) || c.phone.get(key) == to || (c.note is .Some(n) && n.owns(key, with(c.phone, [(key, to)]))) { return .None }
                 c.changed = .Some((key, to))
                 // A pick that has no note yet still takes the setting.
-                if note is .Some(n) && (n.held[key.index()] is .Some(_) || (n.want[key.index()] is .Some(_) && n.want[key.index()] == c.phone.get(key))) { c.lost[key.index()] = true }
+                if note is .Some(n) && has(n, c.phone, key) { c.lost[key.index()] = true }
                 c.phone.values[key.index()] = to
                 if key is .Theme { c.phone.stale = false }
                 if key is .Night { c.phone.turned = .Some(1) }
@@ -803,12 +838,15 @@ impl verify.Model<Case, Event> for Trial {
     /// The end of a run is a state of its own, so its rules are checked only where a run rests. `explore` sees
     /// that every run gets there.
     fn check(m: Self, c: Case, mut out: Vec<verify.FailureId>) {
-        let lacks = [(sanguine.phone.Key.Warmth, m.night), (.Night, m.night), (.DimLevel, m.dim), (.Dim, m.dim), (.Balance, m.night), (.Level, m.level), (.Red, m.red), (.Peak, !m.other), (.Low, !m.other)]
+        let lacks = [(sanguine.phone.Key.Warmth, m.night), (.Night, m.night), (.DimLevel, m.dim), (.Dim, m.dim), (.Balance, m.night), (.Level, m.level), (.Red, m.red), (.Peak, !m.other), (.Low, !m.other), (.Maker, m.unihertz)]
         for (k, has) in lacks {
             if !has && c.phone.get(k) != m.start.get(k) { out.push(verify.FailureId.invariant("question", .Custom("writes a stage the phone lacks"))) }
         }
         if m.fixed && !c.phone.shell && sanguine.phone.serve(.Wake, facts(m, c)) is .Do { step: .ShowWarmth(_) | .Set { key: .Warmth, .. }, .. } {
             out.push(verify.FailureId.invariant("question", .Custom("writes a warmth that does not show")))
+        }
+        if sanguine.phone.tests.moves(c.phone.values) && sanguine.phone.serve(.Wake, facts(m, c)) is .Do { step: .Set { key: .Low, .. }, .. } {
+            out.push(verify.FailureId.invariant("look", .Custom("writes a rate that the phone itself moves")))
         }
         if !c.granted && !(c.note is .None) { out.push(verify.FailureId.invariant("question", .Custom("writes without the permission"))) }
         if c.forced { out.push(verify.FailureId.invariant("question", .Custom("root is used without a yes, or asked again after a no"))) }
@@ -850,7 +888,7 @@ impl verify.Model<Case, Event> for Trial {
         let yours = untouched(m, c)
         if on is .TrueColor {
             if c.tint != 0 && !waits { out.push(verify.FailureId.invariant("question", .Custom("an app stays gray"))) }
-            if (c.phone.values != yours.values || c.phone.turned != yours.turned || c.phone.stale || !(c.note is .None)) && !waits {
+            if (sanguine.phone.tests.still(c.phone.values) != sanguine.phone.tests.still(yours.values) || c.phone.turned != yours.turned || c.phone.stale || !(c.note is .None)) && !waits {
                 out.push(verify.FailureId.invariant("question", .Custom("not as you had it")))
             }
         } else if c.phone.shell && c.tint != (c.tinted ?? 0).to_i32() {
@@ -863,7 +901,9 @@ impl verify.Model<Case, Event> for Trial {
         if c.lost[sanguine.phone.Key.Gray.index()] { want[sanguine.phone.Key.Level.index()] = .None }
         for k in sanguine.phone.KEYS {
             let i = k.index()
-            if k is .Numbers | .Red { continue }
+            if k is .Numbers | .Red || (k is .Low && (sanguine.phone.tests.moves(c.phone.values) || (want[i] is .None && sanguine.phone.tests.moves(yours.values)))) { continue }
+            // Without Shizuku a look keeps the lowest rate that it has, and `SMART` would move it.
+            if k is .Maker && m.unihertz && c.hold && !c.phone.shell && c.note is .Some(n) && n.want[sanguine.phone.Key.Low.index()] is .Some(_) { want[i] = .Some(0) }
             let right = if want[i] is .Some(_) && !c.lost[i] { want[i] } else { yours.values[i] }
             let later = lent(m, k) && !c.phone.shell && c.note is .Some(n) && n.held[i] is .Some(_)
             if c.phone.values[i] != right && !later {
@@ -984,6 +1024,16 @@ test "60 Hz ends when you turn it off, also while a gray that you chose waits fo
 
 test "a phone with refresh settings of its own keeps its rate" {
     explore(Trial { events: [Event.Show(.TrueColor), .Show(.Lamp), .Steady(true), .Shizuku], night: false, dim: false, other: true })
+}
+
+// Source: the ask for Unihertz phones. One starts with `Smart` on, one with 120 Hz, and one where nobody has
+// picked a rate.
+test "on a Unihertz phone 60 Hz holds while a look is on, and a rate that you pick in its settings stays" {
+    for choice in [Option<i32>.None, .Some(sanguine.phone.SMART), .Some(2)] {
+        let start = with(FRESH, both(.Maker, choice))
+        let rates = [Event.Rate(e) for e in [1i32, sanguine.phone.SMART] if Option<i32>.Some(e) != choice]
+        explore(Trial { events: also(rates, [Event.Show(.TrueColor), .Show(.Lamp), .Steady(true), .Steady(false), .Touch, .Shizuku, .Restart]), night: false, dim: false, unihertz: true, start })
+    }
 }
 
 test "a single app is as gray as you chose while a look is on, and never in true color" {
