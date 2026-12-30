@@ -105,23 +105,26 @@ test("the address brings back the same view", () => {
 
 // Source: the request to count visits on sanguine.vinspee.me in Owlee without cookies or extra views from URL state,
 // and the request for a setup page, which downloads the app from the site itself.
-test("the page loads Owlee after sanguine.js and nginx CSP allows only the site and Owlee for scripts and requests", () => {
-  const html = read("site/index.html");
-  const scripts = [...html.matchAll(/<script\b([^>]*)>/g)].map(([, raw]) =>
-    Object.fromEntries([...raw.matchAll(/(?:^|\s)([a-z][a-z0-9-]*)(?:="([^"]*)")?/g)].map(([, k, v]) => [k, v ?? ""]))
-  );
+test("each page loads Owlee after its own scripts and nginx CSP allows only the site and Owlee for scripts and requests", () => {
+  const pages = {
+    "site/index.html": ["sanguine.js"],
+    "site/android/index.html": ["setup.js"],
+    "site/phone/index.html": ["../kit/manifest.js", "../kit.js"]
+  };
+  let owlee;
+  for (const [page, own] of Object.entries(pages)) {
+    const scripts = [...read(page).matchAll(/<script\b([^>]*)>/g)].map(([, raw]) =>
+      Object.fromEntries([...raw.matchAll(/(?:^|\s)([a-z][a-z0-9-]*)(?:="([^"]*)")?/g)].map(([, k, v]) => [k, v ?? ""]))
+    );
+    assert.deepEqual(scripts.map((s) => s.src), [...own, "https://owlee.vinspee.me/data.js"], page);
 
-  const appIndex = scripts.findIndex((s) => s.src === "sanguine.js");
-  const owleeIndex = scripts.findIndex((s) => s.src === "https://owlee.vinspee.me/data.js");
-  assert.equal(scripts.length, 2);
-  assert.ok(appIndex >= 0 && owleeIndex > appIndex);
-
-  const owlee = scripts[owleeIndex];
-  assert.ok(Object.hasOwn(owlee, "defer"));
-  assert.equal(owlee["data-site"], "pub_ovCKIt3C1tFmZ03NEMCe");
-  assert.equal(owlee["data-domains"], "sanguine.vinspee.me");
-  assert.equal(owlee["data-exclude-search"], "true");
-  assert.equal(owlee["data-exclude-hash"], "true");
+    owlee = scripts.at(-1);
+    assert.ok(Object.hasOwn(owlee, "defer"), page);
+    assert.equal(owlee["data-site"], "pub_ovCKIt3C1tFmZ03NEMCe", page);
+    assert.equal(owlee["data-domains"], "sanguine.vinspee.me", page);
+    assert.equal(owlee["data-exclude-search"], "true", page);
+    assert.equal(owlee["data-exclude-hash"], "true", page);
+  }
 
   const nginx = read("nginx.conf");
   const cspMatch = nginx.match(/add_header\s+Content-Security-Policy\s+"([^"]+)"\s*;/);

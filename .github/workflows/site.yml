@@ -11,6 +11,7 @@ on:
       - adb/**
       - site/**
       - tests/**
+      - tools/kit.mjs
       # The site's tests compare it with these.
       - android/ui/screen.blood
       - core/day.blood
@@ -40,6 +41,6 @@ jobs:
       - name: Serve the site
         run: |
           docker run -d --name site -p 8080:8080 sanguine-site
-          for path in healthz '' android/ android/setup.js android/adb.js android/adb.LICENSE.txt; do
+          for path in healthz '' android/ android/setup.js android/adb.js android/adb.LICENSE.txt phone/ kit.js kit/manifest.js kit/Sanguine%20Dusk.shortcut; do
               curl -fsS --retry 5 --retry-all-errors --retry-delay 1 -o /dev/null -w "%{http_code} /$path\n" "http://localhost:8080/$path"
           done

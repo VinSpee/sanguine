@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sanguine for iPhone: six modes, one kit, no app</title>
+  <meta name="description" content="Eight shortcuts that switch an iPhone or iPad between Sanguine's six modes.">
+  <link rel="icon" type="image/svg+xml" href="../favicon.svg">
+  <link rel="preload" href="../fonts/pixelify-sans.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="../fonts/instrument-sans.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="../styles.css">
+</head>
+<body>
+  <svg class="sr-svg" width="0" height="0" aria-hidden="true" focusable="false">
+    <defs>
+      <pattern id="sg-checker" width="2" height="2" patternUnits="userSpaceOnUse">
+        <path d="M0 0h1v1h-1zM1 1h1v1h-1z" fill="#CC0000"/>
+      </pattern>
+      <symbol id="icon-true-color" viewBox="0 0 16 16"><path d="M7 0h2v2h-2zM6 2h4v2h-4zM5 4h6v2h-6zM4 6h8v1h-8zM3 7h10v2h-10zM2 9h12v4h-12zM3 13h10v1h-10zM4 14h8v1h-8zM6 15h4v1h-4z"/></symbol>
+      <symbol id="icon-newsprint" viewBox="0 0 16 16"><path d="M3 1h12v1h-12zM3 2h1v1h-1zM14 2h1v1h-1zM3 3h1v1h-1zM5 3h8v1h-8zM14 3h1v1h-1zM1 4h3v1h-3zM14 4h1v1h-1zM1 5h1v1h-1zM3 5h1v1h-1zM5 5h4v1h-4zM10 5h3v1h-3zM14 5h1v1h-1zM1 6h1v1h-1zM3 6h1v1h-1zM5 6h4v1h-4zM14 6h1v1h-1zM1 7h1v1h-1zM3 7h1v1h-1zM5 7h4v1h-4zM10 7h3v1h-3zM14 7h1v1h-1zM1 8h1v1h-1zM3 8h1v1h-1zM14 8h1v1h-1zM1 9h1v1h-1zM3 9h1v1h-1zM5 9h8v1h-8zM14 9h1v1h-1zM1 10h1v1h-1zM3 10h1v1h-1zM14 10h1v1h-1zM1 11h1v1h-1zM3 11h1v1h-1zM5 11h8v1h-8zM14 11h1v1h-1zM1 12h1v1h-1zM3 12h1v1h-1zM14 12h1v1h-1zM1 13h14v1h-14zM2 14h12v1h-12z"/></symbol>
+      <symbol id="icon-dusk" viewBox="0 0 16 16"><path d="M4 1h8v1h-8zM2 2h3v1h-3zM11 2h3v1h-3zM1 3h2v1h-2zM5 3h2v1h-2zM9 3h2v1h-2zM13 3h2v1h-2zM1 4h1v1h-1zM5 4h2v1h-2zM9 4h2v1h-2zM14 4h1v1h-1zM0 5h2v1h-2zM14 5h2v1h-2zM0 6h1v1h-1zM3 6h2v1h-2zM11 6h2v1h-2zM15 6h1v1h-1zM0 7h1v1h-1zM3 7h2v1h-2zM11 7h2v1h-2zM15 7h1v1h-1zM0 8h1v1h-1zM12 8h4v1h-4zM0 9h1v1h-1zM3 9h2v1h-2zM10 9h3v1h-3zM0 10h2v1h-2zM3 10h2v1h-2zM9 10h2v1h-2zM1 11h1v1h-1zM9 11h2v1h-2zM1 12h2v1h-2zM9 12h3v1h-3zM2 13h3v1h-3zM11 13h1v1h-1zM4 14h8v1h-8z"/></symbol>
+      <symbol id="icon-lamp" viewBox="0 0 16 16"><path d="M5 1h3v1h-3zM4 2h5v1h-5zM3 3h7v1h-7zM2 4h9v1h-9zM5 5h1v1h-1zM8 5h1v1h-1zM10 5h2v1h-2zM6 6h2v1h-2zM11 6h2v1h-2zM12 7h2v1h-2zM11 8h2v1h-2zM10 9h2v1h-2zM9 10h2v1h-2zM8 11h2v1h-2zM7 12h2v1h-2zM5 13h6v1h-6zM4 14h8v1h-8z"/></symbol>
+      <symbol id="icon-candle" viewBox="0 0 16 16"><path d="M7 0h1v1h-1zM7 1h2v1h-2zM6 2h3v1h-3zM5 3h4v1h-4zM11 3h1v1h-1zM4 4h5v1h-5zM10 4h2v1h-2zM4 5h9v1h-9zM3 6h10v1h-10zM2 7h4v1h-4zM7 7h7v1h-7zM2 8h3v1h-3zM7 8h7v1h-7zM2 9h2v1h-2zM8 9h3v1h-3zM12 9h2v1h-2zM2 10h2v1h-2zM9 10h2v1h-2zM12 10h2v1h-2zM2 11h2v1h-2zM12 11h2v1h-2zM3 12h2v1h-2zM11 12h2v1h-2zM4 13h3v1h-3zM9 13h3v1h-3zM6 14h4v1h-4z"/></symbol>
+      <symbol id="icon-darkroom" viewBox="0 0 16 16"><path d="M5 2h6v1h-6zM4 3h8v1h-8zM1 4h14v1h-14zM0 5h16v1h-16zM0 6h14v1h-14zM15 6h1v1h-1zM0 7h6v1h-6zM10 7h6v1h-6zM0 8h5v1h-5zM7 8h2v1h-2zM11 8h5v1h-5zM0 9h4v1h-4zM6 9h4v1h-4zM12 9h4v1h-4zM0 10h4v1h-4zM6 10h4v1h-4zM12 10h4v1h-4zM0 11h5v1h-5zM7 11h2v1h-2zM11 11h5v1h-5zM0 12h6v1h-6zM10 12h6v1h-6zM0 13h16v1h-16zM1 14h14v1h-14z"/></symbol>
+      <symbol id="icon-app" viewBox="0 0 16 16"><path d="M1 1h6v1h-6zM1 2h6v1h-6zM1 3h11v1h-11zM1 4h6v1h-6zM11 4h1v1h-1zM1 5h6v1h-6zM11 5h1v1h-1zM1 6h6v1h-6zM11 6h1v1h-1zM11 7h1v1h-1zM11 8h1v1h-1zM9 9h6v1h-6zM9 10h6v1h-6zM9 11h6v1h-6zM9 12h6v1h-6zM9 13h6v1h-6zM9 14h6v1h-6z"/></symbol>
+    </defs>
+  </svg>
+
+  <div class="page-tint">
+    <a class="skip-link" href="#main">Skip to content</a>
+
+    <header class="menubar">
+      <div class="menubar-inner">
+        <a class="brand-lockup" href="../">
+          <svg class="brand-mark" viewBox="0 0 16 16" width="22" height="22" shape-rendering="crispEdges" aria-hidden="true">
+            <path d="M7 0h2v2h-2zM6 2h1v2h-1zM9 2h1v2h-1zM5 4h1v2h-1zM10 4h1v2h-1zM4 6h1v1h-1zM11 6h1v1h-1zM3 7h1v2h-1zM12 7h1v2h-1zM2 9h1v4h-1zM13 9h1v4h-1zM3 13h1v1h-1zM12 13h1v1h-1zM4 14h2v1h-2zM10 14h2v1h-2zM6 15h4v1h-4z" fill="currentColor"/>
+            <path d="M4 8h8v4h-8zM3 9h10v3h-10z" fill="url(#sg-checker)"/>
+            <path d="M3 12h10v1h-10zM4 13h8v1h-8zM6 14h4v1h-4z" fill="#CC0000"/>
+          </svg>
+          <span class="wordmark">Sanguine</span>
+        </a>
+
+        <nav class="menubar-nav" aria-label="Page sections">
+          <a href="#settings">Settings</a>
+          <a href="#shortcuts">Shortcuts</a>
+          <a href="#true-color">True color</a>
+          <a href="#limits">Limits</a>
+        </nav>
+        <div class="bar-links">
+          <a class="bar-link" href="../">Mac app</a>
+          <a class="bar-link" href="https://github.com/VinSpee/sanguine">Source<span class="bar-more"> on GitHub</span></a>
+        </div>
+      </div>
+    </header>
+
+    <main id="main" class="desktop">
+      <section class="hero-grid phone-hero" aria-labelledby="hero-heading">
+        <div class="window hero-window">
+          <div class="window-titlebar" aria-hidden="true">
+            <span class="window-title">Sanguine for iPhone</span>
+          </div>
+          <div class="window-body">
+            <div class="hero-top">
+              <h1 id="hero-heading" class="hook"><span>Six modes.</span> <span>One kit.</span> <span>No app.</span></h1>
+              <div class="hero-mark" aria-hidden="true">
+                <svg viewBox="0 0 16 16" shape-rendering="crispEdges">
+                  <path d="M7 0h2v2h-2zM6 2h1v2h-1zM9 2h1v2h-1zM5 4h1v2h-1zM10 4h1v2h-1zM4 6h1v1h-1zM11 6h1v1h-1zM3 7h1v2h-1zM12 7h1v2h-1zM2 9h1v4h-1zM13 9h1v4h-1zM3 13h1v1h-1zM12 13h1v1h-1zM4 14h2v1h-2zM10 14h2v1h-2zM6 15h4v1h-4z" fill="currentColor"/>
+                  <path d="M4 8h8v4h-8zM3 9h10v3h-10z" fill="url(#sg-checker)"/>
+                  <path d="M3 12h10v1h-10zM4 13h8v1h-8zM6 14h4v1h-4z" fill="#CC0000"/>
+                </svg>
+              </div>
+            </div>
+            <p class="lead">The kit is eight shortcuts for iPhone and iPad. They switch settings that iOS already has.</p>
+            <p class="schedule-line">Newsprint from 7:00 AM, Lamp from 7:00 PM, Candle from 10:00 PM.</p>
+            <p class="lead">You need iOS 27 or iPadOS 27. Setup takes three steps.</p>
+            <p class="hero-actions">
+              <a class="btn btn-main" href="#settings">Set your iPhone once</a>
+              <a class="btn" href="#shortcuts">Add the shortcuts</a>
+            </p>
+          </div>
+        </div>
+
+        <aside class="window phone-code" aria-labelledby="code-heading">
+          <div class="window-titlebar">
+            <h2 class="window-title" id="code-heading">On your iPhone</h2>
+          </div>
+          <div class="window-body">
+            <img src="qr.svg" width="220" height="220" alt="QR code that opens this page">
+            <p>Point your iPhone's camera at this code, or open <span class="address">sanguine.vinspee.me/phone</span>.</p>
+          </div>
+        </aside>
+      </section>
+
+      <section id="settings" class="window" aria-labelledby="settings-heading">
+        <div class="window-titlebar">
+          <h2 class="window-title" id="settings-heading">1. Set your iPhone once</h2>
+        </div>
+        <div class="window-body">
+          <p class="prose">A shortcut can only turn these settings on and off. You choose how they look. Do Gray first: until then, the gray modes magnify the screen.</p>
+
+          <dl class="spec-list">
+            <div class="spec-row">
+              <dt>Gray: Zoom</dt>
+              <dd>
+                <p class="where">Settings › Accessibility › Zoom</p>
+                <ol class="steps">
+                  <li>Set Zoom Region to Full Screen Zoom, and Zoom Filter to Grayscale.</li>
+                  <li>Turn on Zoom. Tap the screen three times with three fingers. A menu opens.</li>
+                  <li>In that menu, drag the Zoom Level slider to its lowest end. Maximum Zoom Level in Settings is a different slider.</li>
+                  <li>The screen is now gray and not magnified. Turn off Zoom.</li>
+                </ol>
+              </dd>
+            </div>
+            <div class="spec-row">
+              <dt>Red: Color Filters</dt>
+              <dd>
+                <p class="where">Settings › Accessibility › Display &amp; Text Size › Color Filters</p>
+                <ol class="steps">
+                  <li>Turn on Color Filters and choose Color Tint.</li>
+                  <li>Drag Intensity to its highest end, and Hue to red.</li>
+                  <li>Turn off Color Filters.</li>
+                </ol>
+              </dd>
+            </div>
+            <div class="spec-row">
+              <dt>Warm: Night Shift</dt>
+              <dd>
+                <p class="where">Settings › Display &amp; Brightness › Night Shift</p>
+                <ol class="steps">
+                  <li>Turn off Scheduled, so that only the shortcuts start it.</li>
+                  <li>Drag Color Temperature to the warmth you want.</li>
+                </ol>
+              </dd>
+            </div>
+            <div class="spec-row">
+              <dt>Dim: Reduce White Point</dt>
+              <dd>
+                <p class="where">Settings › Accessibility › Display &amp; Text Size</p>
+                <ol class="steps">
+                  <li>Turn on Reduce White Point and drag its slider to the dimming you want.</li>
+                  <li>Turn off Reduce White Point.</li>
+                </ol>
+              </dd>
+            </div>
+          </dl>
+        </div>
+      </section>
+
+      <section id="shortcuts" class="window" aria-labelledby="shortcuts-heading">
+        <div class="window-titlebar">
+          <h2 class="window-title" id="shortcuts-heading">2. Add the shortcuts</h2>
+        </div>
+        <div class="window-body">
+          <p class="prose">Tap Add, then follow what iOS shows.</p>
+          <ol class="steps">
+            <li>If it shows Add Shortcut, tap it.</li>
+            <li>If it shows Set Up Shortcut, tap it, turn on Automation, then tap Add Shortcut.</li>
+            <li>If Add Shortcut does nothing, tap Skip Setup. Automation stays as you set it.</li>
+            <li>If Shortcuts opens with nothing to add, come back here and tap Add again.</li>
+          </ol>
+          <p class="prose">To add one a second time, delete the old one first. If you tap Replace instead, iOS can keep both.</p>
+          <noscript>
+            <p class="prose note-line">The Add buttons need JavaScript. A shortcut with a time has one file for each time zone, and the page picks yours.</p>
+          </noscript>
+
+          <h3 class="kit-heading">With a time</h3>
+          <ul class="kit-list" data-kit="timed"></ul>
+
+          <h3 class="kit-heading">By hand</h3>
+          <ul class="kit-list" data-kit="hand"></ul>
+
+          <h3 class="kit-heading">For apps you leave alone</h3>
+          <p class="prose">These two are optional. After Automation, tap Next to see the apps. They start with Photos and Camera. If you choose other apps, choose the same ones in both.</p>
+          <ul class="kit-list" data-kit="apps"></ul>
+
+          <h3 class="kit-heading">Run each one once</h3>
+          <p class="prose">A shortcut that you have never run can do nothing when its time comes or its app opens.</p>
+          <ol class="steps">
+            <li>In Shortcuts, tap each Sanguine shortcut, App opened before App closed. If iOS asks for permission, choose Always Allow.</li>
+            <li>End with the mode you want now.</li>
+            <li>Tap the back arrow at the top left, then Automation. The switch beside each Sanguine shortcut should be on.</li>
+          </ol>
+        </div>
+      </section>
+
+      <section id="true-color" class="window" aria-labelledby="true-color-heading">
+        <div class="window-titlebar">
+          <h2 class="window-title" id="true-color-heading">3. Give True color a button</h2>
+        </div>
+        <div class="window-body">
+          <p class="prose">Run Sanguine True color to turn the kit's settings off. Run it again to go back to your mode. Choose one of these ways to run it.</p>
+
+          <dl class="spec-list">
+            <div class="spec-row">
+              <dt>Back Tap</dt>
+              <dd>
+                <p class="where">Settings › Accessibility › Touch › Back Tap</p>
+                <p>Choose Double Tap or Triple Tap, then Sanguine True color. iPhone only.</p>
+              </dd>
+            </div>
+            <div class="spec-row">
+              <dt>Action button</dt>
+              <dd>
+                <p class="where">Settings › Action Button</p>
+                <p>Swipe to Shortcut, tap Choose a Shortcut, then Sanguine True color. iPhone 15 Pro and later models that have the button.</p>
+              </dd>
+            </div>
+            <div class="spec-row">
+              <dt>Control Center</dt>
+              <dd>
+                <p class="where">Control Center › Add a Control › Shortcut</p>
+                <p>Tap Choose, then Sanguine True color. It works on iPhone and iPad.</p>
+              </dd>
+            </div>
+          </dl>
+        </div>
+      </section>
+
+      <section id="comfort" class="window" aria-labelledby="comfort-heading">
+        <div class="window-titlebar">
+          <h2 class="window-title" id="comfort-heading">Comfort switches</h2>
+        </div>
+        <div class="window-body">
+          <p class="prose">The kit does not change these two. Turn them on by hand if you want them.</p>
+
+          <dl class="spec-list">
+            <div class="spec-row">
+              <dt>Limit Frame Rate</dt>
+              <dd>
+                <p class="where">Settings › Accessibility › Motion</p>
+                <p>Holds the display at 60 Hz or less on models with ProMotion. Scrolling looks less smooth.</p>
+              </dd>
+            </div>
+            <div class="spec-row">
+              <dt>Display Pulse Smoothing</dt>
+              <dd>
+                <p class="where">Settings › Accessibility › Display &amp; Text Size</p>
+                <p>Changes how the display dims at low brightness. Only some models have it.</p>
+              </dd>
+            </div>
+          </dl>
+        </div>
+      </section>
+
+      <section id="limits" class="window" aria-labelledby="limits-heading">
+        <div class="window-titlebar">
+          <h2 class="window-title" id="limits-heading">Limits</h2>
+        </div>
+        <div class="window-body">
+          <ul class="limits-list">
+            <li>A mode you run lasts until the next scheduled time. So does True color.</li>
+            <li>In a gray mode, a double tap with three fingers magnifies the screen. Do it again to go back.</li>
+            <li>Each mode turns off your own Zoom, Night Shift, Color Filters and Reduce White Point when it does not use them.</li>
+            <li>The shortcuts do not change the brightness.</li>
+            <li>After you travel to another time zone, check the three times in Shortcuts. If they moved, delete those three and add them again here.</li>
+            <li>If your iPhone restarts while one of the apps you leave alone is open, the modes stay off. Open that app and close it.</li>
+            <li>On another device with the same Apple Account, do step 1 again and turn on each automation there.</li>
+          </ul>
+          <p class="prose">To remove the kit, run Sanguine True color until your screen shows its own colors, then delete the eight shortcuts.</p>
+        </div>
+      </section>
+
+      <section id="files" class="window" aria-labelledby="files-heading">
+        <div class="window-titlebar">
+          <h2 class="window-title" id="files-heading">If an Add button does not open</h2>
+        </div>
+        <div class="window-body">
+          <p class="prose">Each Add button opens a copy on iCloud. These are the same shortcuts as files. Download one, then open it in the Files app.</p>
+          <ul class="kit-files" data-kit="files"></ul>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="footer-inner">
+        <p class="footer-main">Made by <a href="https://vinspee.me">vinspee.me</a>. Written in <a href="https://github.com/anomalyco/blood">Blood</a>. <a href="https://github.com/VinSpee/sanguine/blob/main/LICENSE">MIT license</a>.</p>
+        <p class="footer-links">
+          <span>Fonts:</span>
+          <a href="../fonts/pixelify-sans.OFL.txt">Pixelify Sans</a>
+          <span aria-hidden="true">&middot;</span>
+          <a href="../fonts/instrument-sans.OFL.txt">Instrument Sans</a>
+          <span aria-hidden="true">&middot;</span>
+          <a href="../fonts/dm-mono.OFL.txt">DM Mono</a>
+        </p>
+      </div>
+    </footer>
+  </div>
+
+  <script src="../kit/manifest.js"></script>
+  <script src="../kit.js"></script>
+  <!-- Keep last so an unresponsive counter never delays the Add buttons. -->
+  <script defer src="https://owlee.vinspee.me/data.js" data-site="pub_ovCKIt3C1tFmZ03NEMCe" data-domains="sanguine.vinspee.me" data-exclude-search="true" data-exclude-hash="true"></script>
+</body>
+</html>
