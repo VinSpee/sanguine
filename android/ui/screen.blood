@@ -96,7 +96,7 @@ pub fn parts(f: sanguine.phone.Facts, m: sanguine.Mode, gray: bool) -> str {
     if m is .TrueColor { return "Your own settings." }
     match if f.on() == m && f.note is .Some(n) { sanguine.phone.Look.Sets(n.want) } else { f.look(m) } {
         .NeedsRoot => "Needs root. Night Light cannot take away green."
-        .NeedsShizuku => "Needs Shizuku. Night Light cannot take away green."
+        .NeedsShizuku => "Needs Shizuku to run. Night Light cannot take away green."
         .NeedsNightLight => "Needs ${stage_needed(f)}."
         .Sets(want) => {
             let out: Vec<str> = []

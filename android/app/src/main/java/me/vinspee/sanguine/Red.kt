@@ -2,6 +2,7 @@ package me.vinspee.sanguine
 
 import android.content.ComponentName
 import android.content.ServiceConnection
+import android.content.pm.PackageManager.PERMISSION_GRANTED
 import android.os.DeadObjectException
 import android.os.Handler
 import android.os.IBinder
@@ -60,18 +61,20 @@ object Red {
 
     /** It waits, so not for the main thread. */
     fun isOn(): Boolean {
-        on = Shizuku.pingBinder() && (service?.pingBinder() == true || find())
+        on = try {
+            Shizuku.pingBinder() && Shizuku.checkSelfPermission() == PERMISSION_GRANTED && (service?.pingBinder() == true || find())
+        } catch (e: RuntimeException) {
+            Log.w("Sanguine", "Shizuku went away", e)
+            false
+        }
         return on
     }
 
     /** Shizuku's library keeps something for each of these questions that finds the red, so [isOn] asks only for a new one. */
-    private fun find(): Boolean = try {
+    private fun find(): Boolean {
         val there = Shizuku.peekUserService(args, connection) != -1
         if (there) came.await(END_MILLIS, TimeUnit.MILLISECONDS)
-        there
-    } catch (e: RuntimeException) {
-        Log.w("Sanguine", "Shizuku went away", e)
-        false
+        return there
     }
 
     fun show() = withShizuku {

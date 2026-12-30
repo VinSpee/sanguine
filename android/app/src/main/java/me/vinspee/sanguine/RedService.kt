@@ -1,6 +1,8 @@
 package me.vinspee.sanguine
 
 import android.annotation.TargetApi
+import android.content.Context
+import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.PorterDuff
@@ -10,6 +12,8 @@ import android.os.IBinder
 import android.os.SystemClock
 import android.view.SurfaceControl
 import java.io.File
+import kotlin.concurrent.thread
+import kotlin.system.exitProcess
 
 /**
  * Darkroom's red, over the whole screen. Shizuku runs this as Android's shell user, in a process of its own that
@@ -17,7 +21,7 @@ import java.io.File
  * there is nothing to turn on: the red is there just while this process runs.
  */
 @TargetApi(37)
-class RedService : IRed.Stub() {
+class RedService(private val context: Context) : IRed.Stub() {
     /** Android drops a shader when nobody holds this any more. */
     private val shader = checkNotNull(register(NAME)) { "Android does not run this shader" }
 
@@ -33,6 +37,21 @@ class RedService : IRed.Stub() {
         change.javaClass.getMethod("setLayerStack", SurfaceControl::class.java, Int::class.java).invoke(change, layer, 0)
         postProcess(change.javaClass).invoke(change, layer, shader, null, SAMPLE_BEHIND)
         change.setLayer(layer, Int.MAX_VALUE).setBuffer(layer, clear()).setScale(layer, SCALE, SCALE).setVisibility(layer, true).apply()
+        thread {
+            while (installed()) SystemClock.sleep(LOOK_MILLIS)
+            exitProcess(0)
+        }
+    }
+
+    /**
+     * Shizuku would end this process when the app is uninstalled, but it finds out by watching the app's folder, and
+     * Android 17 does not tell the shell user about that folder. Asking takes under 10 ms of processor time in 10 seconds.
+     */
+    private fun installed() = try {
+        context.packageManager.getPackageInfo(BuildConfig.APPLICATION_ID, 0)
+        true
+    } catch (e: PackageManager.NameNotFoundException) {
+        false
     }
 
     /** Without the shutdown hook, because the app asked for this. */
@@ -55,6 +74,7 @@ class RedService : IRed.Stub() {
 
     companion object {
         private const val NAME = "sanguine-darkroom"
+        private const val LOOK_MILLIS = 2000L
 
         /** The layer's own pixels, and how far they stretch: over 20,000 pixels each way, however the phone is turned. */
         private const val SIDE = 8
