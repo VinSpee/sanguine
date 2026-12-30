@@ -562,7 +562,10 @@ def schedule():
     # After a restart with the clock ahead, Android does not say which app is in front until that time comes.
     set_clock(int(time.time()))
     reboot()
-    until(lambda: state() == looks["Lamp"], f"after a restart at {sh('date +%R')} the look is Lamp", 60)
+    # An emulator takes its time zone from the computer again, so another look can be due.
+    hour = int(sh("date +%H"))
+    mode = "Newsprint" if 7 <= hour < 19 else "Lamp" if 19 <= hour < 22 else "Candle"
+    until(lambda: state() == looks[mode], f"after a restart at {sh('date +%R')} the look is {mode}", 60)
     until(lambda: alarms() == 2, "the restart has set the alarms again", 60)
     for at, mode in [("12:00:00", "Newsprint"), ("22:30:00", "Candle")]:
         set_clock(today(at))
