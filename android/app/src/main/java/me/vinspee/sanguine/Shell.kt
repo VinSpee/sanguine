@@ -2,20 +2,23 @@ package me.vinspee.sanguine
 
 import android.app.Activity
 import android.content.ActivityNotFoundException
-import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import android.content.ServiceConnection
 import android.content.pm.PackageManager
 import android.content.pm.PackageManager.PERMISSION_GRANTED
 import android.net.Uri
+import android.os.Binder
 import android.os.Bundle
 import android.os.IBinder
+import android.os.IBinder.FIRST_CALL_TRANSACTION
+import android.os.Parcel
 import android.os.Process
 import android.os.SystemClock
 import android.util.Log
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import moe.shizuku.server.IRemoteProcess
+import moe.shizuku.server.IShizukuService
 import rikka.shizuku.Shizuku
 import rikka.shizuku.ShizukuProvider
 
@@ -24,10 +27,10 @@ object Shell {
     /** The names are those of `Shizuku` in `core/phone_app.blood`. */
     enum class State { Unavailable, Missing, Stopped, Unasked, Denied, Ready }
 
-    private val args = Shizuku.UserServiceArgs(ComponentName(BuildConfig.APPLICATION_ID, ShellService::class.java.name))
-        .daemon(false).processNameSuffix("shell").version(BuildConfig.VERSION_CODE)
-
     @Volatile private var service: IShell? = null
+
+    /** The process that [service] is in. Shizuku could end it once nobody holds this. */
+    private var process: IRemoteProcess? = null
 
     /** The Shizuku that was last asked for the service, when, and what opens when the service comes. */
     private var asked: IBinder? = null
@@ -41,18 +44,6 @@ object Shell {
 
     /** Shizuku sends itself to a new process of this app, a moment after the start. Until then it looks stopped. */
     private val came = CountDownLatch(1)
-
-    private val connection = object : ServiceConnection {
-        override fun onServiceConnected(name: ComponentName, binder: IBinder) {
-            service = IShell.Stub.asInterface(binder)
-            bound.countDown()
-            if (late) wake()
-        }
-
-        override fun onServiceDisconnected(name: ComponentName) {
-            service = null
-        }
-    }
 
     /** Whether the phone has Shizuku. */
     private fun installed(context: Context) = try {
@@ -90,11 +81,11 @@ object Shell {
         }
         val state = state(context)
         if (state != State.Ready) return state to null
-        val shell = service?.takeIf { it.asBinder().pingBinder() } ?: bind()
+        val shell = service?.takeIf { it.asBinder().pingBinder() } ?: start(context)
         return if (shell == null) State.Stopped to null else state to shell
     }
 
-    private fun bind(): IShell? {
+    private fun start(context: Context): IShell? {
         service = null
         val shizuku = Shizuku.getBinder()
         val again = shizuku == asked && bound.count == 1L
@@ -106,9 +97,9 @@ object Shell {
         asked = shizuku
         askedAt = SystemClock.elapsedRealtime()
         try {
-            Shizuku.bindUserService(args, connection)
-        } catch (e: RuntimeException) {
-            Log.w("Sanguine", "Shizuku went away", e)
+            process = IShizukuService.Stub.asInterface(shizuku).newProcess(Helper.command(context.packageCodePath, Helper.SHELL), null, null)
+        } catch (e: Exception) {
+            Log.w("Sanguine", "Shizuku does not start the service", e)
             asked = null
             return null
         }
@@ -116,9 +107,30 @@ object Shell {
         return service
     }
 
+    /**
+     * Shizuku sends itself to the apps that it finds when it starts. On Android 17 it finds none
+     * (https://github.com/RikkaApps/Shizuku/issues/2180), so an app that ran by then would not hear of it. But Shizuku's
+     * own app passes it on to anyone who asks like this, for its command line.
+     */
+    fun find(context: Context) {
+        if (Shizuku.pingBinder() || !installed(context)) return
+        val answer = object : Binder() {
+            override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean {
+                if (code != FIRST_CALL_TRANSACTION) return super.onTransact(code, data, reply, flags)
+                data.readStrongBinder()?.let { Shizuku.onBinderReceived(it, BuildConfig.APPLICATION_ID) }
+                return true
+            }
+        }
+        val question = Intent("rikka.shizuku.intent.action.REQUEST_BINDER").setPackage(ShizukuProvider.MANAGER_APPLICATION_ID)
+            .addFlags(Intent.FLAG_RECEIVER_FOREGROUND).putExtra("data", Bundle().apply { putBinder("binder", answer) })
+        context.sendBroadcast(question)
+    }
+
     /** The person's next step with Shizuku. Its own question answers with a wake. */
     fun next(activity: Activity) {
-        val intent = when (state(activity)) {
+        // Without its service, the screen offers to open Shizuku however ready that is.
+        val state = state(activity).let { if (it == State.Ready && service == null) State.Stopped else it }
+        val intent = when (state) {
             State.Missing -> Intent(Intent.ACTION_VIEW, Uri.parse("https://shizuku.rikka.app/download/"))
             State.Stopped, State.Denied -> activity.packageManager.getLaunchIntentForPackage(ShizukuProvider.MANAGER_APPLICATION_ID)
             State.Unasked -> return Shizuku.requestPermission(0)
@@ -137,8 +149,8 @@ object Shell {
     /** What the process of the red calls [Provider] with when Shizuku has stopped. */
     const val RED_ENDED = "red-ended"
 
-    /** Shizuku gives up on a service that has not come after 30 seconds, and starts it again only when asked. */
-    private const val START_MILLIS = 31_000L
+    /** A service that has not come by then never will. */
+    private const val START_MILLIS = 30_000L
 
     /**
      * Shizuku calls this in every app that knows it, when it starts and when the app does. A restart forgets
@@ -159,9 +171,18 @@ object Shell {
         }
 
         override fun call(method: String, arg: String?, extras: Bundle?): Bundle? {
-            if (method != RED_ENDED) return super.call(method, arg, extras)
-            came.countDown()
-            wake()
+            when (method) {
+                Helper.SHELL -> {
+                    service = IShell.Stub.asInterface(checkNotNull(extras).getBinder(Helper.SHELL))
+                    bound.countDown()
+                    if (late) wake()
+                }
+                RED_ENDED -> {
+                    came.countDown()
+                    wake()
+                }
+                else -> return super.call(method, arg, extras)
+            }
             return null
         }
     }

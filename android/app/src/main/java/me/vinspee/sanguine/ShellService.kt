@@ -2,15 +2,15 @@ package me.vinspee.sanguine
 
 import android.Manifest.permission.WRITE_SECURE_SETTINGS
 import android.os.IBinder
-import kotlin.system.exitProcess
 
 /**
- * Runs as Android's shell user, in a process of its own that Shizuku starts, and ends with the app's.
+ * Runs as Android's shell user, in a process of its own that ends with the app's and with [shizuku], the process that
+ * started it.
  *
  * Every failure leaves here as an `IllegalStateException`. Android carries only a few kinds back to the
  * app, and a call that throws another one looks there like a call that went well.
  */
-class ShellService : IShell.Stub() {
+class ShellService(private val shizuku: Int) : IShell.Stub() {
     override fun grant() {
         run("pm", "grant", "--user", "0", BuildConfig.APPLICATION_ID, WRITE_SECURE_SETTINGS)
     }
@@ -47,9 +47,15 @@ class ShellService : IShell.Stub() {
             .filter { "refresh_rate" in it }
             .toTypedArray()
 
-    override fun canShowRed() = RedService.works()
+    override fun canShowRed() = RedProcess.works()
 
-    override fun destroy() = exitProcess(0)
+    override fun isRed() = RedProcess.isOn()
+
+    override fun showRed() = orFail("the red") { RedProcess.show(shizuku) }
+
+    override fun hideRed() = orFail("no red") { RedProcess.hide() }
+
+    override fun awaitRedEnd() = RedProcess.awaitEnd()
 
     private fun run(vararg command: String): String = orFail(command.joinToString(" ")) {
         val process = ProcessBuilder(*command).redirectErrorStream(true).start()

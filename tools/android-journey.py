@@ -1119,6 +1119,9 @@ def shizuku_setup():
     open_app()
     until(lambda: find("Open Shizuku"), "without the permission, the app says to open Shizuku")
     shizuku(True)
+    if darkroom != "root":  # As in `shizuku_darkroom`: Shizuku tells an app that comes to the front.
+        close_app()
+        open_app()
     until(lambda: find("Use Shizuku"), "once Shizuku runs, the app sees it by itself")
     let_shizuku("Deny")
     until(lambda: find("Use Shizuku"), "after Deny, the app says that Shizuku asks first")
@@ -1135,8 +1138,6 @@ def shizuku_setup():
         kill()
         check(drawn(), "a cold start is ready within three seconds")
         show("Gray for single apps")
-    if not rooted:
-        return print("  not checked without root: a phone that starts Sanguine's own service slowly")
     close_app()
     kill()
     # The brackets keep the shell that runs this line from finding itself.
@@ -1146,8 +1147,11 @@ def shizuku_setup():
         check(not drawn(f"(until {service}; do :; done; kill -STOP $({service})) >/dev/null & "), "without the service the page is still empty then, so that check can see a slow start")
         until(lambda: find("Newsprint"), "the app goes on without a service that takes over five seconds", 15)
         show("Open Shizuku")
+        tap("Open Shizuku")
+        until(lambda: SHIZUKU in sh("dumpsys activity activities | grep topResumedActivity"), "that button opens Shizuku, also when Shizuku runs and only the service is missing")
     finally:
         sh(f"kill -CONT $({service}); true")
+    open_app()
     show("Gray for single apps")
     check(True, "once the service comes, the app uses it by itself")
 
@@ -1635,6 +1639,9 @@ def shizuku_darkroom():
     check(not red() and brightest() == WHITE, "True color ends the red")
     pick("Darkroom")
     until(red, "Darkroom is on again")
+    earlier = red()
+    adb("install", "-r", str(APK))
+    until(lambda: red() not in ("", earlier), "an update of the app starts the red again", 20)
     adb("uninstall", APP)
     until(lambda: not red(), "the red ends when you uninstall the app")
 

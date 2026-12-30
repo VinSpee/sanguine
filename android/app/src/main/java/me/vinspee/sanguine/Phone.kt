@@ -128,7 +128,7 @@ class Phone(private val context: Context) {
             in HIDDEN -> return setHidden(KEYS[key], checkNotNull(value))
             LEVEL -> return setScreen(value)
             in RATES -> return setRate(KEYS[key], value)
-            RED -> return orGone { if (value == null) Red.hide() else Red.show() }
+            RED -> return shell { if (value == null) Red.hide(it) else Red.show(it) }
         }
         val before = read(TURNED)
         val old = read(KEYS[key])
@@ -168,13 +168,8 @@ class Phone(private val context: Context) {
 
     private fun shell(ask: (IShell) -> Unit) {
         val shell = shizuku.second ?: throw DeadObjectException()
-        orGone { ask(shell) }
-    }
-
-    /** Runs [ask], and takes Shizuku for gone when it does not come back from it. */
-    private fun orGone(ask: () -> Unit) {
         try {
-            ask()
+            ask(shell)
         } catch (e: DeadObjectException) {
             shizuku = Shell.State.Stopped to null
             throw e
@@ -227,7 +222,12 @@ class Phone(private val context: Context) {
 
     /** The next process of this app reads from the file whether to wait for Shizuku. */
     private fun isRed(): Boolean {
-        val on = Red.isOn()
+        var on = false
+        try {
+            if (shizuku.second != null) shell { on = Red.isOn(it) }
+        } catch (e: DeadObjectException) {
+            Log.w("Sanguine", "Shizuku stopped, and the red with it", e)
+        }
         val file = sinceStart()
         if (on != file.optBoolean(RED)) replace(levels, file.put(RED, on).toString())
         return on
