@@ -96,6 +96,7 @@ pub fn parts(f: sanguine.phone.Facts, m: sanguine.Mode, gray: bool) -> str {
     if m is .TrueColor { return "Your own settings." }
     match if f.on() == m && f.note is .Some(n) { sanguine.phone.Look.Sets(n.want) } else { f.look(m) } {
         .NeedsRoot => "Needs root. Night Light cannot take away green."
+        .NeedsShizuku => "Needs Shizuku. Night Light cannot take away green."
         .NeedsNightLight => "Needs ${stage_needed(f)}."
         .Sets(want) => {
             let out: Vec<str> = []
@@ -109,6 +110,7 @@ pub fn parts(f: sanguine.phone.Facts, m: sanguine.Mode, gray: bool) -> str {
                     .DarkTheme => "dark theme"
                     .GrayLevel => if want[sanguine.phone.Key.Level.index()] is .Some(l) { "Gray at ${100 - l} percent" } else { s.name() }
                     .Steady => s.name()
+                    .Red => "Red from Shizuku"
                 })
             }
             if out.len() == 0 { "" } else { "${std.text.join(out, ", ")}." }
@@ -138,6 +140,7 @@ pub fn adds(f: sanguine.phone.Facts) -> str {
     let out: Vec<str> = []
     if f.phone.fixed && !f.prefs.root { out.push("gives each look its own warmth") }
     if f.stages.level && !f.prefs.root { out.push("sets any gray level") }
+    if f.stages.red && !f.prefs.root { out.push("shows Darkroom") }
     if f.stages.tone { out.push("makes single apps gray") }
     if !(f.rates.hold() is .Slow) { out.push("holds the screen at 60 Hz") }
     list(move out)
@@ -161,6 +164,7 @@ pub fn missing(f: sanguine.phone.Facts) -> str {
 /// What was refused, or an empty text.
 priv fn refusal(f: sanguine.phone.Facts) -> str {
     if f.shut_out() { return "Sanguine has no root access. Allow it in your root manager, then try again." }
+    if f.refused == .Some(.Red) { return "The red of Darkroom did not come on. Start Shizuku again, then pick a mode again." }
     if f.refused is .Some(_) { "Android refused the last change. Check the permission, then pick a mode again." } else { "" }
 }
 
@@ -503,7 +507,7 @@ priv fn looks(s: Screen, f: sanguine.phone.Facts, mut v: ui.View<Msg>) {
     let gap = missing(f)
     v.col("modes", group()) { mut v =>
         for m in sanguine.MODES {
-            let sets = m == f.on() && !(m is .TrueColor) && f.levels()
+            let sets = m == f.on() && sanguine.phone.takes_gray(m) && f.levels()
             row(s, f, mut v, m, !sets)
             if sets { level(s, mut v, "level", 0, "", f.prefs.gray(m)) }
         }
@@ -518,7 +522,8 @@ priv fn looks(s: Screen, f: sanguine.phone.Facts, mut v: ui.View<Msg>) {
     // A phone without root sees nothing about it.
     if f.su && !f.prefs.root {
         v.col("root", group()) { mut v =>
-            words(s, mut v, "new", "This phone has root. With it, Sanguine shows each mode's exact colors, and Darkroom.", 16.0, BODY, c.ink)
+            let more = if f.stages.red { "" } else { ", and Darkroom" }
+            words(s, mut v, "new", "This phone has root. With it, Sanguine shows each mode's exact colors$more.", 16.0, BODY, c.ink)
             button(s, mut v, "use", "Use root", false, .Root(true))
         }
     }

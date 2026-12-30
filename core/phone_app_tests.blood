@@ -15,7 +15,9 @@
 /// pick nor brings an ended one back". From the ask for Shizuku: "offer any gray level, per app and for the
 /// whole screen", "everything falls back to tier 1 when Shizuku is not running", and "a phone whose refresh keys
 /// differ shows the 60 Hz switch as unavailable". A report from a phone without color modes, where a warmth that the
-/// app wrote never showed: only Shizuku changes it there. And for root, the ask for the root tier, "on a
+/// app wrote never showed: only Shizuku changes it there. From the ask for Darkroom through Shizuku: offered
+/// "only where the hidden calls exist", "the red ends when the helper ends or Shizuku stops", and a step of the
+/// schedule is "skipped with the reason shown when Shizuku is not running". And for root, the ask for the root tier, "on a
 /// rooted phone that grants su": without a yes from the root manager, no look is made with root, and by the
 /// README the app "changes nothing".
 namespace sanguine.phone.app_tests
@@ -24,7 +26,7 @@ namespace sanguine.phone.app_tests
 priv struct Case {
     phone: sanguine.phone.Phone
     /// The hidden settings that this run wrote.
-    sent: [Option<i32>; 14]
+    sent: [Option<i32>; 15]
     /// The gray level that Sanguine asked for since the last restart. The phone's own is in `phone`.
     asked: Option<i32>
     note: Option<sanguine.phone.Note>
@@ -33,13 +35,13 @@ priv struct Case {
     asking: bool
     /// `sanguine.phone.Prefs`, with `picks` only as whether the note is from before the last pick.
     pick: sanguine.Mode
-    proven: [bool; 7]
+    proven: [bool; 8]
     chosen: Option<sanguine.Pick>
     asks: bool
     follow: bool
     slots: [Option<sanguine.Slot>; 4]
     place: Option<sanguine.Place>
-    theirs: [bool; 14]
+    theirs: [bool; 15]
     grays: [Option<sanguine.phone.Gray>; 6]
     steady: bool
     tone: Option<u8>
@@ -57,6 +59,8 @@ priv struct Case {
     /// What Sanguine asked for the single app since the last restart, and what that app has.
     toned: i32
     tint: i32
+    /// A run stopped while Shizuku was starting the process that holds the red, so it still comes up.
+    coming: bool
     /// The place in `CLOCK`, and the start of its day.
     hour: u64
     day: i64
@@ -66,7 +70,7 @@ priv struct Case {
     // What should be so, as this test keeps it.
 
     /// The stages of every look the person kept.
-    kept: [bool; 7]
+    kept: [bool; 8]
     /// The mode the person picked, until a run sees that a step has ended it.
     by_hand: Option<sanguine.Mode>
     /// The schedule that the person made, and which of its steps have started since the pick.
@@ -83,7 +87,7 @@ priv struct Case {
     hold: bool
     tinted: Option<u8>
     /// The settings that something else changed while they were as the look has them, since the last pick.
-    lost: [bool; 14]
+    lost: [bool; 15]
     /// A look with other numbers was begun in a run that has no yes from the root manager, or a run went back to
     /// the root manager after a no.
     forced: bool
@@ -96,13 +100,15 @@ priv struct Case {
 /// comes with it, because an alarm can be late. `Front` is another app in front. `Cut` is a stop in the
 /// middle of a gray level for the single app, just before Android took it or just after. `Restart` is one of
 /// the phone, which loses the compositor's numbers too. `Shut` is the root manager letting the app in no more.
+/// `Fall` is the end of the process that holds the red. `Late` is a stop while that process is starting, and
+/// with `Rise` it is up.
 @derive(Copy, Eq, Hash, Ord, Show)
 priv enum Event {
     Show(sanguine.Mode), Keep, Tap, Follow, Step, Gone, Stop, Later, Earlier, Front
     Change { key: sanguine.phone.Key, to: Option<i32> }
     Gray(u8), Steady(bool), Tone(Option<u8>), Shizuku, Restart
     Cut { taken: bool }
-    Root(bool), Count(sanguine.Counts), Shut
+    Root(bool), Count(sanguine.Counts), Shut, Fall, Late, Rise
     Add, Edit { slot: u64, change: sanguine.Edit }, Place(Option<sanguine.Place>)
 }
 
@@ -130,11 +136,12 @@ priv struct Trial {
     night: bool
     dim: bool
     level: bool = false
+    red: bool = false
     other: bool = false
     granted: bool = true
     fixed: bool = false
     apps: bool = false
-    kept: [bool; 7] = [false; 7]
+    kept: [bool; 8] = [false; 8]
     follow: bool = false
     calm: bool = false
     steps: Vec<sanguine.Slot> = first_steps()
@@ -154,6 +161,7 @@ priv fn stages(m: Trial) -> sanguine.phone.Stages {
         balance: m.night
         level: m.level
         tone: true
+        red: m.red
     }
 }
 
@@ -211,7 +219,7 @@ priv fn four(slots: [sanguine.Slot]) -> [Option<sanguine.Slot>; 4] {
 }
 
 priv fn place(s: sanguine.phone.Stage) -> u64 {
-    match s { .Gray => 0, .NightLight => 1, .ExtraDim => 2, .DarkTheme => 3, .GrayLevel => 4, .Steady => 5, .Exact => 6 }
+    match s { .Gray => 0, .NightLight => 1, .ExtraDim => 2, .DarkTheme => 3, .GrayLevel => 4, .Steady => 5, .Exact => 6, .Red => 7 }
 }
 
 /// The numbers of the look that is on.
@@ -292,6 +300,7 @@ priv fn turn(m: Trial, mut c: Case) -> bool {
                     c.phone.values[key.index()] = if to == .Some(sanguine.phone.KEPT) { m.start.get(key) } else { to }
                     if key.hidden() { c.sent[key.index()] = to }
                     if key is .Level { c.asked = to }
+                    if key is .Red { c.coming = false }
                     if key is .Warmth && to is .Some(_) { c.phone.shown = .None }
                     if key is .Theme { c.phone.stale = true }
                     if key is .Night { c.phone.turned = .Some(-1) }
@@ -339,6 +348,8 @@ priv fn turn(m: Trial, mut c: Case) -> bool {
         _ => {}
     }
     if !(before.ask is .Step) && c.rooted != .Some(false) { took(m, before, mut c) }
+    // The red ended with Shizuku, and with it what the question is about.
+    if before.asking && !c.asking && order is .Save(_) && !before.phone.shell && tried(before) == .Some(.Darkroom) && before.ask is .Step { nobody_answered(mut c) }
     true
 }
 
@@ -376,7 +387,7 @@ priv fn took(m: Trial, before: Case, mut c: Case) {
             }
         }
         .Gray(to) => {
-            if tried(before) is .None && !(on is .TrueColor) && !before.root && before.gray[on.index()] != to {
+            if tried(before) is .None && !(on is .TrueColor | .Darkroom) && !before.root && before.gray[on.index()] != to {
                 c.stood[on.index()] = sure(c, on)
                 c.gray[on.index()] = to
                 part(m, mut c, on, [.GrayKind, .Gray, .Level])
@@ -401,6 +412,12 @@ priv fn took(m: Trial, before: Case, mut c: Case) {
     }
 }
 
+/// Shizuku ends the processes that it started when it ends itself.
+priv fn fall(mut c: Case) {
+    c.phone.values[sanguine.phone.Key.Red.index()] = .None
+    c.coming = false
+}
+
 priv fn rests(m: Trial, c: Case) -> bool { sanguine.phone.serve(ask_of(c), facts(m, c)) is .Rest | .Open(_) }
 
 /// Goes on to the end of the run.
@@ -417,7 +434,7 @@ priv fn left_by(m: Trial, c0: Case, ask: Event, shut: bool) -> (Case, Option<i32
     begin(mut c, .Step)
     let sent = numbers(c)
     if c.note is .Some(n) {
-        c.note = .Some(sanguine.phone.Note { flip: .Done, want: sanguine.phone.UNSET, held: [Option<sanguine.phone.Held>.None; 14], ..n })
+        c.note = .Some(sanguine.phone.Note { flip: .Done, want: sanguine.phone.UNSET, held: [Option<sanguine.phone.Held>.None; 15], ..n })
     }
     (Case { shut: c0.shut, ..c }, sent)
 }
@@ -446,19 +463,19 @@ priv fn look(m: Trial, c: Case, mode: sanguine.Mode, gray: u8, shell: bool) -> s
     if c.root { return .Sets(stages(m).exact(mode, c.counts ?? .Values)) }
     let stuck: Option<i32> = if m.fixed && !shell { .Some(c.phone.get(.Warmth) ?? 2850) } else { .None }
     let level = m.level && (shell || c.phone.get(.Level) == .Some(100 - gray.to_i32()))
-    stages(m).look(mode, gray, level, stuck)
+    stages(m).look(mode, gray, level, stuck, shell)
 }
 
 /// Whether the phone can show something of `mode` now, or give it gray. 60 Hz alone is no look.
 priv fn shows(m: Trial, c: Case, mode: sanguine.Mode) -> bool {
-    if m.level && c.phone.shell { return look(m, c, mode, 0, false) is .Sets(_) }
+    if m.level && c.phone.shell { return look(m, c, mode, 0, true) is .Sets(_) }
     [s for s in sanguine.phone.stages_of(sets(m, c, mode, sure(c, mode), c.phone.shell)) if !(s is .Steady)].len() > 0
 }
 
 /// What `mode` sets with `gray` percent of gray, with Shizuku or without it. A look has a gray level where
 /// Shizuku can set it, and where it is still there from before, and none when it is made with root. A look that
 /// the phone cannot show sets nothing, 60 Hz included.
-priv fn sets(m: Trial, c: Case, mode: sanguine.Mode, gray: u8, shell: bool) -> [Option<i32>; 14] {
+priv fn sets(m: Trial, c: Case, mode: sanguine.Mode, gray: u8, shell: bool) -> [Option<i32>; 15] {
     let .Sets(want) = look(m, c, mode, gray, shell) else { return sanguine.phone.UNSET }
     if shell && c.hold && !m.other && !(mode is .TrueColor) {
         want[sanguine.phone.Key.Peak.index()] = .Some(sanguine.phone.SIXTY)
@@ -603,7 +620,7 @@ priv fn by_hand(m: Trial, mut c: Case, mode: sanguine.Mode) {
 /// A new pick, which ends the question before it and takes back what something else changed.
 priv fn anew(m: Trial, mut c: Case, mode: sanguine.Mode) {
     drop_open(mut c)
-    c.lost = [false; 14]
+    c.lost = [false; 15]
     by_hand(m, mut c, mode)
 }
 
@@ -658,13 +675,13 @@ impl verify.Model<Case, Event> for Trial {
         let phone = sanguine.phone.Phone { fixed: m.fixed, usual, ..m.start }
         out.push(Case {
             phone, sent: sanguine.phone.UNSET, asked: .None, note: .None, granted: m.granted, asking: false
-            pick: .Lamp, proven: m.kept, chosen: .None, asks: false, follow: m.follow, theirs: [false; 14]
+            pick: .Lamp, proven: m.kept, chosen: .None, asks: false, follow: m.follow, theirs: [false; 15]
             slots: four(m.steps), place: .None, steps: four(m.steps), started: [false; 4], spot: .None, edits: m.edits
             grays: [Option<sanguine.phone.Gray>.None; 6], steady: false, tone: .None, root: false, counts: .None
-            ask: .Step, rooted: .None, refused: false, table: .None, shut: false, toned: 0, tint: 0
+            ask: .Step, rooted: .None, refused: false, table: .None, shut: false, toned: 0, tint: 0, coming: false
             hour: 0, day: 0, front: false
             kept: m.kept, by_hand: .None, open: .None, gray, stood: gray, hold: false, tinted: .None
-            lost: [false; 14], forced: false, changed: .None
+            lost: [false; 15], forced: false, changed: .None
         })
     }
 
@@ -717,11 +734,29 @@ impl verify.Model<Case, Event> for Trial {
                 c.hour = (c.hour + 2) % 3
             }
             .Front => { c.front = !c.front }
-            .Shizuku => { c.phone.shell = !c.phone.shell }
+            .Shizuku => {
+                c.phone.shell = !c.phone.shell
+                fall(mut c)
+            }
+            .Fall => {
+                if c.phone.get(.Red) is .None { return .None }
+                fall(mut c)
+            }
+            .Late => {
+                let .Do { step: .Set { key: .Red, to: .Some(_) }, .. } = sanguine.phone.serve(ask_of(c), facts(m, c)) else { return .None }
+                begin(mut c, .Step)
+                c.coming = true
+            }
+            .Rise => {
+                if !c.coming { return .None }
+                c.coming = false
+                c.phone.values[sanguine.phone.Key.Red.index()] = .Some(1)
+            }
             .Restart => {
                 begin(mut c, .Step)
                 c.table = .None
                 c.phone.shell = false
+                fall(mut c)
                 c.phone.values[sanguine.phone.Key.Level.index()] = .None
                 c.asked = .None
                 c.toned = 0
@@ -768,7 +803,7 @@ impl verify.Model<Case, Event> for Trial {
     /// The end of a run is a state of its own, so its rules are checked only where a run rests. `explore` sees
     /// that every run gets there.
     fn check(m: Self, c: Case, mut out: Vec<verify.FailureId>) {
-        let lacks = [(sanguine.phone.Key.Warmth, m.night), (.Night, m.night), (.DimLevel, m.dim), (.Dim, m.dim), (.Balance, m.night), (.Level, m.level), (.Peak, !m.other), (.Low, !m.other)]
+        let lacks = [(sanguine.phone.Key.Warmth, m.night), (.Night, m.night), (.DimLevel, m.dim), (.Dim, m.dim), (.Balance, m.night), (.Level, m.level), (.Red, m.red), (.Peak, !m.other), (.Low, !m.other)]
         for (k, has) in lacks {
             if !has && c.phone.get(k) != m.start.get(k) { out.push(verify.FailureId.invariant("question", .Custom("writes a stage the phone lacks"))) }
         }
@@ -797,8 +832,12 @@ impl verify.Model<Case, Event> for Trial {
         if c.slots != c.steps || c.place != c.spot { out.push(verify.FailureId.invariant("choice", .Custom("not the schedule you made"))) }
         if f.alarm() != alarm_at(m, c) { out.push(verify.FailureId.invariant("choice", .Custom("the alarm is not at the next step"))) }
         if numbers(c) is .None && !(c.table is .None) { out.push(verify.FailureId.invariant("question", .Custom("numbers stay after their look"))) }
+        if c.asking && !c.phone.shell && f.on() is .Darkroom && numbers(c) is .None { out.push(verify.FailureId.invariant("question", .Custom("asks about a red that is gone"))) }
         if c.asking { return }
         let on = f.on()
+        // Until root has said yes to the numbers, the red stays with its look.
+        let red = c.phone.get(.Red) is .Some(_)
+        if red != (on is .Darkroom && numbers(c) is .None) && !(red && on is .Darkroom && c.shut) { out.push(verify.FailureId.invariant("look", .Custom("the red is not there just while Darkroom is on"))) }
         // Without root, the look that was on can stay longer than it should.
         if !c.shut {
             let mode = expected(m, c)
@@ -824,7 +863,7 @@ impl verify.Model<Case, Event> for Trial {
         if c.lost[sanguine.phone.Key.Gray.index()] { want[sanguine.phone.Key.Level.index()] = .None }
         for k in sanguine.phone.KEYS {
             let i = k.index()
-            if k is .Numbers { continue }
+            if k is .Numbers | .Red { continue }
             let right = if want[i] is .Some(_) && !c.lost[i] { want[i] } else { yours.values[i] }
             let later = lent(m, k) && !c.phone.shell && c.note is .Some(n) && n.held[i] is .Some(_)
             if c.phone.values[i] != right && !later {
@@ -861,7 +900,7 @@ priv fn explore(move m: Trial) needs { std.test.Asserts } {
 priv const FRESH: sanguine.phone.Phone = sanguine.phone.Phone { values: sanguine.phone.UNSET, turned: .None, stale: false, usual: .Some(2850) }
 
 /// The stages that a phone uses without Shizuku.
-priv const FIRST: [bool; 7] = [true, true, true, true, false, false, false]
+priv const FIRST: [bool; 8] = [true, true, true, true, false, false, false, false]
 
 /// The warmth that the person set, on a phone without color modes, and the coolest one there.
 priv const OWN: i32 = 3000
@@ -892,7 +931,7 @@ test "a look nobody kept goes back, and no missing stage is written, without Nig
 }
 
 test "a look nobody kept goes back, and no missing stage is written, without Extra dim" {
-    explore(Trial { events: [Event.Show(.TrueColor), .Show(.Dusk), .Show(.Candle), .Show(.Darkroom), .Tap], night: true, dim: false })
+    explore(Trial { events: [Event.Show(.TrueColor), .Show(.Dusk), .Show(.Candle), .Show(.Darkroom), .Tap, .Shizuku], night: true, dim: false })
 }
 
 test "a look nobody kept goes back, and no missing stage is written, without Night Light" {
@@ -964,7 +1003,7 @@ test "the schedule keeps its looks while Shizuku comes and goes and after a rest
 }
 
 test "the schedule forgets a gray that you did not keep" {
-    explore(Trial { events: [Event.Later, .Gray(80), .Shizuku], night: false, dim: false, level: true, kept: [true, true, true, false, false, false, false], follow: true })
+    explore(Trial { events: [Event.Later, .Gray(80), .Shizuku], night: false, dim: false, level: true, kept: [true, true, true, false, false, false, false, false], follow: true })
 }
 
 test "an app left alone is in true color with Shizuku too, and the look comes back as you kept it" {
@@ -976,7 +1015,7 @@ test "Shizuku brings back no gray that something else took away, before the next
     gray.values[sanguine.phone.Key.GrayKind.index()] = .Some(0)
     gray.values[sanguine.phone.Key.Gray.index()] = .Some(1)
     for start in [FRESH, gray] {
-        explore(Trial { events: also(changes([sanguine.phone.Key.Gray, .Peak]), [Event.Show(.Newsprint), .Gray(80), .Steady(true), .Shizuku]), night: false, dim: false, level: true, kept: [true; 7], start })
+        explore(Trial { events: also(changes([sanguine.phone.Key.Gray, .Peak]), [Event.Show(.Newsprint), .Gray(80), .Steady(true), .Shizuku]), night: false, dim: false, level: true, kept: [true; 8], start })
     }
 }
 
@@ -993,7 +1032,7 @@ test "without color modes, a look has its own warmth with Shizuku, and yours wit
 }
 
 test "without color modes, Shizuku takes no look off the schedule" {
-    explore(Trial { events: [Event.Show(.TrueColor), .Later, .Shizuku, .Restart], night: true, dim: false, fixed: true, start: yours(), kept: [true, false, true, true, false, false, false], follow: true })
+    explore(Trial { events: [Event.Show(.TrueColor), .Later, .Shizuku, .Restart], night: true, dim: false, fixed: true, start: yours(), kept: [true, false, true, true, false, false, false, false], follow: true })
 }
 
 // Nobody ever set a warmth here, so the phone shows Android's own 2850 K, and a write of even that shows.
@@ -1027,12 +1066,16 @@ priv fn dark() -> Vec<sanguine.Slot> {
 }
 
 test "a step whose look takes root runs while there is root, and otherwise the step before it goes on" {
-    explore(Trial { events: [Event.Show(.TrueColor), .Tap, .Follow, .Later, .Root(true), .Root(false), .Restart, .Shut], night: false, dim: false, kept: [true; 7], calm: true, steps: dark() })
+    explore(Trial { events: [Event.Show(.TrueColor), .Tap, .Follow, .Later, .Root(true), .Root(false), .Restart, .Shut], night: false, dim: false, kept: [true; 8], calm: true, steps: dark() })
+}
+
+test "a step with Darkroom has its red while Shizuku runs, and otherwise the step before it goes on" {
+    explore(Trial { events: [Event.Show(.TrueColor), .Tap, .Follow, .Later, .Shizuku, .Restart, .Fall, .Late, .Rise], night: false, dim: false, red: true, kept: [true; 8], steps: dark() })
 }
 
 test "a step whose look takes Shizuku runs while there is Shizuku, and otherwise the step before it goes on" {
     let steps: Vec<sanguine.Slot> = [sanguine.Slot { minute: 420, mode: .Newsprint }, sanguine.Slot { minute: 1140, mode: .Dusk }]
-    explore(Trial { events: [Event.Show(.TrueColor), .Show(.Newsprint), .Tap, .Follow, .Later, .Shizuku, .Restart], night: false, dim: false, level: true, kept: [true; 7], steps })
+    explore(Trial { events: [Event.Show(.TrueColor), .Show(.Newsprint), .Tap, .Follow, .Later, .Shizuku, .Restart], night: false, dim: false, level: true, kept: [true; 8], steps })
 }
 
 test "a step that follows the sun starts with it where the place is known, and else at its clock time" {
@@ -1046,15 +1089,15 @@ test "a step that follows the sun starts with it where the place is known, and e
 }
 
 test "with root the schedule shows only looks that were kept with it, and a pick lasts until its next time" {
-    explore(Trial { events: [Event.Show(.TrueColor), .Tap, .Follow, .Later, .Root(true), .Restart, .Shut], night: false, dim: false, kept: [true, true, true, true, true, true, false], calm: true })
+    explore(Trial { events: [Event.Show(.TrueColor), .Tap, .Follow, .Later, .Root(true), .Restart, .Shut], night: false, dim: false, kept: [true, true, true, true, true, true, false, false], calm: true })
 }
 
 test "an app left alone is in true color without the numbers of a look made with root, whatever the schedule does" {
-    explore(Trial { events: [Event.Tap, .Follow, .Later, .Front, .Root(true), .Restart, .Shut], night: false, dim: false, apps: true, kept: [true; 7], calm: true })
+    explore(Trial { events: [Event.Tap, .Follow, .Later, .Front, .Root(true), .Restart, .Shut], night: false, dim: false, apps: true, kept: [true; 8], calm: true })
 }
 
 test "a look made with root does not write a setting that something else changed, before the next pick" {
-    explore(Trial { events: also(changes([sanguine.phone.Key.Gray, .Inversion]), [Event.Show(.TrueColor), .Show(.Darkroom), .Tap, .Front, .Root(true), .Restart, .Shut]), night: false, dim: false, apps: true, kept: [true; 7] })
+    explore(Trial { events: also(changes([sanguine.phone.Key.Gray, .Inversion]), [Event.Show(.TrueColor), .Show(.Darkroom), .Tap, .Front, .Root(true), .Restart, .Shut]), night: false, dim: false, apps: true, kept: [true; 8] })
 }
 
 test "Shizuku gives a look made with root no gray level, and the look has the one that you chose when the use of root stops" {
@@ -1062,11 +1105,27 @@ test "Shizuku gives a look made with root no gray level, and the look has the on
 }
 
 test "a look made with root holds 60 Hz and the gray of a single app while Shizuku runs, and all of it goes back" {
-    explore(Trial { events: [Event.Show(.Darkroom), .Steady(true), .Tone(.Some(100)), .Root(true), .Root(false), .Shizuku], night: false, dim: false, kept: [true; 7] })
+    explore(Trial { events: [Event.Show(.Darkroom), .Steady(true), .Tone(.Some(100)), .Root(true), .Root(false), .Shizuku], night: false, dim: false, kept: [true; 8] })
+}
+
+test "the red is there just while Darkroom is on, and nobody is asked about it once it has ended with Shizuku" {
+    explore(Trial { events: [Event.Show(.TrueColor), .Show(.Newsprint), .Show(.Darkroom), .Tap, .Shizuku, .Restart, .Fall, .Late, .Rise], night: false, dim: false, red: true })
+}
+
+test "Darkroom makes way for an app left alone, and for the look of the hour when Shizuku stops" {
+    explore(Trial { events: [Event.Show(.Darkroom), .Tap, .Follow, .Later, .Front, .Shizuku], night: false, dim: false, red: true, apps: true, kept: [true; 8], calm: true })
+}
+
+test "Darkroom goes between the red and its own numbers with the use of root, and never has both" {
+    explore(Trial { events: [Event.Show(.TrueColor), .Show(.Darkroom), .Root(true), .Root(false), .Shizuku, .Restart, .Late, .Rise, .Shut], night: false, dim: false, red: true, kept: [true; 8] })
+}
+
+test "Darkroom does not write a setting that something else changed, before the next pick" {
+    explore(Trial { events: also(changes([sanguine.phone.Key.Gray, .Theme]), [Event.Show(.TrueColor), .Show(.Darkroom), .Steady(true), .Shizuku, .Fall]), night: false, dim: false, red: true, level: true, kept: [true; 8] })
 }
 
 test "without color modes, a look goes between its own numbers, its own warmth and yours" {
-    explore(Trial { events: [Event.Show(.Newsprint), .Root(true), .Root(false), .Shizuku], night: true, dim: false, fixed: true, start: yours(), kept: [true; 7] })
+    explore(Trial { events: [Event.Show(.Newsprint), .Root(true), .Root(false), .Shizuku], night: true, dim: false, fixed: true, start: yours(), kept: [true; 8] })
 }
 
 /// The phone after each of `events`, with nothing left to do.
@@ -1106,7 +1165,7 @@ test "without color modes, Night Light stays on under a look while you move its 
 
 /// A phone without Night Light and Extra dim at 8 PM, with nothing on and the schedule off.
 priv const EVENING: sanguine.phone.Facts = sanguine.phone.Facts {
-    granted: true, stages: sanguine.phone.Stages { night: .None, dim: .None, balance: false, level: false, tone: true }, phone: FRESH, note: .None
+    granted: true, stages: sanguine.phone.Stages { night: .None, dim: .None, balance: false, level: false, tone: true, red: false }, phone: FRESH, note: .None
     prefs: sanguine.phone.Prefs {}, left: .None, refused: .None, now: TODAY + 1200, usage: false, front: ""
 }
 
@@ -1126,7 +1185,7 @@ test "the next alarm is at the next time whose look was kept" {
 // Source: "the core's schedule drives alarms". Under this person's own warmth Newsprint is plain gray, which
 // they have kept. Here they try the warmth that it has with Shizuku, and the next Newsprint must not wait.
 test "without color modes, a look that asks about its warmth takes no alarm from the schedule" {
-    let m = Trial { events: [], night: true, dim: false, fixed: true, start: yours(), kept: [true, false, true, true, false, false, false], follow: true }
+    let m = Trial { events: [], night: true, dim: false, fixed: true, start: yours(), kept: [true, false, true, true, false, false, false, false], follow: true }
     let c = after(m, [Event.Shizuku, .Show(.Newsprint)])
     let f = facts(m, c)
     assert c.asking && f.phone.get(.Warmth) == .Some(COOLEST)
@@ -1143,7 +1202,7 @@ priv fn updated(move f: sanguine.phone.Facts) -> sanguine.phone.Facts {
 // over a color correction and a theme of the person's own, and an update is one more restart.
 test "an update keeps the look that is on, and it still goes back" {
     let f = EVENING.clone()
-    f.phone.values = [.Some(0), .None, .Some(1), .None, .None, .None, .Some(2), .None, .None, .None, .None, .None, .None, .None]
+    f.phone.values = [.Some(0), .None, .Some(1), .None, .None, .None, .Some(2), .None, .None, .None, .None, .None, .None, .None, .None]
     f.note = sanguine.phone.Note.decode("{\"mode\":\"Candle\",\"trial\":false,\"flip\":\"Done\",\"turned\":null,\"held\":[{\"key\":\"GrayKind\",\"was\":12,\"last\":0,\"next\":0},{\"key\":\"Gray\",\"was\":null,\"last\":1,\"next\":1},{\"key\":\"Theme\",\"was\":1,\"last\":2,\"next\":2}]}", f.stages, .None)
     f.prefs = try { std.json.decode<sanguine.phone.Prefs>("{\"pick\":\"Candle\",\"proven\":[\"Gray\",\"DarkTheme\"]}")? } catch { std.json.Bad { .. } => sanguine.phone.Prefs {} }
     f = updated(f)
@@ -1201,7 +1260,7 @@ test "an update keeps a look made with root, and Shizuku changes nothing about i
     let f = sanguine.phone.Facts { su: true, shizuku: .Ready, ..EVENING.clone() }
     f.stages.level = true
     f.phone.shell = true
-    f.phone.values = [.Some(0), .None, .Some(0), .None, .None, .None, .None, .None, .None, .Some(0), .None, .None, .None, .None]
+    f.phone.values = [.Some(0), .None, .Some(0), .None, .None, .None, .None, .None, .None, .Some(0), .None, .None, .None, .None, .None]
     f.note = sanguine.phone.Note.decode("{\"mode\":\"Newsprint\",\"trial\":false,\"flip\":\"Done\",\"turned\":null,\"held\":[{\"key\":\"GrayKind\",\"was\":null,\"last\":0,\"next\":0},{\"key\":\"Gray\",\"was\":null,\"last\":0,\"next\":0},{\"key\":\"Inversion\",\"was\":null,\"last\":0,\"next\":0},{\"key\":\"Numbers\",\"was\":-1,\"last\":3,\"next\":3}],\"picks\":1}", f.stages, .None)
     f.prefs = try { std.json.decode<sanguine.phone.Prefs>("{\"pick\":\"Newsprint\",\"proven\":[\"Exact\"],\"chosen\":{\"mode\":\"Newsprint\",\"at\":29971440},\"picks\":1,\"follow\":false,\"watch\":false,\"leave\":[\"photos\"],\"theirs\":[],\"root\":true,\"counts\":\"Light\"}")? } catch { std.json.Bad { .. } => sanguine.phone.Prefs {} }
     f = updated(f)
@@ -1217,7 +1276,7 @@ test "a warmth that you changed under a look before an update stays yours when y
     let f = EVENING.clone()
     f.stages = sanguine.phone.tests.STOCK
     f.phone.shell = true
-    f.phone.values = [.Some(0), .Some(3500), .Some(1), .Some(1), .None, .None, .None, .Some(0), .None, .None, .None, .None, .None, .None]
+    f.phone.values = [.Some(0), .Some(3500), .Some(1), .Some(1), .None, .None, .None, .Some(0), .None, .None, .None, .None, .None, .None, .None]
     f.note = sanguine.phone.Note.decode("{\"mode\":\"Lamp\",\"trial\":false,\"flip\":\"Done\",\"turned\":null,\"held\":[{\"key\":\"Gray\",\"was\":0,\"last\":1,\"next\":1},{\"key\":\"Night\",\"was\":0,\"last\":1,\"next\":1},{\"key\":\"Schedule\",\"was\":null,\"last\":0,\"next\":0}]}", f.stages, .None)
     f.prefs = sanguine.phone.Prefs { proven: [.Gray, .NightLight] }
     f = updated(f)

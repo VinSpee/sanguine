@@ -47,6 +47,8 @@ class ShellService : IShell.Stub() {
             .filter { "refresh_rate" in it }
             .toTypedArray()
 
+    override fun canShowRed() = RedService.works()
+
     override fun destroy() = exitProcess(0)
 
     private fun run(vararg command: String): String = orFail(command.joinToString(" ")) {

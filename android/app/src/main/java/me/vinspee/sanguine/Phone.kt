@@ -56,7 +56,7 @@ class Phone(private val context: Context) {
     /** The warmth that this run last showed as the shell user, and null once it wrote one in the plain way. */
     private var shown: Int? = null
 
-    private var shizuku = Shell.take(context)
+    private var shizuku = Shell.take(context, sinceStart().optBoolean(RED))
 
     private val granted get() = context.checkSelfPermission(WRITE_SECURE_SETTINGS) == PERMISSION_GRANTED
 
@@ -65,8 +65,9 @@ class Phone(private val context: Context) {
      * what the ask is about.
      */
     fun report(left: Int?, refused: Int?, rooted: Boolean?, themed: Boolean, about: String): ByteArray {
-        // First, because this can find out that Shizuku is gone.
+        // First, because these can find out that Shizuku is gone.
         val rates = rates()
+        val stages = JSONObject(STAGES.toString()).put(RED, canShowRed())
         val values = JSONArray()
         val levels = levels()
         for (key in KEYS) {
@@ -74,6 +75,7 @@ class Phone(private val context: Context) {
                 in HIDDEN -> sent[key]
                 LEVEL -> if (levels.has(SCREEN)) levels.getInt(SCREEN) else null
                 in RATES -> Settings.System.getString(resolver, key)?.toFloatOrNull()?.toRawBits()
+                RED -> if (isRed()) 1 else null
                 else -> read(key)?.toIntOrNull()
             }
             values.put(value ?: JSONObject.NULL)
@@ -84,7 +86,7 @@ class Phone(private val context: Context) {
         val zones = (-1L..1L).map { now.toLocalDate().plusDays(it).atTime(LocalTime.NOON).atZone(now.zone).offset.totalSeconds / 60 }
         return JSONObject()
             .put("granted", granted)
-            .put("stages", STAGES)
+            .put("stages", stages)
             .put("values", values)
             .put("turned", turned() ?: JSONObject.NULL)
             .put("stale", !themed && stale())
@@ -126,6 +128,7 @@ class Phone(private val context: Context) {
             in HIDDEN -> return setHidden(KEYS[key], checkNotNull(value))
             LEVEL -> return setScreen(value)
             in RATES -> return setRate(KEYS[key], value)
+            RED -> return orGone { if (value == null) Red.hide() else Red.show() }
         }
         val before = read(TURNED)
         val old = read(KEYS[key])
@@ -163,11 +166,15 @@ class Phone(private val context: Context) {
         setLevel(app, if (gray == 0) null else gray) { if (there) it.setLevel(app, 100 - gray) }
     }
 
-    /** Runs [ask], and takes Shizuku for gone when it does not come back from it. */
     private fun shell(ask: (IShell) -> Unit) {
         val shell = shizuku.second ?: throw DeadObjectException()
+        orGone { ask(shell) }
+    }
+
+    /** Runs [ask], and takes Shizuku for gone when it does not come back from it. */
+    private fun orGone(ask: () -> Unit) {
         try {
-            ask(shell)
+            ask()
         } catch (e: DeadObjectException) {
             shizuku = Shell.State.Stopped to null
             throw e
@@ -216,6 +223,24 @@ class Phone(private val context: Context) {
         val display = context.getSystemService(DisplayManager::class.java).getDisplay(Display.DEFAULT_DISPLAY)
         val top = display.supportedModes.maxOf { it.refreshRate }
         return JSONObject().put("top", top.roundToInt()).put("names", names?.let { JSONArray(it) } ?: JSONObject.NULL)
+    }
+
+    /** The next process of this app reads from the file whether to wait for Shizuku. */
+    private fun isRed(): Boolean {
+        val on = Red.isOn()
+        val file = sinceStart()
+        if (on != file.optBoolean(RED)) replace(levels, file.put(RED, on).toString())
+        return on
+    }
+
+    /** Only the shell user can find out. Until Shizuku lets Sanguine be that, the version of Android has to do. */
+    private fun canShowRed(): Boolean {
+        try {
+            if (red == null && shizuku.second != null) shell { red = it.canShowRed() }
+        } catch (e: Exception) {
+            Log.w("Sanguine", "Nobody knows about the red", e)
+        }
+        return red ?: (Build.VERSION.SDK_INT >= 37 && shizuku.first != Shell.State.Unavailable)
     }
 
     /**
@@ -333,6 +358,7 @@ class Phone(private val context: Context) {
 
         /** Not one of Android's settings. */
         private const val LEVEL = "level"
+        private const val RED = "red"
         private val RATES = setOf(ShellService.PEAK, ShellService.LOW)
 
         /** The whole screen in `levels.json`. No app has an empty name. */
@@ -340,6 +366,7 @@ class Phone(private val context: Context) {
 
         /** Once for each process, because it takes a while and changes only with Android itself. */
         private var rateNames: List<String>? = null
+        private var red: Boolean? = null
         private const val RESET_MODE_PACKAGE_DEFAULTS = 1
         private val HIDDEN = setOf("reduce_bright_colors_level", "reduce_bright_colors_activated", "numbers")
 
@@ -362,6 +389,7 @@ class Phone(private val context: Context) {
             LEVEL,
             ShellService.PEAK,
             ShellService.LOW,
+            RED,
         )
 
         /** What Android itself was built with. An overlay for this app cannot change these. */

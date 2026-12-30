@@ -48,6 +48,7 @@ priv fn row_words(f: sanguine.phone.Facts, i: u64) -> str {
     let when = starts(f, f.prefs.slots[i])
     let why = match wait(f, i) {
         .Some(.Look(.NeedsRoot)) => "Waits: needs root."
+        .Some(.Look(.NeedsShizuku)) => "Waits: needs Shizuku to run."
         .Some(.Look(.NeedsNightLight)) => "Waits: needs ${stage_needed(f)}."
         .Some(.Look(.Unkept)) => "Waits: pick it above and keep it once."
         .Some(.Behind(m)) => "Skipped: ${m.name()} starts at the same time."
@@ -62,6 +63,7 @@ priv fn step_words(f: sanguine.phone.Facts, i: u64) -> str {
     let name = slot.mode.name()
     match wait(f, i) {
         .Some(.Look(.NeedsRoot)) => return "$name needs root, so this step waits. The step before it goes on."
+        .Some(.Look(.NeedsShizuku)) => return "$name needs Shizuku to run, so this step waits. The step before it goes on."
         .Some(.Look(.NeedsNightLight)) => return "$name needs ${stage_needed(f)}, so this step waits. The step before it goes on."
         .Some(.Look(.Unkept)) => return "This step waits until you pick $name under the title Sanguine and keep it once. The step before it goes on."
         .Some(.Behind(m)) => return "${m.name()} starts at the same time, so this step does not start."

@@ -9,6 +9,7 @@ import android.content.ServiceConnection
 import android.content.pm.PackageManager
 import android.content.pm.PackageManager.PERMISSION_GRANTED
 import android.net.Uri
+import android.os.Bundle
 import android.os.IBinder
 import android.os.Process
 import android.os.SystemClock
@@ -35,7 +36,11 @@ object Shell {
 
     /** No run waits for the service any more, so its arrival wakes the app. */
     @Volatile private var late = false
-    private var wake = {}
+    var wake = {}
+        private set
+
+    /** Shizuku sends itself to a new process of this app, a moment after the start. Until then it looks stopped. */
+    private val came = CountDownLatch(1)
 
     private val connection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName, binder: IBinder) {
@@ -73,8 +78,16 @@ object Shell {
         State.Stopped
     }
 
-    /** Where Sanguine stands with Shizuku, and the shell user when it is ready. It waits, so not for the main thread. */
-    fun take(context: Context): Pair<State, IShell?> {
+    /**
+     * Where Sanguine stands with Shizuku, and the shell user when it is ready. It waits, so not for the main thread.
+     * [red] is whether the red was there when the app last looked. Then it is still there, or Shizuku has stopped,
+     * and the rest of Darkroom may go back only in the second case.
+     */
+    fun take(context: Context, red: Boolean): Pair<State, IShell?> {
+        if (red) {
+            came.await(COME_MILLIS, TimeUnit.MILLISECONDS)
+            came.countDown()
+        }
         val state = state(context)
         if (state != State.Ready) return state to null
         val shell = service?.takeIf { it.asBinder().pingBinder() } ?: bind()
@@ -119,6 +132,10 @@ object Shell {
     }
 
     private const val BIND_MILLIS = 5000L
+    private const val COME_MILLIS = 2000L
+
+    /** What the process of the red calls [Provider] with when Shizuku has stopped. */
+    const val RED_ENDED = "red-ended"
 
     /** Shizuku gives up on a service that has not come after 30 seconds, and starts it again only when asked. */
     private const val START_MILLIS = 31_000L
@@ -132,10 +149,20 @@ object Shell {
             val app = context!!.applicationContext
             // A broadcast, because Android lets a process with nothing on the screen finish that much.
             wake = { app.sendBroadcast(Intent(app, Wake::class.java)) }
-            Shizuku.addBinderReceivedListenerSticky { wake() }
+            Shizuku.addBinderReceivedListenerSticky {
+                came.countDown()
+                wake()
+            }
             Shizuku.addBinderDeadListener { wake() }
             Shizuku.addRequestPermissionResultListener { _, _ -> wake() }
             return super.onCreate()
+        }
+
+        override fun call(method: String, arg: String?, extras: Bundle?): Bundle? {
+            if (method != RED_ENDED) return super.call(method, arg, extras)
+            came.countDown()
+            wake()
+            return null
         }
     }
 }

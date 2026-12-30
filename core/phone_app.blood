@@ -178,6 +178,9 @@ pub fn Facts.on(f: Facts) -> sanguine.Mode {
 /// A look is on that nobody has kept or refused yet. The 15 seconds can run on after the answer.
 pub fn Facts.waiting(f: Facts) -> bool { f.note is .Some(n) && n.trial && n.picks == f.prefs.picks }
 
+/// Whether the person can choose the gray of `m`. True color has none, and Darkroom is one color only.
+pub fn takes_gray(m: sanguine.Mode) -> bool { !(m is .TrueColor | .Darkroom) }
+
 /// Whether the person can give a look any gray now. One made of a mode's own numbers has its gray in them.
 pub fn Facts.levels(f: Facts) -> bool { f.stages.level && f.phone.shell && f.prefs.exact() is .None }
 
@@ -211,7 +214,7 @@ priv fn Facts.comes_to(f: Facts, m: sanguine.Mode, kept: bool, shell: bool) -> L
     let there = f.phone.get(.Level) == .Some(100 - gray.to_i32())
     let level = f.stages.level && (there || shell)
     let look = if f.prefs.exact() is .Some(counts) { Look.Sets(f.stages.exact(m, counts)) }
-        else { f.stages.look(m, gray, level, Phone { shell, ..f.phone }.stuck()) }
+        else { f.stages.look(m, gray, level, Phone { shell, ..f.phone }.stuck(), shell) }
     if m is .TrueColor { return look }
     let .Sets(want) = look else { return look }
     let sure = f.prefs.proven.contains(.Steady)
@@ -230,7 +233,7 @@ priv fn Facts.comes_to(f: Facts, m: sanguine.Mode, kept: bool, shell: bool) -> L
 /// comes or goes. By itself Sanguine never asks, so the look comes without a part that nobody has kept yet.
 /// While a warmth is stuck, a look that is on keeps the Night Light it has, or the person's own slider would
 /// turn it off. That is not so for one that Shizuku left before its warmth was there, or that root now makes.
-priv fn Facts.alone(f: Facts, m: sanguine.Mode) -> [Option<i32>; 14] {
+priv fn Facts.alone(f: Facts, m: sanguine.Mode) -> [Option<i32>; 15] {
     let .Sets(want) = f.comes_to(m, true, f.phone.shell) else { return UNSET }
     let same = f.on() == m && f.sent() == want[Key.Numbers.index()]
     if f.phone.waits(.Warmth) && same && f.note is .Some(n) && !n.lacks_warmth(f.phone) {
@@ -242,14 +245,14 @@ priv fn Facts.alone(f: Facts, m: sanguine.Mode) -> [Option<i32>; 14] {
 
 /// `want` without what something else has changed. Gray is one thing on the screen, whichever of its two
 /// settings makes it.
-priv fn Prefs.spared(p: Prefs, want: [Option<i32>; 14]) -> [Option<i32>; 14] {
+priv fn Prefs.spared(p: Prefs, want: [Option<i32>; 15]) -> [Option<i32>; 15] {
     let out = want
     for k in p.theirs { out[k.index()] = .None }
     if p.theirs.contains(.Gray) { out[Key.Level.index()] = .None }
     out
 }
 
-pub fn Facts.fresh(f: Facts, want: [Option<i32>; 14]) -> Vec<Stage> { [s for s in stages_of(want) if !f.prefs.proven.contains(s)] }
+pub fn Facts.fresh(f: Facts, want: [Option<i32>; 15]) -> Vec<Stage> { [s for s in stages_of(want) if !f.prefs.proven.contains(s)] }
 
 pub fn Facts.unproven(f: Facts, m: sanguine.Mode) -> Vec<Stage> {
     match f.look(m) { .Sets(want) => f.fresh(want), _ => [] }
@@ -279,11 +282,12 @@ pub fn Facts.here(f: Facts) -> sanguine.Here { sanguine.Here { now: f.now, zone:
 /// Why a step of the schedule does not start. `Unkept` is one whose look needs an answer first, because nobody
 /// may be there to answer when it starts.
 @derive(Copy, Eq, Show)
-pub enum Skip { NeedsRoot, NeedsNightLight, Unkept }
+pub enum Skip { NeedsRoot, NeedsShizuku, NeedsNightLight, Unkept }
 
 pub fn Facts.skips(f: Facts, m: sanguine.Mode) -> Option<Skip> {
     match f.look(m) {
         .NeedsRoot => .Some(.NeedsRoot)
+        .NeedsShizuku => .Some(.NeedsShizuku)
         .NeedsNightLight => .Some(.NeedsNightLight)
         .Sets(_) => if f.answered(m) { .None } else { .Some(.Unkept) }
     }
@@ -520,7 +524,7 @@ pub fn serve(move asked: Ask, seen: Facts) -> Order {
         // The question hides these two, and root the first, so one that still arrives is a tap from before that.
         .Gray(to) => {
             let m = f.on()
-            if !waiting && !(m is .TrueColor) && f.prefs.exact() is .None && f.prefs.gray(m) != to {
+            if !waiting && takes_gray(m) && f.prefs.exact() is .None && f.prefs.gray(m) != to {
                 let p = f.prefs.clone()
                 p.grays.retain { g => g.mode != m }
                 p.grays.push(Gray { mode: m, gray: to, was: f.prefs.sure(m) })
@@ -542,8 +546,9 @@ pub fn serve(move asked: Ask, seen: Facts) -> Order {
     let theirs = f.theirs()
     if theirs != f.prefs.theirs || f.prefs != seen.prefs { return .Save(Prefs { theirs, ..f.prefs.clone() }) }
     if waiting {
-        // A question that nobody can see any more has no answer to wait for.
-        if f.left is .None { return .Save(f.dropped()) }
+        // A question that nobody can see any more has no answer to wait for, and neither has one about a red that
+        // ended with Shizuku.
+        if f.left is .None || f.look(f.on()) is .NeedsShizuku { return .Save(f.dropped()) }
     } else {
         let m = if f.paused() { sanguine.Mode.TrueColor } else { f.chosen() }
         let old = f.note is .Some(n) && n.picks != f.prefs.picks

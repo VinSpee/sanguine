@@ -12,6 +12,8 @@ interface IShell {
     void setRate(String name, @nullable String hz) = 4;
     /** The names of this phone's settings that have a refresh rate in their name. */
     String[] rateNames() = 5;
+    /** Whether this phone can show the red of `RedService`. */
+    boolean canShowRed() = 6;
     /** Shizuku calls this number to end the process. */
     void destroy() = 16777114;
 }
