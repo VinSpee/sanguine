@@ -213,7 +213,8 @@ def record(view, seconds=1, during=lambda: None):
         if film.wait():
             raise SystemExit("Android did not record its screen")
         adb("pull", "/data/local/tmp/look.mp4", f"{folder}/look.mp4")
-        subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", f"{folder}/look.mp4", "-vf", f"{view},format=rgb24", "-f", "rawvideo", f"{folder}/rgb"], check=True)
+        # By itself ffmpeg evens out the time between frames, which can drop one that comes soon after another.
+        subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", f"{folder}/look.mp4", "-fps_mode", "passthrough", "-vf", f"{view},format=rgb24", "-f", "rawvideo", f"{folder}/rgb"], check=True)
         return pathlib.Path(f"{folder}/rgb").read_bytes()
 
 
@@ -790,14 +791,24 @@ def shades(frames):
     return [percents(frames[i : i + 3]) for i in range(0, len(frames), 3)]
 
 
-def off_gray(mode, white):
-    """Changes only the warmth, by picking `mode` under a white of `white`. Says what white is then, and how far
-    from gray the screen was at most on the way, as a part of full color."""
+def off_gray(there, mode, white):
+    """Changes only the warmth, from the look `there` under a white of `white` to `mode`. Says what white is then,
+    and how far from gray the screen was at most on the way, as a part of full color."""
     # With the whole list in sight the page does not scroll in the record, which looks at one place on the screen.
     show("True color", up=True)
-    x, y = still(mode)
+    here, back = still(mode), still(there)
+
+    # Without gray the screen shows a frame or two, and a record misses about four such blinks in ten, so it
+    # holds nine changes. Android records a last frame only once another follows, which the volume's panel makes.
+    def to_and_fro():
+        time.sleep(1.5)
+        for x, y in [here, back] * 4 + [here]:
+            sh(f"input tap {x} {y}")
+            time.sleep(1)
+        sh("input keyevent VOLUME_UP")
+
     # Candle's chip is orange, so one frame without gray shows as a color.
-    frames = shades(record(chip("Candle"), 6, lambda: (time.sleep(1.5), sh(f"input tap {x} {y}"))))
+    frames = shades(record(chip("Candle"), 18, to_and_fro))
     after = color("True color")
     for at, f, e in [("starts", frames[0], white), ("ends", frames[-1], after)]:
         got, want = ([round(100 * c / max(rgb[0], 1)) for c in rgb] for rgb in (f, e))
@@ -815,7 +826,7 @@ def shizuku_warmth():
     pick("Newsprint")
     until(lambda: shows(WARMTH="4082", NIGHT="1", GRAY="1"), "Newsprint is on")
     time.sleep(4)
-    white, off = off_gray("Lamp", color("True color"))
+    white, off = off_gray("Newsprint", "Lamp", color("True color"))
     until(lambda: shows(WARMTH="2596", GRAY="1"), "Lamp changes the warmth")
     check(near(white, [100, 72, 46]), f"the new warmth is on the screen: white is {white} percent")
     check(off < 0.06, f"no frame lost the gray (off by {off:.2f} at most)")
@@ -829,7 +840,7 @@ def shizuku_warmth():
     time.sleep(4)
     shizuku(False)
     show("Open Shizuku")
-    _, off = off_gray("Newsprint", white)
+    _, off = off_gray("Lamp", "Newsprint", white)
     check(off > 0.12, f"without Shizuku the gray blinks, so this check can see it (off by {off:.2f})")
     true_color(before)
 
