@@ -40,6 +40,8 @@ KEYS = [KIND, WARMTH, GRAY, NIGHT, LEVEL, DIM, THEME, SCHEDULE, INVERSION]
 STAGE_KEYS = [WARMTH, NIGHT, LEVEL, DIM, SCHEDULE]
 # After an app has died, Android connects its tile again in 5 seconds, or in 20 when memory is low. A tap waits for that.
 TILE_BACK = 30.0
+# On a very busy computer, one look at the screen takes up to 10 seconds and can come back empty. So no wait gives up before this many.
+LOOKS = 5
 
 serial = sys.argv[1]
 
@@ -60,8 +62,10 @@ def check(right, what):
 
 def until(ready, what, seconds=8.0):
     end = time.monotonic() + seconds
+    looks = 0
     while not ready():
-        if time.monotonic() > end:
+        looks += 1
+        if looks >= LOOKS and time.monotonic() > end:
             check(False, f"{what} (now {state()})")
         time.sleep(0.1)
     check(True, what)
@@ -99,8 +103,10 @@ def find(words):
 
 def wait_for(words, seconds=8.0):
     end = time.monotonic() + seconds
+    looks = 0
     while not (spot := find(words)):
-        if time.monotonic() > end:
+        looks += 1
+        if looks >= LOOKS and time.monotonic() > end:
             check(False, f'the screen shows "{words}" (now {[text for text, _, _ in nodes()]})')
     return spot
 
@@ -442,7 +448,8 @@ def answer(line):
 
 
 def reboot(open_at_once=False):
-    adb("reboot")
+    # The way the power menu does it. `adb reboot` stops Android before it has saved the last settings.
+    answer("svc power reboot")
     adb("wait-for-disconnect")
     adb("wait-for-device")
     until(lambda: answer("getprop sys.boot_completed") == "1", "the phone is up again", 90)
