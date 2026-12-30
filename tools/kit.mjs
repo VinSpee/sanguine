@@ -233,12 +233,14 @@ function contents(plist) {
 
 /** Whether the signed file at `path` holds `text`, its unsigned source. Only a Mac has the tools that open one. */
 export function holds(path, text) {
+  const want = contents(text);
+  if (want === undefined) throw new Error("plutil cannot read the source, so there is nothing to compare a signed file with");
   const scratch = mkdtempSync(join(tmpdir(), "kit-"));
   try {
     const key = join(scratch, "key.pem");
     writeFileSync(key, certificates(readFileSync(path)).found[0].publicKey.export({ type: "spki", format: "pem" }));
     execFileSync("aa", ["extract", "-d", scratch], { input: execFileSync("aea", ["decrypt", "-i", path, "-sign-pub", key]) });
-    return contents(readFileSync(join(scratch, "Shortcut.wflow"))) === contents(text);
+    return contents(readFileSync(join(scratch, "Shortcut.wflow"))) === want;
   } finally {
     rmSync(scratch, { recursive: true });
   }
