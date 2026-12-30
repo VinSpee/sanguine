@@ -124,11 +124,12 @@ class MainActivity : Activity() {
         val facts = JSONObject(String(report))
         main.removeCallbacksAndMessages(null)
         if (!facts.getBoolean("granted") || !facts.isNull("left")) {
-            main.postDelayed({ Engine.ask(this, Core.WAKE) }, 1000)
+            // Each ask lets Shizuku try the grant again, so one that Android refused can wait longer.
+            main.postDelayed({ Engine.ask(this, Core.WAKE) }, if (facts.isNull("refused")) 1000 else 5000)
         }
     }
 
-    private fun onTap(code: Int, index: Int, text: String) {
+    private fun onTap(code: Int, value: Int, text: String) {
         when (code) {
             SEND -> startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), null))
             ADD_TILE -> if (Build.VERSION.SDK_INT >= 33) {
@@ -149,7 +150,8 @@ class MainActivity : Activity() {
             }
             NOTICES -> if (Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf(POST_NOTIFICATIONS), 0)
             STAY -> startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).setData(thisApp))
-            else -> Engine.ask(this, code, index, text)
+            SHIZUKU -> Shell.next(this)
+            else -> Engine.ask(this, code, value, text)
         }
     }
 
@@ -157,11 +159,12 @@ class MainActivity : Activity() {
         const val REPORT = 1
         const val HERE = 2
         const val APPS = 3
-        const val SEND = 10
-        const val ADD_TILE = 11
-        const val ACCESS = 12
-        const val NOTICES = 13
-        const val STAY = 14
+        const val SEND = 20
+        const val ADD_TILE = 21
+        const val ACCESS = 22
+        const val NOTICES = 23
+        const val STAY = 24
+        const val SHIZUKU = 25
 
         /** The screen that a tap is for. */
         var open: MainActivity? = null

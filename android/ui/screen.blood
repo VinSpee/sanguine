@@ -1,5 +1,5 @@
-/// What the app shows. Its only state of its own is what the person has opened: every wake sends new `Facts`,
-/// and a tap only asks.
+/// What the app shows. Its only state of its own is what the person has opened and a finger on a gray level:
+/// every wake sends new `Facts`, and a tap only asks.
 namespace sanguine.android
 
 /// Shown without `https://`, so that it fits one line on a narrow phone and is short to type on a computer.
@@ -11,15 +11,23 @@ pub const DISPLAY: u8 = ui.FACE_USER
 pub const BODY: u8 = ui.FACE_REGULAR
 pub const MONO: u8 = ui.FACE_MONO
 
+/// The lists of apps that the person turns on one by one.
+@derive(Copy, Eq, Show)
+pub enum List { LeftAlone, Grayer }
+
 /// `Send` shares a text to use on a computer, and `AddTile` asks Android to add the tile. `Follow` and
-/// `Watch` are the two switches, and `Leave` is one app of the list. `Access` opens Android's page for usage
-/// access, `Notices` asks for notifications, `Stay` asks to run in the background, and `Choose` opens or
-/// closes the list of apps. `Root` starts or stops the use of root. `Compare` opens the check of what the
-/// display counts, and `Count` answers it.
+/// `Watch` are the switches of the schedule and of the apps left alone, and `Leave` is one app of their list.
+/// `Access` opens Android's page for usage access, `Notices` asks for notifications, `Stay` asks to run in the
+/// background, and `Shizuku` takes the person to their next step there. `Gray` is a level in percent for one
+/// app, or for the look that is on when `app` is empty, and `Drag` is one that a finger still holds. `Plain`
+/// takes an app's gray away again. `Open` and `Done` are for the lists of apps. `Root` starts or stops the use
+/// of root. `Compare` opens the check of what the display counts, and `Count` answers it.
 @derive(Eq, Show)
 pub enum Msg {
-    Show(sanguine.Mode), Keep, Send(str), AddTile, Follow, Watch, Leave(str), Access, Notices, Stay, Choose(bool)
-    Root(bool), Compare, Count(sanguine.Counts)
+    Show(sanguine.Mode), Keep, Send(str), AddTile, Follow, Watch, Leave(str), Access, Notices, Stay
+    Shizuku, Steady(bool), Plain(str), Open(List), Done, Root(bool), Compare, Count(sanguine.Counts)
+    Gray { app: str, to: u8 }
+    Drag { app: str, to: u8 }
 }
 
 /// An app that the phone can open: its package and its name.
@@ -35,11 +43,19 @@ pub struct Screen {
     /// The person's own text size in Android's settings.
     pub scale: f32 = 1.0
     pub apps: Vec<App> = []
-    /// The list of apps is open.
-    pub choosing: bool = false
+    /// The list of apps that is open, and how often one was: each time it starts at the top again.
+    pub open: Option<List> = .None
+    pub openings: u64 = 0
+    /// The level under a finger, until the next `Facts` have it.
+    pub drag: Option<sanguine.phone.Tone> = .None
     /// The check of what the display counts is open again.
     pub comparing: bool = false
     pub asked: Vec<Msg> = []
+}
+
+/// The list of apps on the screen. It makes way for the question, and `Grayer` has no use without Shizuku.
+pub fn Screen.list(s: Screen) -> Option<List> {
+    if s.facts is .Some(f) && f.granted && !f.waiting() && !(s.open is .Some(.Grayer) && !(f.shizuku is .Ready)) { s.open } else { .None }
 }
 
 @derive(Copy)
@@ -57,40 +73,65 @@ priv fn Screen.ink(s: Screen) -> Ink {
 
 priv fn Screen.font(s: Screen, size: f32, face: u8) -> ui.Font { ui.Font.sized(size * s.scale, face) }
 
-/// The parts of a look, as a sentence: what it switches on and how far.
-pub fn parts(f: sanguine.phone.Facts, m: sanguine.Mode) -> str {
+/// The parts of a look, as a sentence: what it switches on and how far. The one that is on can have less than
+/// a pick of it would give. `gray` is false where the control under the look says that part, and then there
+/// can be nothing left.
+pub fn parts(f: sanguine.phone.Facts, m: sanguine.Mode, gray: bool) -> str {
     if m is .TrueColor { return "Your own settings." }
-    match f.look(m) {
+    match if f.on() == m && f.note is .Some(n) { sanguine.phone.Look.Sets(n.want) } else { f.look(m) } {
         .NeedsRoot => "Needs root. Night Light cannot take away green."
-        .NeedsNightLight => "Needs Night Light."
+        .NeedsNightLight => if f.stages.level && !(f.shizuku is .Unavailable) { "Needs Night Light or Shizuku." } else { "Needs Night Light." }
         .Sets(want) => {
             let out: Vec<str> = []
             for s in sanguine.phone.stages_of(want) {
+                if !gray && s is .Gray | .GrayLevel { continue }
                 out.push(match s {
                     .NightLight => if want[sanguine.phone.Key.Warmth.index()] is .Some(k) { "Night Light at $k K" } else { s.name() }
                     .ExtraDim => if want[sanguine.phone.Key.DimLevel.index()] is .Some(l) { "Extra dim at $l percent" } else { s.name() }
                     .Gray => "Gray"
                     .Exact => "Exact colors"
                     .DarkTheme => "dark theme"
+                    .GrayLevel => if want[sanguine.phone.Key.Level.index()] is .Some(l) { "Gray at ${100 - l} percent" } else { s.name() }
+                    .Steady => s.name()
                 })
             }
-            "${std.text.join(out, ", ")}."
+            if out.len() == 0 { "" } else { "${std.text.join(out, ", ")}." }
         }
     }
 }
 
-/// The stages that a look uses and that nobody has kept yet, for the question.
-priv fn fresh(f: sanguine.phone.Facts) -> str {
-    let names = [s.name() for s in f.unproven(f.on())]
+/// "This, that and the other."
+priv fn list(move names: Vec<str>) -> str {
     let last = names.pop() ?? ""
     if names.len() == 0 { last } else { "${std.text.join(names, ", ")} and $last" }
+}
+
+/// The stages that a look uses and that nobody has kept yet, for the question.
+priv fn fresh(f: sanguine.phone.Facts) -> str {
+    list(if f.note is .Some(n) { [s.name() for s in f.fresh(n.want)] } else { [] })
+}
+
+/// What a new pick of the look that is on would add, or an empty text. Only a pick asks about such a part.
+pub fn again(f: sanguine.phone.Facts) -> str {
+    let new = [s.name() for s in f.unproven(f.on())]
+    if new.len() == 0 { "" } else { "Pick ${f.on().name()} again to try it with ${list(new)}." }
+}
+
+/// What Shizuku adds on this phone, or an empty text. Exact colors have their own warmth and gray.
+pub fn adds(f: sanguine.phone.Facts) -> str {
+    let out: Vec<str> = []
+    if f.phone.fixed && !f.prefs.root { out.push("gives each look its own warmth") }
+    if f.stages.level && !f.prefs.root { out.push("sets any gray level") }
+    if f.stages.tone { out.push("makes single apps gray") }
+    if !(f.rates.hold() is .Slow) { out.push("holds the screen at 60 Hz") }
+    list(move out)
 }
 
 /// What this phone lacks or takes only from its own settings, or an empty text. Exact colors need none of it.
 pub fn missing(f: sanguine.phone.Facts) -> str {
     if f.prefs.root { return "" }
-    let one = "On this phone only Android's own Night Light settings change the warmth. Every warm look uses the one you set there."
-    if f.stages.night is .Some(n) && n.fixed() {
+    let one = "Every warm look has the warmth from Android's own Night Light settings."
+    if f.phone.waits(.Warmth) {
         return if f.stages.dim is .Some(_) { one } else { "$one This phone has no Extra dim that Sanguine can use, so Candle is brighter." }
     }
     match (f.stages.night is .Some(_), f.stages.dim is .Some(_)) {
@@ -136,13 +177,14 @@ priv fn button(s: Screen, mut v: ui.View<Msg>, key: str, label: str, filled: boo
     }
 }
 
-/// One mode. The button under the drawing carries the whole sentence for a screen reader.
-priv fn row(s: Screen, f: sanguine.phone.Facts, mut v: ui.View<Msg>, m: sanguine.Mode) {
+/// One mode. The button under the drawing carries the whole sentence for a screen reader. `gray` is as in
+/// `parts`.
+priv fn row(s: Screen, f: sanguine.phone.Facts, mut v: ui.View<Msg>, m: sanguine.Mode, gray: bool) {
     let c = s.ink()
     let on = f.on() == m
     let can = f.look(m) is .Sets(_)
     let (back, front, quiet) = if on { (c.ink, c.surface, c.surface) } else { (c.surface, if can { c.ink } else { c.muted }, c.muted) }
-    let say = parts(f, m)
+    let say = parts(f, m, gray)
     v.stack_at("mode", m.index(), ui.Box { w: .Fill, h: .Hug }) { mut v =>
         let under = v.style(ui.Style {
             bg: .Some(back), pressed_bg: .Some(back), border: .Some(c.ink), border_w: if on || can { 2.0 } else { 1.0 }
@@ -160,7 +202,7 @@ priv fn row(s: Screen, f: sanguine.phone.Facts, mut v: ui.View<Msg>, m: sanguine
             v.rect("white", ui.Box { w: .Fixed { pt: 32.0 }, h: .Fixed { pt: 32.0 }, style: chip })
             v.col("words", ui.Box { w: .Fill, h: .Hug, gap: 2.0 }) { mut v =>
                 words(s, mut v, "name", m.name(), 18.0, BODY, front)
-                words(s, mut v, "parts", say, 14.0, BODY, quiet)
+                if say != "" { words(s, mut v, "parts", say, 14.0, BODY, quiet) }
             }
         }
     }
@@ -191,6 +233,76 @@ priv fn switch(s: Screen, mut v: ui.View<Msg>, key: str, ix: u64, name: str, say
     }
 }
 
+/// A square button with one sign on it. `label` is for a screen reader.
+priv fn step(s: Screen, mut v: ui.View<Msg>, label: str, sign: str, move msg: Msg) {
+    let c = s.ink()
+    v.stack(label, ui.Box { w: .Fixed { pt: 52.0 }, h: .Fixed { pt: 52.0 } }) { mut v =>
+        let under = v.style(ui.Style {
+            bg: .Some(c.surface), pressed_bg: .Some(c.surface), border: .Some(c.ink), border_w: 2.0
+            corners: .Sharp, color: .Some(ui.Color.clear()), pressed_color: .Some(ui.Color.clear()), transition: .Snap
+        })
+        v.button_box("press", label, .Fill, .Fill, under, move msg)
+        let over = v.style(ui.Style { focus_for: v.last_id() })
+        v.col("face", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, style: over }) { mut v =>
+            v.decorative()
+            v.text_box("sign", sign, .Fill, .Hug, v.style(ui.Style { color: .Some(c.ink), font: ui.Font.aligned(22.0, BODY, .Center), transition: .Snap }))
+        }
+    }
+}
+
+/// One for each step of the two ends.
+priv const CELLS: u64 = 20
+
+/// How gray, from none at the left to all of it at the right. A finger sets it anywhere on the bar, and the
+/// two ends step it, which is also the way with a screen reader.
+priv fn level(s: Screen, mut v: ui.View<Msg>, key: str, ix: u64, app: str, now: u8) {
+    let c = s.ink()
+    let to = if s.drag is .Some(d) && d.app == app { d.gray } else { now }
+    let apart = v.style(ui.Style { pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: 10.0 } })
+    v.col_at(key, ix, ui.Box { w: .Fill, h: .Hug, gap: 6.0, style: apart }) { mut v =>
+        words(s, mut v, "now", "Gray at $to percent", 16.0, BODY, c.ink)
+        v.row("control", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+            step(s, mut v, "Less gray", "−", .Gray { app: app.clone(), to: if to < 5 { 0 } else { to - 5 } })
+            let track = v.style(ui.Style { border: .Some(c.ink), border_w: 2.0, bg: .Some(c.surface), corners: .Sharp, clip_children: true })
+            v.stack("bar", ui.Box { w: .Fill, h: .Fixed { pt: 52.0 }, style: track }) { mut v =>
+                v.row("cells", ui.Box { w: .Fill, h: .Fill, gap: 2.0, style: v.style(ui.Style { pad: ui.Insets.all(6.0) }) }) { mut v =>
+                    v.decorative()
+                    for i in 0..CELLS {
+                        let full = i * 100 < to.to_u64() * CELLS
+                        v.rect("cell$i", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(if full { c.ink } else { c.surface }), transition: .Snap }) })
+                    }
+                }
+                let clear = v.style(ui.Style { bg: .Some(ui.Color.clear()), pressed_bg: .Some(ui.Color.clear()), color: .Some(ui.Color.clear()), pressed_color: .Some(ui.Color.clear()) })
+                v.button_box("drag", "Gray at $to percent", .Fill, .Fill, clear, .Gray { app: app.clone(), to })
+                v.on_drag { ev =>
+                    let at = std.f32.round(ev.ratio_x() * 100.0).to_u8()
+                    match ev.kind {
+                        .Start | .Move => .Some(.Drag { app: app.clone(), to: at })
+                        .End => .Some(.Gray { app: app.clone(), to: at })
+                        .Cancel => .Some(.Drag { app: app.clone(), to: now })
+                    }
+                }
+            }
+            step(s, mut v, "More gray", "+", .Gray { app: app.clone(), to: if to > 95 { 100 } else { to + 5 } })
+        }
+    }
+}
+
+/// What Shizuku adds and the person's next step there, for `why`.
+priv fn shizuku(s: Screen, f: sanguine.phone.Facts, mut v: ui.View<Msg>, why: str, filled: bool) {
+    let (say, step) = match f.shizuku {
+        .Missing => ("It is a free app by other people. Install it and start it as it tells you, then come back here.", "Get Shizuku")
+        .Stopped => ("Start it, then come back here.", "Open Shizuku")
+        .Unasked => ("It is running and asks you before it lets Sanguine in.", "Use Shizuku")
+        .Denied => ("It does not let Sanguine in now. Turn Sanguine on in its list of authorized apps.", "Open Shizuku")
+        .Unavailable | .Ready => return
+    }
+    v.col("shizuku", ui.Box { w: .Fill, h: .Hug, gap: 12.0 }) { mut v =>
+        words(s, mut v, "why", if why == "" { say } else { "$why $say" }, 16.0, BODY, s.ink().ink)
+        button(s, mut v, "next", step, filled, .Shizuku)
+    }
+}
+
 /// "Newsprint at 7:00 AM, Lamp at 7:00 PM, Candle at 10:00 PM."
 priv fn times() -> str {
     "${std.text.join(["${slot.mode.name()} at ${sanguine.clock(slot.minute)}" for slot in sanguine.start_slots()], ", ")}."
@@ -198,12 +310,10 @@ priv fn times() -> str {
 
 /// The looks of the schedule that wait for their answer, or an empty text.
 pub fn waits(f: sanguine.phone.Facts) -> str {
-    let names = [slot.mode.name() for slot in sanguine.start_slots() if f.unproven(slot.mode).len() > 0]
+    let names = [slot.mode.name() for slot in sanguine.start_slots() if !f.answered(slot.mode)]
     if names.len() == 0 { return "" }
-    let verb = if names.len() == 1 { "waits" } else { "wait" }
-    let last = names.pop() ?? ""
-    let all = if names.len() == 0 { last } else { "${std.text.join(names, ", ")} and $last" }
-    "$all $verb until you pick and keep ${if verb == "waits" { "it" } else { "them" }} once."
+    let (verb, it) = if names.len() == 1 { ("waits", "it") } else { ("wait", "them") }
+    "${list(names)} $verb until you pick and keep $it once."
 }
 
 priv fn schedule(s: Screen, f: sanguine.phone.Facts, mut v: ui.View<Msg>) {
@@ -237,25 +347,72 @@ priv fn alone(s: Screen, f: sanguine.phone.Facts, mut v: ui.View<Msg>) {
         words(s, mut v, "locked", "If Android says that this setting is restricted, open Sanguine's App info in Android's Settings, then the menu at the top, and choose Allow restricted settings.", 14.0, BODY, c.muted)
     }
     words(s, mut v, "chosen", chosen(s, f), 16.0, BODY, c.ink)
-    button(s, mut v, "choose", "Choose apps", false, .Choose(true))
+    button(s, mut v, "choose", "Choose apps", false, .Open(.LeftAlone))
 }
 
-priv fn picker(s: Screen, f: sanguine.phone.Facts, mut v: ui.View<Msg>) {
-    words(s, mut v, "title", "Apps left alone", 28.0, DISPLAY, s.ink().ink)
+/// "Maps at 100 percent, Photos at 40 percent."
+pub fn toned(s: Screen, f: sanguine.phone.Facts) -> str {
+    let out: Vec<str> = []
+    for a in s.apps { for t in f.prefs.tones { if t.app == a.id { out.push("${a.name} at ${t.gray} percent") } } }
+    if out.len() == 0 { "" } else { "${std.text.join(out, ", ")}." }
+}
+
+/// What works only as the shell user.
+priv fn extras(s: Screen, f: sanguine.phone.Facts, mut v: ui.View<Msg>) {
+    let c = s.ink()
+    if !(f.shizuku is .Ready) {
+        if !f.owes() && adds(f) != "" { shizuku(s, f, mut v, "With Shizuku, Sanguine ${adds(f)}.", false) }
+        return
+    }
+    let rate = f.rates.hold()
+    if !f.stages.tone && rate is .Slow | .Unsaid { return }
+    v.col("extras", group()) { mut v =>
+        match rate {
+            .Can => switch(s, mut v, "switch", 2, "Hold 60 Hz", "The screen stays at 60 Hz while a look is on.", f.prefs.steady, .Steady(!f.prefs.steady))
+            .Other => words(s, mut v, "steady", "Hold 60 Hz is not available. This phone keeps its refresh rate in a setting of its own.", 14.0, BODY, c.muted)
+            .Slow | .Unsaid => {}
+        }
+        if f.stages.tone { button(s, mut v, "open", "Gray for single apps", false, .Open(.Grayer)) }
+        if toned(s, f) != "" { words(s, mut v, "now", toned(s, f), 14.0, BODY, c.muted) }
+    }
+}
+
+/// The apps that are on in a list.
+priv fn turned_on(f: sanguine.phone.Facts, list: List) -> Vec<str> {
+    if list is .LeftAlone { f.prefs.leave.clone() } else { [t.app.clone() for t in f.prefs.tones] }
+}
+
+priv fn picker(s: Screen, f: sanguine.phone.Facts, mut v: ui.View<Msg>, list: List) {
+    let c = s.ink()
+    let (title, why) = match list {
+        .LeftAlone => ("Apps left alone", "Your screen shows True color while one of the apps that you turn on here is in front.")
+        .Grayer => ("Gray for single apps", "While a look is on, an app that you turn on here can be grayer than the look. It cannot be less gray.")
+    }
+    words(s, mut v, "title", title, 28.0, DISPLAY, c.ink)
     v.describe_heading()
-    words(s, mut v, "why", "Your screen shows True color while one of the apps that you turn on here is in front.", 16.0, BODY, s.ink().ink)
-    button(s, mut v, "done", "Done", true, .Choose(false))
-    v.col("apps", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
+    words(s, mut v, "why", why, 16.0, BODY, c.ink)
+    let on = turned_on(f, list)
+    v.col("apps", group()) { mut v =>
         for i in 0..s.apps.len() {
             let app = s.apps[i]
-            switch(s, mut v, "app", i, app.name, "", f.prefs.leave.contains(app.id), .Leave(app.id.clone()))
+            let is_on = on.contains(app.id)
+            let msg: Msg = match list {
+                .LeftAlone => .Leave(app.id.clone())
+                .Grayer => if is_on { .Plain(app.id.clone()) } else { .Gray { app: app.id.clone(), to: 100 } }
+            }
+            switch(s, mut v, "app", i, app.name, "", is_on, msg)
+            if list is .Grayer { for t in f.prefs.tones { if t.app == app.id { level(s, mut v, "level", i, app.id, t.gray) } } }
         }
     }
 }
 
-priv fn leave(s: Screen, exact: bool, mut v: ui.View<Msg>) {
+priv fn leave(s: Screen, f: sanguine.phone.Facts, mut v: ui.View<Msg>) {
+    let exact = f.prefs.root
     let by_hand = if exact { "restart the phone and turn off Dark theme" } else { "turn off Color correction, Night Light, Extra dim and Dark theme" }
-    words(s, mut v, "leave", "Pick True color before you uninstall Sanguine. Android keeps these settings when an app is gone. To undo them by hand, $by_hand in Android's Settings.", 14.0, BODY, s.ink().muted)
+    let held = if f.note is .Some(n) { [k for k in sanguine.phone.KEYS if n.held[k.index()] is .Some(_)] } else { [] }
+    let rate = if f.rates.hold() is .Can || held.contains(.Peak) || held.contains(.Low) { " Set the refresh rate again too." } else { "" }
+    let gray = if !exact && (f.levels() || f.tones.len() > 0 || held.contains(.Level)) { " Restart the phone to end part gray." } else { "" }
+    words(s, mut v, "leave", "Pick True color before you uninstall Sanguine. Android keeps these settings when an app is gone. To undo them by hand, $by_hand in Android's Settings.$rate$gray", 14.0, BODY, s.ink().muted)
 }
 
 /// Red gives the eye 21 percent of white's brightness, so the middle square comes out as gray as one of its
@@ -287,6 +444,17 @@ priv fn compare(s: Screen, said: Option<sanguine.Counts>, mut v: ui.View<Msg>) {
     }
 }
 
+/// The space above each way to set the app up.
+priv fn apart(mut v: ui.View<Msg>) -> ui.StyleId { v.style(ui.Style { pad: ui.Insets { left: 0.0, top: 14.0, right: 0.0, bottom: 0.0 } }) }
+
+priv fn without_computer(s: Screen, f: sanguine.phone.Facts, mut v: ui.View<Msg>, filled: bool) {
+    v.col("here", ui.Box { w: .Fill, h: .Hug, gap: 12.0, style: apart(mut v) }) { mut v =>
+        words(s, mut v, "name", "Use Shizuku on this phone", 22.0, DISPLAY, s.ink().ink)
+        v.describe_heading()
+        shizuku(s, f, mut v, "", filled)
+    }
+}
+
 /// Something to use on the computer: the text in a frame, and the button that sends `send` there.
 priv fn way(s: Screen, mut v: ui.View<Msg>, text: str, label: str, filled: bool, send: str) {
     let c = s.ink()
@@ -295,17 +463,26 @@ priv fn way(s: Screen, mut v: ui.View<Msg>, text: str, label: str, filled: bool,
     button(s, mut v, "send", label, filled, .Send(send.clone()))
 }
 
-priv fn setup(s: Screen, mut v: ui.View<Msg>) {
+priv fn setup(s: Screen, f: sanguine.phone.Facts, mut v: ui.View<Msg>) {
     let c = s.ink()
-    words(s, mut v, "why", "Sanguine needs one permission to change your screen. Android gives it only from a computer, and only once.", 17.0, BODY, c.ink)
-    let part = v.style(ui.Style { pad: ui.Insets { left: 0.0, top: 8.0, right: 0.0, bottom: 0.0 } })
-    v.col("page", ui.Box { w: .Fill, h: .Hug, gap: 12.0, style: part }) { mut v =>
+    // Shizuku that is running and allowed gives the permission by itself, so it is a way only until then.
+    let ways = !(f.shizuku is .Unavailable | .Ready)
+    // Shizuku comes first for someone who has it. To install and start it takes longer than the setup page.
+    let here = ways && !(f.shizuku is .Missing)
+    let either = if ways { " Shizuku can give it on this phone, or a computer can." } else { "" }
+    words(s, mut v, "why", "Sanguine needs one permission to change your screen, and only once.$either", 17.0, BODY, c.ink)
+    if f.shizuku is .Ready && f.refused is .Some(_) {
+        words(s, mut v, "refused", "Android did not let Shizuku give the permission. Use a computer.", 17.0, BODY, c.ink)
+    }
+    if here { without_computer(s, f, mut v, true) }
+    v.col("page", ui.Box { w: .Fill, h: .Hug, gap: 12.0, style: apart(mut v) }) { mut v =>
         words(s, mut v, "name", "Use the setup page", 22.0, DISPLAY, c.ink)
         v.describe_heading()
         words(s, mut v, "how", "This web page gives the permission for you, over a USB cable. Open it in Chrome or Edge on a computer:", 16.0, BODY, c.ink)
-        way(s, mut v, PAGE, "Send the link to your computer", true, "https://$PAGE/")
+        way(s, mut v, PAGE, "Send the link to your computer", !here, "https://$PAGE/")
     }
-    v.col("adb", ui.Box { w: .Fill, h: .Hug, gap: 12.0, style: part }) { mut v =>
+    if ways && !here { without_computer(s, f, mut v, false) }
+    v.col("adb", ui.Box { w: .Fill, h: .Hug, gap: 12.0, style: apart(mut v) }) { mut v =>
         words(s, mut v, "name", "Or use adb", 22.0, DISPLAY, c.ink)
         v.describe_heading()
         words(s, mut v, "one", "1. On this phone, open Settings, then Developer options, and turn on USB debugging.", 16.0, BODY, c.ink)
@@ -314,7 +491,7 @@ priv fn setup(s: Screen, mut v: ui.View<Msg>) {
         way(s, mut v, GRANT, "Send the line to your computer", false, GRANT)
     }
     words(s, mut v, "then", "This screen moves on by itself when the permission is there.", 14.0, BODY, c.muted)
-    leave(s, false, mut v)
+    leave(s, f, mut v)
 }
 
 priv fn question(s: Screen, f: sanguine.phone.Facts, left: i32, mut v: ui.View<Msg>) {
@@ -331,13 +508,19 @@ priv fn looks(s: Screen, f: sanguine.phone.Facts, mut v: ui.View<Msg>) {
     let c = s.ink()
     let gap = missing(f)
     v.col("modes", group()) { mut v =>
-        for m in sanguine.MODES { row(s, f, mut v, m) }
+        for m in sanguine.MODES {
+            let sets = m == f.on() && !(m is .TrueColor) && f.levels()
+            row(s, f, mut v, m, !sets)
+            if sets { level(s, mut v, "level", 0, "", f.prefs.gray(m)) }
+        }
+        if again(f) != "" { words(s, mut v, "again", again(f), 16.0, BODY, c.ink) }
         if gap != "" { words(s, mut v, "missing", gap, 14.0, BODY, c.muted) }
     }
     // Only a look that is all gray turns red into a gray to compare.
     let comparable = f.prefs.root && refusal(f) == "" && f.note is .Some(n) && n.numbers() is .Some(_) && n.mode.start().gray == 100
     let comparing = comparable && (s.comparing || f.prefs.counts is .None)
     if comparing { v.col("compare", group()) { mut v => compare(s, f.prefs.counts, mut v) } }
+    if f.owes() { shizuku(s, f, mut v, "Part of the last look is still on, because only Shizuku can take it off.", true) }
     // A phone without root sees nothing about it.
     if f.su && !f.prefs.root {
         v.col("root", group()) { mut v =>
@@ -347,6 +530,7 @@ priv fn looks(s: Screen, f: sanguine.phone.Facts, mut v: ui.View<Msg>) {
     }
     v.col("schedule", group()) { mut v => schedule(s, f, mut v) }
     v.col("alone", group()) { mut v => alone(s, f, mut v) }
+    extras(s, f, mut v)
     if f.prefs.root || s.can_add_tile {
         v.col("more", group()) { mut v =>
             if comparable && !comparing { button(s, mut v, "again", "Compare the squares again", false, .Compare) }
@@ -354,7 +538,7 @@ priv fn looks(s: Screen, f: sanguine.phone.Facts, mut v: ui.View<Msg>) {
             if s.can_add_tile { button(s, mut v, "tile", "Add the Quick Settings tile", false, .AddTile) }
         }
     }
-    leave(s, f.prefs.root, mut v)
+    leave(s, f, mut v)
 }
 
 impl ui.App<Msg> for Screen {
@@ -370,16 +554,20 @@ impl ui.App<Msg> for Screen {
                 v.col("refused", ui.Box { w: .Fill, h: .Hug, style: bar }) { mut v => words(s, mut v, "why", refusal(f), 16.0, BODY, c.surface) }
             }
             let pad = v.style(ui.Style { pad: ui.Insets.xy(20.0, 24.0) })
-            if s.choosing && f.granted && !f.waiting() {
-                v.key(.Escape, ui.Mods {}, .Choose(false))
-                return v.scroll("list", ui.Box { w: .Fill, h: .Fill, gap: 16.0, style: pad }) { mut v => picker(s, f, mut v) }
+            if s.list() is .Some(list) {
+                v.key(.Escape, ui.Mods {}, .Done)
+                v.scroll("list${s.openings}", ui.Box { w: .Fill, h: .Fill, gap: 16.0, style: pad }) { mut v => picker(s, f, mut v, list) }
+                let foot = v.style(ui.Style { pad: ui.Insets.xy(20.0, 12.0) })
+                return v.col("foot", ui.Box { w: .Fill, h: .Hug, style: foot }) { mut v => button(s, mut v, "done", "Done", true, .Done) }
             }
-            v.scroll("page", ui.Box { w: .Fill, h: .Fill, gap: 16.0, style: pad }) { mut v =>
+            // How far a page is scrolled goes with its name. Under one name for both, the looks would come up in
+            // their middle after a setup screen that was scrolled down.
+            v.scroll(if f.granted { "page" } else { "setup" }, ui.Box { w: .Fill, h: .Fill, gap: 16.0, style: pad }) { mut v =>
                 // A refused look is not on, so there is nothing to keep. It goes back when its time is over.
                 if f.granted && f.waiting() && f.left is .Some(left) && refusal(f) == "" { return question(s, f, left, mut v) }
                 words(s, mut v, "title", "Sanguine", 32.0, DISPLAY, c.ink)
                 v.describe_heading()
-                if !f.granted { return setup(s, mut v) }
+                if !f.granted { return setup(s, f, mut v) }
                 v.col("looks", ui.Box { w: .Fill, h: .Hug, gap: 24.0 }) { mut v => looks(s, f, mut v) }
             }
         }
@@ -387,10 +575,31 @@ impl ui.App<Msg> for Screen {
 
     fn on(mut s: Self, msg: Msg, mut _cmds: ui.Cmds<Msg>) {
         s.comparing = msg is .Compare
-        if msg is .Choose(open) { s.choosing = open }
-        if msg is .Choose(_) || msg is .Compare { return }
-        s.asked.push(msg.clone())
-        // The notification has a button for True color, so turning this switch on asks to show it.
-        if msg is .Watch && s.facts is .Some(f) && !f.prefs.watch { s.asked.push(.Notices) }
+        match msg {
+            .Compare => {}
+            .Done => s.open = .None
+            .Open(list) => {
+                s.open = .Some(list)
+                s.openings += 1
+                // The apps that are on come first, and only now, so that none moves away under a finger.
+                if s.facts is .Some(f) {
+                    let on = turned_on(f, list)
+                    let first = [a.clone() for a in s.apps if on.contains(a.id)]
+                    for a in s.apps { if !on.contains(a.id) { first.push(a.clone()) } }
+                    s.apps = first
+                }
+            }
+            .Drag { app, to } => { s.drag = .Some(sanguine.phone.Tone { app: app.clone(), gray: to }) }
+            .Gray { app, to } => {
+                s.drag = .Some(sanguine.phone.Tone { app: app.clone(), gray: to })
+                s.asked.push(msg.clone())
+            }
+            .Watch => {
+                s.asked.push(.Watch)
+                // The notification has a button for True color, so turning this switch on asks to show it.
+                if s.facts is .Some(f) && !f.prefs.watch { s.asked.push(.Notices) }
+            }
+            _ => s.asked.push(msg.clone())
+        }
     }
 }

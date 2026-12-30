@@ -4,6 +4,7 @@ import android.app.AlarmManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.os.DeadObjectException
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
@@ -43,8 +44,12 @@ object Engine {
      */
     @Volatile private var refusal: Pair<Int?, Boolean?> = null to null
 
-    /** The open screen, which gets the last report of every run. */
+    /** The open screen, which gets the last report of a run, unless the person has asked for something since. */
     var screen: ((ByteArray) -> Unit)? = null
+
+    /** How often the person asked for something. */
+    @Volatile
+    private var taps = 0
 
     /** The tile while Android shows it, which gets the last order of every run. A look can go back at that time. */
     var tile: ((JSONObject) -> Unit)? = null
@@ -52,14 +57,18 @@ object Engine {
     /** The mode that the tile wants the screen to show, or null. */
     var wanted: Int? = null
 
-    /** [about] is the app to put on the list of apps left alone, or to take off it. [done] gets Blood's last order, on the main thread. */
-    fun ask(context: Context, code: Int, index: Int = 0, about: String = "", done: (JSONObject) -> Unit = {}) {
+    /** [about] is the app that the ask is about, if any. [done] gets Blood's last order, on the main thread. */
+    fun ask(context: Context, code: Int, value: Int = 0, about: String = "", done: (JSONObject) -> Unit = {}) {
         val app = context.applicationContext
+        if (code != Core.WAKE) taps++
+        val tap = taps
         worker.post {
-            val (report, last) = run(app, code, index, about)
+            val (report, last) = run(app, code, value, about)
             if (last.getString("act") == "rest") setAlarms(app, if (last.isNull("alarm")) null else last.getLong("alarm"))
             main.post {
-                screen?.invoke(report)
+                // The screen already shows a gray level that the person just tapped, and counts the next step from
+                // it. A report from before that tap would take it back.
+                if (tap == taps) screen?.invoke(report)
                 tile?.invoke(last)
                 Watcher.follow(app, last)
                 done(last)
@@ -87,7 +96,7 @@ object Engine {
         return if (millis > 0) ((millis + 999) / 1000).toInt() else null
     }
 
-    private fun run(app: Context, code: Int, index: Int, about: String): Pair<ByteArray, JSONObject> {
+    private fun run(app: Context, code: Int, value: Int, about: String): Pair<ByteArray, JSONObject> {
         val phone = Phone(app)
         phone.leaveCar()
         var ask = code
@@ -104,15 +113,15 @@ object Engine {
                 refused = key
             }
             val report = phone.report(left(), refused, rooted, themed, about)
-            val next = Core.next(ask, index, report)
+            val next = Core.next(ask, value, report)
             if (next == null) {
                 Log.w("Sanguine", "Blood gave no answer")
                 return phone.report(left(), key, rooted, themed, about) to JSONObject().put("act", "none")
             }
             val order = JSONObject(String(next))
             val act = order.getString("act")
-            // The same ask comes again with the root manager's answer.
-            if (act != "root") ask = Core.WAKE
+            // The same ask comes again, with the permission or with the root manager's answer.
+            if (act != "root" && act != "grant") ask = Core.WAKE
             key = order.optInt("key", 0).coerceAtLeast(0)
             // Blood has read the refusal. It stands only if this is the last order.
             val read = refused
@@ -134,6 +143,9 @@ object Engine {
                         themed = true
                         phone.showTheme()
                     }
+                    "warmth" -> phone.showWarmth(order.getInt("value"))
+                    "tone" -> phone.setTone(order.getString("text"), order.getInt("value"))
+                    "grant" -> phone.grant()
                     "turned" -> phone.setTurned(if (order.isNull("value")) null else order.getLong("value"))
                     "save" -> phone.writePrefs(order.getString("text"))
                     else -> {
@@ -142,6 +154,9 @@ object Engine {
                         return report to order
                     }
                 }
+            } catch (e: DeadObjectException) {
+                // Not a refusal. The next report says that Shizuku is gone, and Blood goes on without it.
+                Log.w("Sanguine", "Shizuku stopped during $order")
             } catch (e: Exception) {
                 Log.w("Sanguine", "Android refused $order", e)
                 refused = key

@@ -12,5 +12,5 @@ object Core {
     const val TAP = 3
 
     /** The one next thing to do. Null means that Blood stopped on an error of its own. */
-    external fun next(code: Int, index: Int, report: ByteArray): ByteArray?
+    external fun next(code: Int, value: Int, report: ByteArray): ByteArray?
 }

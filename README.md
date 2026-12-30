@@ -123,7 +123,7 @@ adb install sanguine.apk
 adb shell pm grant me.vinspee.sanguine android.permission.WRITE_SECURE_SETTINGS
 ```
 
-The permission stays through updates and ends when you uninstall the app. You can also open `sanguine.apk` on the phone itself, but no mode works until a computer has given the permission. Until then, the app names the setup page and shows the `adb shell` line, with a button to send either to your computer.
+The permission stays through updates and ends when you uninstall the app. You can also open `sanguine.apk` on the phone itself, but no mode works until the app has the permission. [Shizuku](#with-shizuku) can give it, and on Android 11 or later that takes no computer. Until then, the app names each way. A button sends the setup page's link or the `adb shell` line to your computer.
 
 From 2027, Google extends [a check of app developers](https://developer.android.com/blog/posts/android-developer-verification-2027) to every way of installing on phones that it certifies. Sanguine is not registered for it. To install or update Sanguine by opening the file, you then need [Google's advanced flow](https://support.google.com/android/answer/17588095), which has a 24-hour wait. The setup page and the two lines above do not need it.
 
@@ -136,7 +136,7 @@ From 2027, Google extends [a check of app developers](https://developer.android.
 | Lamp | on | 2596 K | | |
 | Candle | on | 2596 K | level 50 | on |
 
-These numbers are for Android's own Night Light. Other phones have other limits, and the app works out the warmth whose white is nearest to the mode's. Darkroom needs [root](#with-root), because Night Light cannot take away green. Android's gray is all or nothing, so Dusk has none.
+These numbers are for Android's own Night Light. Other phones have other limits, and the app works out the warmth whose white is nearest to the mode's. Darkroom needs [root](#with-root), because Night Light cannot take away green. Android's own gray is all or nothing, so Dusk has none without Shizuku or root.
 
 The first time a mode uses one of these four, or the exact colors of a rooted phone, the app asks "Keep this look?" and goes back after 15 seconds without an answer. The Quick Settings tile switches between True color and the last mode, or the mode for the hour while the schedule is on. Hold it to open the app.
 
@@ -150,13 +150,13 @@ True color puts every setting back the way it was, by the same rule as [on the M
 - If you turn off Extra dim while Candle is on, Sanguine cannot tell and still shows Candle.
 - On a phone without Night Light or Extra dim, the app leaves that part out and says so. It never writes the settings of a part that Android says is missing, because that can turn the screen black. Samsung phones have a blue light filter of their own instead of Night Light, so no mode is warm there.
 - If your phone's theme changes by itself at sunset or on a schedule, Android can hold Candle's dark theme back until the screen next turns off. It does this after a change of that schedule while the screen is on.
-- When a mode changes only the warmth, the gray blinks once. Android shows a new warmth only when gray goes on or off.
+- Without Shizuku or root, the gray blinks once when a mode changes only the warmth. Android shows a new warmth only when gray goes on or off.
 - The times of the schedule are fixed. Android can start a mode up to 10 minutes late, or up to an hour late while the phone lies idle, because exact times need a permission that Android keeps for alarm clocks and calendars.
 - If you do not open Sanguine for 8 days, Android 13 and later let the schedule start only one mode a day, unless the phone is charging. Choose **Let it run in the background** under the schedule to keep them all.
 - From Android 15, usage access is locked for an app that you installed from a downloaded file. To unlock it, open Sanguine's App info in Android's Settings, then the menu at the top, and choose Allow restricted settings.
 - An app left alone can take a second or two to get its colors. While two apps share the screen, only the one you used last counts.
 - If you force Sanguine to stop in Android's Settings, the schedule and the apps left alone stop until you open it again.
-- Without root, Sanguine leaves the warmth alone on a phone whose settings offer no choice of screen colors, because Android does not reliably show one that an app sets there. Every warm mode then has the intensity that you set in Android's own Night Light settings. Newsprint stays plain gray when that is too warm for it.
+- Without Shizuku or root, Sanguine leaves the warmth alone on a phone whose settings offer no choice of screen colors, because Android does not reliably show one that an app sets there. Every warm mode then has the intensity that you set in Android's own Night Light settings. Newsprint stays plain gray when that is too warm for it.
 - Without root, no mode is warmer than the phone's own Night Light goes, which is 2596 K in Android's numbers.
 
 ### With root
@@ -176,6 +176,24 @@ The schedule and the apps left alone use these colors too. The first look made w
 - If you uninstall the app without picking True color, the numbers stay until the phone restarts.
 - **Use root** shows only when the app can see a `su` command. Some root managers hide it until you allow the app in them.
 
+### With Shizuku
+
+[Shizuku](https://shizuku.rikka.app) is a free app by other people. It lends an app the rights of Android's shell user, which are those that `adb` has. While it runs and lets Sanguine in, Sanguine adds:
+
+- any gray level for a mode. Dusk starts at 50 percent. This needs Android 12 or later.
+- a steady 60 Hz while a mode is on, on a screen that can go faster.
+- gray for single apps while a mode is on. An app can be grayer than the mode, not less gray. This needs Android 12 or later.
+- a change of warmth with no blink, also on a phone without a choice of screen colors.
+
+On a rooted phone where Sanguine uses root, a mode has its exact gray and warmth already. Shizuku then adds only the steady 60 Hz and the gray for single apps.
+
+The first level between no gray and all gray, and the first 60 Hz, ask "Keep this look?" too. If you do not keep it, the mode has the gray from before at its next pick, and 60 Hz is off again. The schedule brings a mode without a part that you have not kept yet, and the app says when a new pick would add one.
+
+Shizuku stops when the phone restarts, and so do the gray levels. Sanguine then uses what it can do alone, and brings the levels back when Shizuku runs again. What only Shizuku can undo waits for it too: if you pick True color while it is stopped, the app says that a part is still on and puts it back once Shizuku runs. On a phone without a choice of screen colors, that part includes the warmth of Night Light.
+
+- Some makers keep the refresh rate in a setting of their own. Sanguine looks for one, and does not offer 60 Hz on such a phone.
+- Shizuku works for the main user of the phone only.
+
 ## Work on it
 
 ```sh
@@ -193,18 +211,22 @@ tools/android-app.sh                # builds out/sanguine.apk
 ```sh
 emulator -avd <name> -writable-system
 tools/android-stages.sh emulator-5554
+tools/android-shizuku.sh emulator-5554
 tools/android-journey.py emulator-5554
 ```
 
-Run both again with `tools/android-stages.sh emulator-5554 one-warmth`, which makes a phone without a choice of screen colors.
+`tools/android-shizuku.sh` installs Shizuku for the part of the journey that needs it. Set `hw.lcd.vsync=120` in the emulator's `config.ini` too, because a screen that never goes above 60 Hz has nothing to hold.
 
-The modes made with root need an emulator with a root manager. `tools/android-root.sh` prepares a plain one for Magisk, without `-writable-system`. Start that emulator again with the file that the script writes, and then add Night Light and Extra dim:
+Then run `tools/android-stages.sh emulator-5554 one-warmth`, which makes a phone without a choice of screen colors, and the journey again.
+
+The modes made with root need an emulator with a root manager. `tools/android-root.sh` prepares a plain one for Magisk, without `-writable-system`. Start that emulator again with the file that the script writes, and then add Night Light, Extra dim and Shizuku:
 
 ```sh
 emulator -avd <name>
 tools/android-root.sh emulator-5554
 emulator -avd <name> -ramdisk out/android-root/ramdisk.img
 tools/android-stages.sh emulator-5554
+tools/android-shizuku.sh emulator-5554
 tools/android-journey.py emulator-5554
 ```
 
@@ -226,4 +248,4 @@ docker build -t sanguine-site .                      # nginx serving both pages 
 docker run --rm -p 8080:8080 sanguine-site           # http://localhost:8080, health at /healthz
 ```
 
-`pkg/objc` and `pkg/jni` are unchanged copies from Blood 0.0.23 with their own MIT license. Sanguine is under the MIT license in `LICENSE`.
+`pkg/objc` and `pkg/jni` are unchanged copies from Blood 0.0.23 with their own MIT license. The Android app contains Shizuku's API library, also under the MIT license, in `android/app/src/main/assets/licenses`. Sanguine is under the MIT license in `LICENSE`.
