@@ -32,7 +32,7 @@ test("the page uses the app's own modes, sliders and times", () => {
   const luma = look.match(/LUMA: \[f64; 3\] = \[(.+)\]/)[1].split(", ").map(Number);
   assert.deepEqual(site.LUMA, luma);
 
-  const slots = [...read("core/day.blood").matchAll(/Slot \{ minute: (\d+), mode: \.(\w+) \}/g)];
+  const slots = [...read("core/day.blood").match(/fn start_slots\(\)[^]*?\n\}/)[0].matchAll(/Slot \{ minute: (\d+), mode: \.(\w+) \}/g)];
   assert.deepEqual(site.SLOTS, slots.map(([, minute, m]) => ({ minute: Number(minute), mode: key(m) })));
 });
 

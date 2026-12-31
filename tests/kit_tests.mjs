@@ -211,7 +211,7 @@ test("the kit has the app's modes, in its order, with its grays, dark modes and 
   const darks = [...body(look, "Mode.dark").matchAll(/\.(\w+)(?= [|}])/g)].map((m) => m[1]);
   assert.deepEqual(kit.MODES.map((m) => m.name), order.map((m) => names[m]));
 
-  const slots = [...read("core/day.blood").matchAll(/Slot \{ minute: (\d+), mode: \.(\w+) \}/g)].map(([, minute, m]) => [names[m], Number(minute)]);
+  const slots = [...read("core/day.blood").match(/fn start_slots\(\)[^]*?\n\}/)[0].matchAll(/Slot \{ minute: (\d+), mode: \.(\w+) \}/g)].map(([, minute, m]) => [names[m], Number(minute)]);
   assert.deepEqual(kit.MODES.filter((m) => m.minute !== undefined).map((m) => [m.name, m.minute]), slots);
 
   for (const m of order) {
