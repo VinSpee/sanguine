@@ -140,7 +140,11 @@ These numbers are for Android's own Night Light. Other phones have other limits,
 
 The first time a mode uses one of these four, or the exact colors of a rooted phone, the app asks "Keep this look?" and goes back after 15 seconds without an answer. The Quick Settings tile switches between True color and the last mode, or the mode for the hour while the schedule is on. Hold it to open the app.
 
-Turn on **Schedule** to get Newsprint from 7:00 AM, Lamp from 7:00 PM and Candle from 10:00 PM. A mode you pick by hand lasts until the next of these times. A mode takes part once you have picked it and kept it, because nobody may be there to answer when its time comes. Nothing runs in between: Android wakes the app at each time, after a restart and when the clock or the time zone changes.
+Turn on **Schedule** to change the mode by itself. It starts with three steps: Newsprint at 7:00 AM, Lamp at 7:00 PM and Candle at 10:00 PM. Tap a step to change its mode, move its start by 15 minutes or remove it. **Add a step** adds one, up to eight. A mode you pick by hand lasts until the next step starts. Editing the schedule does not end it. Nothing runs in between: Android wakes the app when a step starts, after a restart and when the clock or the time zone changes.
+
+A step waits when its mode cannot start by itself, and its row says why. You may not have picked and kept that mode yet, and nobody may be there to answer when its time comes. Or the phone cannot show it now. The step before it goes on meanwhile.
+
+A step can also start at sunrise or sunset, or up to 3 hours before or after. For that, tap **Use this phone's location** on the step's page, and Android asks you to allow the approximate location. Sanguine reads it only while the app is open, and saves it rounded to a tenth of a degree, about 11 km. It works out the sun times on the phone and has no access to the network. After a trip, open the app once to get the times of the new place. Without a location, or on a day when the sun does not rise or set, the step starts at the time that it had before, and its row says so. **Stop using location** forgets the place.
 
 Turn on **Apps left alone** and choose apps to see them in true color while they are in front. This needs Android's usage access, which tells Sanguine which app is in front. Sanguine keeps no record of it. A notification stays there meanwhile, with a button for True color.
 
@@ -151,7 +155,7 @@ True color puts every setting back the way it was, by the same rule as [on the M
 - On a phone without Night Light or Extra dim, the app leaves that part out and says so. It never writes the settings of a part that Android says is missing, because that can turn the screen black. Samsung phones have a blue light filter of their own instead of Night Light, so no mode is warm there.
 - If your phone's theme changes by itself at sunset or on a schedule, Android can hold Candle's dark theme back until the screen next turns off. It does this after a change of that schedule while the screen is on.
 - Without Shizuku or root, the gray blinks once when a mode changes only the warmth. Android shows a new warmth only when gray goes on or off.
-- The times of the schedule are fixed. Android can start a mode up to 10 minutes late, or up to an hour late while the phone lies idle, because exact times need a permission that Android keeps for alarm clocks and calendars.
+- Android can start a mode up to 10 minutes late, or up to an hour late while the phone lies idle, because exact times need a permission that Android keeps for alarm clocks and calendars.
 - If you do not open Sanguine for 8 days, Android 13 and later let the schedule start only one mode a day, unless the phone is charging. Choose **Let it run in the background** under the schedule to keep them all.
 - From Android 15, usage access is locked for an app that you installed from a downloaded file. To unlock it, open Sanguine's App info in Android's Settings, then the menu at the top, and choose Allow restricted settings.
 - An app left alone can take a second or two to get its colors. While two apps share the screen, only the one you used last counts.
@@ -169,7 +173,7 @@ Some phones multiply color values by the numbers, and others multiply light. And
 
 A restart clears the numbers, and Android replaces them when one of its own color settings changes. Sanguine starts by itself after both and sends them again. True color takes them away and makes Android send its own colors again, also when Sanguine has lost its root access by then.
 
-The schedule and the apps left alone use these colors too. The first look made with root asks "Keep this look?" once more, and the schedule waits for that answer. If root is refused when the time of a mode comes, the mode before it stays.
+The schedule and the apps left alone use these colors too. The first look made with root asks "Keep this look?" once more, and the schedule waits for that answer. If root is refused when a step starts, the mode before it stays. A step with Darkroom waits while Sanguine does not use root.
 
 - Android decides when Sanguine may start after a change of a color setting. Until then, the screen shows Android's own colors.
 - Sanguine cannot tell when another app replaces the numbers without changing a setting. Open Sanguine to send them again.
@@ -220,7 +224,7 @@ tools/android-app.sh                # builds out/sanguine.apk
 
 `tools/prove.sh` changes the colors of the real screen and ends the app in several ways. It checks Night Shift, the theme, the comfort switches and the note itself; watch the screen for the colors.
 
-`tools/android-app.sh` needs the Android SDK with its NDK, and a JDK 17. It signs with your computer's own debug key, so uninstall a downloaded copy before you install one that you built. The app's decisions are in `core/phone.blood` and `core/phone_app.blood` and its screen is in `android/ui`, all in Blood. The Kotlin in `android/app` reads the phone and carries out one step at a time. `tools/android-journey.py` uses the app on an arm64 Android 16 emulator as a person does and reads the settings after each step. It is not part of CI, so run it before you merge a change to the app. Most emulators have no Night Light or Extra dim. `tools/android-stages.sh` turns both on in one with a system image without Google Play:
+`tools/android-app.sh` needs the Android SDK with its NDK, and a JDK 17. It signs with your computer's own debug key, so uninstall a downloaded copy before you install one that you built. The app's decisions are in `core/phone.blood` and `core/phone_app.blood` and its screen is in `android/ui`, all in Blood. The Kotlin in `android/app` reads the phone and carries out one step at a time. `tools/android-journey.py` uses the app on an arm64 Android 16 emulator as a person does and reads the settings after each step. It is not part of CI, so run it before you merge a change to the app. To check an update too, put an earlier version that you built in `out/earlier.apk`. Most emulators have no Night Light or Extra dim. `tools/android-stages.sh` turns both on in one with a system image without Google Play:
 
 ```sh
 emulator -avd <name> -writable-system

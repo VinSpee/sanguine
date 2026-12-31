@@ -1,0 +1,181 @@
+/// The schedule under the looks, and the page of one of its steps.
+namespace sanguine.android
+
+/// How the Activity stands with the phone's location. `Unasked` is that Android asks the person when the app
+/// wants it. With `Blocked` it no longer does, and only App info gives the permission. `Off` is the phone's own
+/// switch, and `Nowhere` is that Android had no location to give.
+@derive(Copy, Eq, Show)
+pub enum Locating { Unasked, Blocked, Off, Reading, Nowhere, Ready }
+
+/// In the order of the Activity's numbers.
+pub const LOCATING: [Locating; 6] = [.Unasked, .Blocked, .Off, .Reading, .Nowhere, .Ready]
+
+/// Why a step does not start. `Behind` is a step that starts at the same time and comes first.
+@derive(Copy, Eq, Show)
+priv enum Wait { Look(sanguine.phone.Skip), Behind(sanguine.Mode) }
+
+priv fn wait(f: sanguine.phone.Facts, i: u64) -> Option<Wait> {
+    let slots = f.prefs.slots
+    if f.skips(slots[i].mode) is .Some(skip) { return .Some(.Look(skip)) }
+    for k in 0..i {
+        if slots[k].today(f.here()) == slots[i].today(f.here()) && f.skips(slots[k].mode) is .None { return .Some(.Behind(slots[k].mode)) }
+    }
+    .None
+}
+
+/// What a look without any stage of this phone needs.
+pub fn stage_needed(f: sanguine.phone.Facts) -> str {
+    if f.stages.level && !(f.shizuku is .Unavailable) { "Night Light or Shizuku" } else { "Night Light" }
+}
+
+priv fn sun(s: sanguine.Sun) -> str { if s is .Rise { "sunrise" } else { "sunset" } }
+
+/// "Sunset" is "at sunset" inside a sentence, and "30 min before sunset" stays that.
+priv fn by_sun(s: sanguine.SunStart) -> str { if s.shift == 0 { "at ${sun(s.sun)}" } else { s.name() } }
+
+/// "10:00 PM", "At sunset. Today 5:08 PM.", or why it starts at its clock time instead.
+priv fn starts(f: sanguine.phone.Facts, slot: sanguine.Slot) -> str {
+    let time = sanguine.clock(slot.today(f.here()))
+    let .Some(s) = slot.sun else { return time }
+    let name = if s.shift == 0 { "At ${sun(s.sun)}" } else { s.name() }
+    if !slot.by_clock(f.here()) { return "$name. Today $time." }
+    if f.prefs.place is .None { return "$name, but $time until Sanguine knows this phone's place." }
+    "$name, but $time today, because the sun does not ${if s.sun is .Rise { "rise" } else { "set" }}."
+}
+
+/// What the row of step `i` says under its name.
+priv fn row_words(f: sanguine.phone.Facts, i: u64) -> str {
+    let when = starts(f, f.prefs.slots[i])
+    let why = match wait(f, i) {
+        .Some(.Look(.NeedsRoot)) => "Waits: needs root."
+        .Some(.Look(.NeedsNightLight)) => "Waits: needs ${stage_needed(f)}."
+        .Some(.Look(.Unkept)) => "Waits: pick it above and keep it once."
+        .Some(.Behind(m)) => "Skipped: ${m.name()} starts at the same time."
+        .None => return when
+    }
+    if when.ends_with(".") { "$when $why" } else { "$when. $why" }
+}
+
+/// What step `i` does, in one or two sentences.
+priv fn step_words(f: sanguine.phone.Facts, i: u64) -> str {
+    let slot = f.prefs.slots[i]
+    let name = slot.mode.name()
+    match wait(f, i) {
+        .Some(.Look(.NeedsRoot)) => return "$name needs root, so this step waits. The step before it goes on."
+        .Some(.Look(.NeedsNightLight)) => return "$name needs ${stage_needed(f)}, so this step waits. The step before it goes on."
+        .Some(.Look(.Unkept)) => return "This step waits until you pick $name under the title Sanguine and keep it once. The step before it goes on."
+        .Some(.Behind(m)) => return "${m.name()} starts at the same time, so this step does not start."
+        .None => {}
+    }
+    let at = slot.today(f.here())
+    let start = if slot.sun is .Some(s) && !slot.by_clock(f.here()) { by_sun(s) } else { "at ${sanguine.clock(at)}" }
+    let here = f.here().at(f.now / sanguine.DAY * sanguine.DAY + at.to_i64())
+    if sanguine.next_slot(f.slots(), here) is .Some((next, then)) && next != slot {
+        return "$name starts $start and lasts until ${next.mode.name()} at ${sanguine.clock((then % sanguine.DAY).to_u16())}."
+    }
+    "$name starts $start and stays on, because no other step starts."
+}
+
+pub fn schedule(s: Screen, f: sanguine.phone.Facts, mut v: ui.View<Msg>) {
+    let c = s.ink()
+    let on = f.prefs.follow
+    switch(s, mut v, "switch", 0, "Schedule", "Each step starts its look by itself.", on, .Follow)
+    if !on { return }
+    words(s, mut v, "until", "${f.words()}.", 16.0, BODY, c.ink)
+    for i in sanguine.by_time(f.prefs.slots, f.here()) {
+        card(s, mut v, "step", i, f.prefs.slots[i].mode, row_words(f, i), false, wait(f, i) is .None, 0, .Open(.Step(i)))
+    }
+    let count = f.prefs.slots.len()
+    if count < sanguine.MOST { button(s, mut v, "add", "Add a step", false, .Add(count)) }
+    else { words(s, mut v, "most", "A schedule has at most ${sanguine.MOST} steps.", 14.0, BODY, c.muted) }
+    words(s, mut v, "late", "Android can start a look 10 minutes late, or an hour late while the phone lies idle.", 14.0, BODY, c.muted)
+    if f.limited {
+        words(s, mut v, "limited", "If you do not open Sanguine for a week, Android holds back most looks of the schedule. It does not when Sanguine can run in the background.", 16.0, BODY, c.ink)
+        button(s, mut v, "stay", "Let it run in the background", true, .Stay)
+    }
+}
+
+/// Where the phone is, for a step that follows the sun, and what the person can do about it.
+priv fn place(s: Screen, f: sanguine.phone.Facts, mut v: ui.View<Msg>, slot: sanguine.Slot) {
+    let c = s.ink()
+    let known = f.prefs.place is .Some(_)
+    if known && s.locating is .Ready | .Reading | .Nowhere {
+        return words(s, mut v, "place", "Sun times are for this phone's place, read when you open Sanguine.", 14.0, BODY, c.muted)
+    }
+    let (say, next) = match s.locating {
+        .Unasked | .Ready => ("Sanguine works out sun times from this phone's approximate location. It reads the location only while Sanguine is open, and saves it to a tenth of a degree, about 11 km.", "Use this phone's location")
+        .Blocked => ("Android does not let Sanguine read this phone's location. Allow it under Permissions, then come back here.", "Open App info")
+        .Off => ("Location is turned off on this phone. Turn it on, then come back here.", "Open location settings")
+        .Reading => ("Sanguine is reading this phone's location.", "")
+        .Nowhere => ("Android has no location for this phone now. Try again, or try later at another place.", "Try again")
+    }
+    let meanwhile = if known { "Sun times are for the last place that Sanguine read." } else { "Until Sanguine has a location, this step starts at ${sanguine.clock(slot.minute)}." }
+    words(s, mut v, "place", "$say $meanwhile", 16.0, BODY, c.ink)
+    if next != "" { button(s, mut v, "locate", next, !known, .Locate) }
+}
+
+/// Side by side, or one under the other where the words would break in the middle: on a narrow screen, or with
+/// large text.
+priv fn beside(s: Screen, mut v: ui.View<Msg>, key: str, body: |mut ui.View<Msg>| -> ()) {
+    let all = ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }
+    // "Newsprint" needs the most room, twice with its color.
+    if v.width() / s.scale >= 350.0 { v.row(key, all, body) } else { v.col(key, all, body) }
+}
+
+/// When the step starts, between the two buttons that move it.
+priv fn times(s: Screen, f: sanguine.phone.Facts, mut v: ui.View<Msg>, i: u64) {
+    let c = s.ink()
+    let slot = f.prefs.slots[i]
+    let (by, day, shift) = match slot.sun {
+        .Some(at) => (if at.shift == 0 { "At ${sun(at.sun)}" } else { at.name() }, "today", at.shift)
+        .None => ("Starts at", "every day", 0i16)
+    }
+    let lines = [("by", by, 14.0f32, c.muted), ("at", sanguine.clock(slot.today(f.here())), 20.0, c.ink), ("day", day, 14.0, c.muted)]
+    let (first, last) = (shift == -sanguine.FAR, shift == sanguine.FAR)
+    beside(s, mut v, "times") { mut v =>
+        button(s, mut v, "earlier", "15 min earlier", false, .Edit { slot: i, change: .Move(-15) }, if first { ui.DISABLED } else { 0 })
+        v.col("time", ui.Box { w: .Fill, h: .Hug }) { mut v =>
+            for (key, text, size, color) in lines {
+                let font = ui.Font { line_height: size * s.scale * 1.4, ..ui.Font.aligned(size * s.scale, BODY, .Center) }
+                v.text_box(key, text, .Fill, .Hug, v.style(ui.Style { color: .Some(color), font, transition: .Snap }))
+            }
+        }
+        button(s, mut v, "later", "15 min later", false, .Edit { slot: i, change: .Move(15) }, if last { ui.DISABLED } else { 0 })
+    }
+}
+
+pub fn step_page(s: Screen, f: sanguine.phone.Facts, mut v: ui.View<Msg>, i: u64) {
+    let c = s.ink()
+    let slot = f.prefs.slots[i]
+    words(s, mut v, "title", "Step", 28.0, DISPLAY, c.ink)
+    v.describe_heading()
+    words(s, mut v, "does", step_words(f, i), 16.0, BODY, c.ink)
+    button(s, mut v, "done", "Done", true, .Done)
+    v.col("look", group()) { mut v =>
+        words(s, mut v, "name", "Look", 22.0, DISPLAY, c.ink)
+        v.describe_heading()
+        for r in 0..3u64 {
+            beside(s, mut v, "pair$r") { mut v =>
+                for m in [sanguine.MODES[2 * r], sanguine.MODES[2 * r + 1]] {
+                    card(s, mut v, "look", m.index(), m, "", m == slot.mode, f.skips(m) is .None, ui.SELECTABLE, .Edit { slot: i, change: .Show(m) })
+                }
+            }
+        }
+    }
+    v.col("start", group()) { mut v =>
+        words(s, mut v, "name", "Starts", 22.0, DISPLAY, c.ink)
+        v.describe_heading()
+        let follows: Option<sanguine.Sun> = if slot.sun is .Some(sun) { .Some(sun.sun) } else { .None }
+        beside(s, mut v, "by") { mut v =>
+            for (key, label, to) in [("clock", "At a time", Option<sanguine.Sun>.None), ("rise", "At sunrise", .Some(.Rise)), ("set", "At sunset", .Some(.Set))] {
+                let on = to == follows
+                button(s, mut v, key, label, on, .Edit { slot: i, change: .Follow(to) }, ui.SELECTABLE | (if on { ui.SELECTED } else { 0 }))
+            }
+        }
+        // A step without a sun time starts at its clock time, and these move a sun step only away from the sun.
+        if follows is .None || !slot.by_clock(f.here()) { times(s, f, mut v, i) }
+        else if f.prefs.place is .Some(_) { words(s, mut v, "none", starts(f, slot), 16.0, BODY, c.ink) }
+        if follows is .Some(_) { place(s, f, mut v, slot) }
+    }
+    if f.prefs.slots.len() > 1 { button(s, mut v, "remove", "Remove this step", false, .Edit { slot: i, change: .Remove }) }
+}

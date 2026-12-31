@@ -23,8 +23,10 @@ import java.io.File
 import java.io.FileOutputStream
 import java.time.Instant
 import java.time.LocalDateTime
+import java.time.LocalTime
 import java.time.ZoneId
 import java.time.ZoneOffset
+import java.time.ZonedDateTime
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.math.roundToInt
@@ -58,8 +60,11 @@ class Phone(private val context: Context) {
 
     private val granted get() = context.checkSelfPermission(WRITE_SECURE_SETTINGS) == PERMISSION_GRANTED
 
-    /** `Facts` for Blood. [themed] is that this run has already asked Android to take over the theme. */
-    fun report(left: Int?, refused: Int?, rooted: Boolean?, themed: Boolean, app: String): ByteArray {
+    /**
+     * `Facts` for Blood. [themed] is that this run has already asked Android to take over the theme, and [about] is
+     * what the ask is about.
+     */
+    fun report(left: Int?, refused: Int?, rooted: Boolean?, themed: Boolean, about: String): ByteArray {
         // First, because this can find out that Shizuku is gone.
         val rates = rates()
         val values = JSONArray()
@@ -75,6 +80,8 @@ class Phone(private val context: Context) {
         }
         val tones = JSONArray()
         for (name in levels.keys()) if (name != SCREEN) tones.put(JSONObject().put("app", name).put("gray", levels.getInt(name)))
+        val now = ZonedDateTime.now()
+        val zones = (-1L..1L).map { now.toLocalDate().plusDays(it).atTime(LocalTime.NOON).atZone(now.zone).offset.totalSeconds / 60 }
         return JSONObject()
             .put("granted", granted)
             .put("stages", STAGES)
@@ -91,11 +98,12 @@ class Phone(private val context: Context) {
             .put("refused", refused ?: JSONObject.NULL)
             .put("su", Root.there)
             .put("rooted", rooted ?: JSONObject.NULL)
-            .put("now", LocalDateTime.now().toEpochSecond(ZoneOffset.UTC) / 60)
+            .put("now", now.toLocalDateTime().toEpochSecond(ZoneOffset.UTC) / 60)
+            .put("zone", JSONArray(zones))
             .put("usage", usage)
             .put("front", front)
             .put("limited", !power.isIgnoringBatteryOptimizations(context.packageName))
-            .put("app", app)
+            .put("about", about)
             .toString().toByteArray()
     }
 

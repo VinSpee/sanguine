@@ -13,7 +13,11 @@ Source of every check: the ask for the Android app. The grant, gray, the dark th
 back; "Keep this look?" for 15 seconds; no write to a stage the phone lacks; a changed setting belongs to
 whoever changed it; a stop between any two steps loses nothing. The ask for the schedule and the apps
 left alone: alarms and no service for the schedule, set again after a restart and a change of the clock or
-the time zone; the tile between True color and the hour's look; True color while a listed app is in front.
+the time zone; the tile between True color and the hour's look; True color while a listed app is in front. The ask for a
+schedule that the person edits, "make the schedule customizable from within the app" and "add dark room to the
+schedule", and its plan: a start that you move, by the clock or by the sun; steps that you add and remove; a
+step that waits leaves the one before it on; the location only after your tap, only while the app is open and to a
+tenth of a degree, and without one the clock time; no other new permission; an update keeps the first three steps.
 Of every check whose scenario starts with "shizuku", the ask for Shizuku: "grant the tier 1 permission, so
 setup needs no computer; change warmth through the system's own setter, with no gray blink; offer any gray
 level, per app and for the whole screen; hold 60 Hz, noting the earlier values and putting them back;
@@ -37,6 +41,8 @@ import time
 APP = "me.vinspee.sanguine"
 TILE = f"{APP}/.LookTile"
 APK = pathlib.Path(__file__).parent.parent / "out/sanguine.apk"
+# An earlier version of the app, signed with the same key, for the scenario "update".
+EARLIER = APK.with_name("earlier.apk")
 GRAY, KIND = "accessibility_display_daltonizer_enabled", "accessibility_display_daltonizer"
 WARMTH, NIGHT, SCHEDULE = "night_display_color_temperature", "night_display_activated", "night_display_auto_mode"
 LEVEL, DIM = "reduce_bright_colors_level", "reduce_bright_colors_activated"
@@ -144,10 +150,10 @@ def tap(words):
     sh(f"input tap {x} {y}")
 
 
-def allow():
+def press(words):
     """Presses the button in a dialog of Android's own, which some images write in capitals."""
-    until(lambda: find("Allow") or find("ALLOW"), "Android asks to allow it")
-    tap("Allow" if find("Allow") else "ALLOW")
+    until(lambda: find(words) or find(words.upper()), f'Android asks, with the button "{words}"')
+    tap(words if find(words) else words.upper())
 
 
 def show(words, up=False, seconds=30):
@@ -187,7 +193,9 @@ def close_app():
 def pick(mode, keep=True):
     """Keeps the look if the app asks. The app answers a tap after its last write: with the question, or with the mode's row as the one that is on."""
     open_app()
-    reach(mode, up=True)
+    # Further down, a step of the schedule can have the name of the same look.
+    show("True color", up=True)
+    reach(mode)
     if keep:
         until(lambda: find("Keep this look?") or row_on(mode), f"the app answers a tap on {mode}")
         if find("Keep this look?"):
@@ -201,6 +209,15 @@ def settled():
         last = now
         time.sleep(1.2)
     return now
+
+
+def learn(*modes):
+    """Picks and keeps each look, and answers what it sets."""
+    looks = {}
+    for mode in modes:
+        pick(mode)
+        looks[mode] = settled()
+    return looks
 
 
 def true_color(before):
@@ -266,7 +283,7 @@ def today(time_of_day):
     return sh(f"date -d \"$(date +%Y-%m-%d) {time_of_day}\" +%s")
 
 
-def fresh():
+def fresh(app=APK):
     """A new install with the permission, on a phone with settings of its own."""
     subprocess.run(["adb", "-s", serial, "uninstall", APP], capture_output=True)
     if rooted:
@@ -276,7 +293,7 @@ def fresh():
     sh("; ".join([f"settings delete secure {k}" for k in KEYS] + [f"settings delete system {k}" for k in RATES]) + "; cmd uimode night yes; cmd uimode night no; cmd statusbar collapse")
     drive("no")
     sh(f"settings put secure {KIND} 12; settings put secure {GRAY} 1")
-    adb("install", str(APK))
+    adb("install", str(app))
     sh(f"pm grant {APP} android.permission.WRITE_SECURE_SETTINGS")
     return settled()
 
@@ -529,11 +546,24 @@ def restart():
 
 
 def alarms():
-    return len(re.findall(rf"RTC_WAKEUP #\d+: Alarm\{{.* {APP}\}}", sh("dumpsys alarm")))
+    """When the app's alarms come, in seconds."""
+    return [int(at) // 1000 for at in re.findall(rf"RTC_WAKEUP #\d+: Alarm\{{.* origWhen (\d+) .* {APP}\}}", sh("dumpsys alarm"))]
 
 
 def watched():
     return f"{APP}/.Watcher" in sh(f"dumpsys activity services {APP}")
+
+
+def dead_before_step(at):
+    """Sets the clock to `at`, in the last minute before a step starts, and kills the app once its alarm is set."""
+    now = int(today(at) if isinstance(at, str) else at)
+    set_clock(now)
+    # A new clock wakes the app, which sets its alarms last. Killed before that, it has no alarm for this step, or one
+    # from longer ago. Android may bring an alarm late by most of the time that was left when the app set it, so only
+    # one set in this minute has a window of seconds.
+    fresh_alarm = rf"RTC_WAKEUP #\d+: Alarm\{{.* {APP}\}}\n.*\n.* window=\+\d+s"
+    until(lambda: alarms() == [now - now % 60 + 60] * 2 and re.search(fresh_alarm, sh("dumpsys alarm")), "the app has set its alarm for the next step", 20)
+    kill()
 
 
 def schedule():
@@ -543,22 +573,18 @@ def schedule():
         dim_in_settings(SWITCH, 300, 700, SWITCH)
         before = settled()
     set_clock(today("18:00:00"))
-    looks = {}
-    for mode in ["Newsprint", "Lamp", "Candle"]:
-        pick(mode)
-        looks[mode] = settled()
+    looks = learn("Newsprint", "Lamp", "Candle")
     reach("Schedule")
     until(lambda: state() == looks["Newsprint"], "at 6 PM the schedule shows Newsprint")
     reach("Let it run in the background")
-    allow()
+    press("Allow")
     until(lambda: sh(f"am get-standby-bucket {APP}") == "5", "Android does not hold back the alarms of an app that nobody opens")
     until(lambda: not find("Let it run in the background"), "the app no longer asks for that")
     close_app()
     kill()
     set_clock(today("22:30:00"))
     until(lambda: state() == looks["Candle"], "a new clock changes the look to Candle, with the app not running")
-    set_clock(today("06:59:30"))
-    kill()
+    dead_before_step("06:59:30")
     check(state() == looks["Candle"], "half a minute before 7 AM the look is still Candle")
     until(lambda: state() == looks["Newsprint"], "an alarm changes the look to Newsprint, with the app not running", 90)
     print(f"  the alarm came at {sh('date +%T')}", flush=True)
@@ -588,13 +614,323 @@ def schedule():
     hour = int(sh("date +%H"))
     mode = "Newsprint" if 7 <= hour < 19 else "Lamp" if 19 <= hour < 22 else "Candle"
     until(lambda: state() == looks[mode], f"after a restart at {sh('date +%R')} the look is {mode}", 60)
-    until(lambda: alarms() == 2, "the restart has set the alarms again", 60)
+    until(lambda: len(alarms()) == 2, "the restart has set the alarms again", 60)
     for at, mode in [("12:00:00", "Newsprint"), ("22:30:00", "Candle")]:
         set_clock(today(at))
         until(lambda: state() == looks[mode], f"after that, {mode} is whole again")
     open_app()
     reach("Schedule")
-    until(lambda: alarms() == 0, "without the schedule there is no alarm")
+    until(lambda: not alarms(), "without the schedule there is no alarm")
+    true_color(before)
+
+
+def open_step(row):
+    """Opens a step by the start of its row, which is its look and its time."""
+    reach(row)
+    until(lambda: find("Step") and find("Look"), f"the page of {row} is open")
+
+
+def done(row):
+    """Closes the page of a step and finds the step on the schedule."""
+    reach("Done", up=True)
+    show(row)
+
+
+def by_alarm(at, look):
+    """Lets a step start with the app not running, and answers once the screen is as `look` says."""
+    dead_before_step(at)
+    check(not look(), f"the look for {at} is not there before its time")
+    until(look, f"an alarm brings the look for {at}, with the app not running", 90)
+    print(f"  the alarm came at {sh('date +%T')}", flush=True)
+
+
+def told():
+    """What the notification says."""
+    return re.findall(r"android.title=String \((.*)\)", sh(f"dumpsys notification --noredact | grep -A40 'pkg={APP}' ; true"))
+
+
+def edited_time():
+    before = fresh()
+    set_clock(today("18:00:00"))
+    looks = learn("Newsprint", "Lamp", "Candle")
+    reach("Schedule")
+    until(lambda: state() == looks["Newsprint"], "at 6 PM the schedule shows Newsprint")
+    open_step("Lamp. 7:00 PM")
+    wait_for("Lamp starts at 7:00 PM and lasts until Candle at 10:00 PM")
+    for at in ["6:45 PM", "6:30 PM"]:
+        reach("15 min earlier")
+        wait_for(at)
+    show("Lamp starts at 6:30 PM and lasts until Candle at 10:00 PM", up=True)
+    done("Newsprint until 6:30 PM")
+    show("Lamp. 6:30 PM")
+    close_app()
+    by_alarm("18:29:30", lambda: state() == looks["Lamp"])
+    sh(f"cmd statusbar add-tile {TILE}")
+    open_tiles()
+    check(find("Lamp"), "the tile names Lamp")
+    close_tiles()
+
+    open_app()
+    open_step("Candle. 10:00 PM")
+    reach("15 min later")
+    wait_for("10:15 PM")
+    done("Candle. 10:15 PM")
+    close_app()
+    set_clock(today("22:05:00"))
+    kill()
+    check(settled() == looks["Lamp"], "nothing starts at the time from before the edit")
+    by_alarm("22:14:30", lambda: state() == looks["Candle"])
+
+    sh(f"appops set {APP} GET_USAGE_STATS allow")
+    open_app()
+    reach("Apps left alone")
+    press("Allow")
+    reach("Choose apps")
+    reach("Clock")
+    tap("Done")
+    until(lambda: "Candle until 7:00 AM" in told(), "the notification names the next start")
+    open_step("Newsprint. 7:00 AM")
+    reach("15 min later")
+    wait_for("7:15 AM")
+    until(lambda: "Candle until 7:15 AM" in told(), "and follows an edit of it")
+    done("Newsprint. 7:15 AM")
+    true_color(before)
+
+
+def added_step():
+    before = fresh()
+    set_clock(today("18:00:00"))
+    looks = learn("Newsprint", "Lamp", "Candle")
+    reach("Schedule")
+    reach("Add a step")
+    wait_for("Candle starts at 11:30 PM and lasts until Newsprint at 7:00 AM")
+    reach("Lamp")
+    wait_for("Lamp starts at 11:30 PM and lasts until Newsprint at 7:00 AM")
+    done("Lamp. 11:30 PM")
+    check(state() == looks["Newsprint"], "a step for later changes nothing now")
+    close_app()
+    set_clock(today("23:29:30"))
+    until(lambda: state() == looks["Candle"], "before the new step, the look is Candle")
+    by_alarm("23:29:35", lambda: state() == looks["Lamp"])
+
+    open_app()
+    open_step("Lamp. 11:30 PM")
+    reach("Remove this step")
+    until(lambda: state() == looks["Candle"], "without the new step, the one before it carries on at once")
+    show("Candle. 10:00 PM")
+    check(not find("Lamp. 11:30 PM"), "the step is gone from the schedule")
+    close_app()
+    set_clock(today("23:29:50"))
+    kill()
+    time.sleep(20)
+    check(settled() == looks["Candle"], f"at {sh('date +%T')} its time has passed, and the look is still Candle")
+    true_color(before)
+
+
+def most_and_least():
+    before = fresh()
+    open_app()
+    reach("Schedule")
+    for count in range(4, 9):
+        reach("Add a step")
+        until(lambda: find("Step"), f"step {count} has its page")
+        reach("Done", up=True)
+    show("A schedule has at most 8 steps")
+    check(not find("Add a step"), "after eight steps there is no way to add one")
+    for count in range(7, 0, -1):
+        rows = [words for words, _, _ in nodes() if re.search(r"\. \d+:\d\d [AP]M", words)]
+        open_step(rows[-1])
+        reach("Remove this step")
+        until(lambda: not find("Look"), f"{count} steps are left")
+    show("Schedule", up=True)
+    rows = [words for words, _, _ in nodes() if re.search(r"\. \d+:\d\d [AP]M", words)]
+    check(len(rows) == 1, f"one step is left: {rows}")
+    open_step(rows[0])
+    sh("input swipe 1060 1700 1060 300 500")
+    check(not find("Remove this step"), "the last step cannot be removed")
+    true_color(before)
+
+
+def waiting_step():
+    before = fresh()
+    set_clock(today("18:00:00"))
+    look = learn("Newsprint")["Newsprint"]
+    reach("Schedule")
+    until(lambda: state() == look, "at 6 PM the schedule shows Newsprint")
+    open_step("Candle. 10:00 PM. Waits: pick it above and keep it once")
+    tap("Done")
+    open_step("Lamp. 7:00 PM")
+    reach("Darkroom")
+    wait_for("Darkroom needs root, so this step waits")
+    done("Darkroom. 7:00 PM. Waits: needs root")
+    show("Newsprint until 7:00 AM", up=True)
+    close_app()
+    until(lambda: alarms() == [int(today("07:00:00")) + 86400] * 2, "no alarm is set for the steps that wait")
+    for at in ["19:30:00", "22:30:00"]:
+        set_clock(today(at))
+        time.sleep(3)
+        check(settled() == look, f"at {at} the step before the ones that wait is still on")
+    candle = learn("Candle")["Candle"]
+    show("Candle until 7:00 AM")
+    show("Candle. 10:00 PM")
+    check(any(words == "Candle. 10:00 PM" for words, _, _ in nodes()), "once you keep Candle, its step no longer waits")
+    close_app()
+    set_clock(today("21:30:00"))
+    until(lambda: state() == look, "at 9:30 PM the look is Newsprint again")
+    by_alarm("21:59:30", lambda: state() == candle)
+
+    open_app()
+    open_step("Newsprint. 7:00 AM")
+    reach("Darkroom")
+    done("Darkroom. 7:00 AM. Waits: needs root")
+    close_app()
+    until(lambda: alarms() == [int(today("22:00:00")) + 86400] * 2, "no alarm is set for the first step of the day, which waits too")
+    set_clock(int(today("07:30:00")) + 86400)
+    time.sleep(3)
+    check(settled() == candle, "after it, the last look of the day before is still on")
+    open_app()
+    for row in ["Candle. 10:00 PM", "Darkroom. 7:00 PM"]:
+        open_step(row)
+        reach("Remove this step")
+    show("Darkroom. 7:00 AM. Waits: needs root")
+    close_app()
+    until(lambda: state() == before and not alarms(), "with only a step that waits, the schedule shows True color and sets no alarm")
+    true_color(before)
+
+
+# Each is the middle of a tenth of a degree, because Android moves an approximate location by a mile or two.
+# The sun sets there at 9:12 PM and at 9:29 PM in Detroit's time on June 21, 2027, by PyEphem 4.2.1.
+DETROIT, CHICAGO = (42.3, -83.0), (41.9, -87.6)
+UNPLACED = "Lamp. At sunset, but 7:00 PM until Sanguine knows this phone's place"
+
+
+def stand(place):
+    """Puts the phone somewhere. Android makes no new approximate location for 10 minutes after the last, unless
+    location was turned off in between."""
+    sh("cmd location set-location-enabled false")
+    until(lambda: "last location=Location" not in sh("dumpsys location"), "Android has forgotten where the phone was")
+    sh("cmd location set-location-enabled true")
+    adb("emu", "geo", "fix", str(place[1]), str(place[0]))
+
+
+def saved_place():
+    """Only root reads the file."""
+    return json.loads(sh(f"cat /data/user/0/{APP}/no_backup/prefs.json")).get("place")
+
+
+def in_front():
+    return sh("dumpsys window | grep mCurrentFocus")
+
+
+def ask_for_place():
+    """Makes Lamp start at sunset, and taps the button for the location."""
+    open_step("Lamp. 7:00 PM")
+    reach("At sunset")
+    show("Use this phone's location")
+    check("permission" not in in_front().lower(), "Android asks nothing before a tap")
+    tap("Use this phone's location")
+
+
+def sun_step():
+    before = fresh()
+    sh("cmd alarm set-timezone America/Detroit")
+    stand(DETROIT)
+    set_clock(sh('date -d "2027-06-21 18:00:00" +%s'))
+    looks = learn("Newsprint", "Lamp")
+    reach("Schedule")
+    until(lambda: state() == looks["Newsprint"], "at 6 PM the schedule shows Newsprint")
+    ask_for_place()
+    press("While using the app")
+    until(lambda: find("9:12 PM"), "the step has the time of today's sunset", 60)
+    done("Lamp. At sunset. Today 9:12 PM")
+    if rooted:
+        check(saved_place() == {"north": 423, "east": -830}, "the place is saved to a tenth of a degree")
+    close_app()
+    set_clock(today("19:30:00"))
+    time.sleep(3)
+    check(settled() == looks["Newsprint"], "its clock time starts nothing")
+    by_alarm("21:11:30", lambda: state() == looks["Lamp"])
+
+    open_app()
+    reach("Stop using location")
+    until(lambda: not find("Stop using location"), "the app uses no location")
+    show(UNPLACED, up=True)
+    open_step("Lamp. At sunset")
+    reach("Use this phone's location")
+    until(lambda: find("9:12 PM"), "a second tap uses the location that Android still has", 12)
+    done("Lamp. At sunset. Today 9:12 PM")
+    close_app()
+
+    stand(CHICAGO)
+    open_app()
+    show("Lamp. At sunset. Today 9:29 PM", seconds=60)
+    until(lambda: state() == looks["Newsprint"], "somewhere else, where the sun is still up, the step waits for its sunset there")
+    reach("Stop using location")
+    until(lambda: not find("Stop using location"), "the app uses no location")
+    show(UNPLACED, up=True)
+    if rooted:
+        check(saved_place() is None, "the place is gone from the phone")
+    close_app()
+    open_app()
+    time.sleep(3)
+    show(UNPLACED, up=True)
+    close_app()
+    by_alarm("18:59:30", lambda: state() == looks["Lamp"])
+    true_color(before)
+
+
+def refused_place():
+    before = fresh()
+    set_clock(today("18:00:00"))
+    looks = learn("Newsprint", "Lamp")
+    reach("Schedule")
+    until(lambda: state() == looks["Newsprint"], "at 6 PM the schedule shows Newsprint")
+    ask_for_place()
+    press("Don’t allow")
+    wait_for("Use this phone's location")
+    done(UNPLACED)
+    close_app()
+    open_app()
+    time.sleep(3)
+    check("permission" not in in_front().lower(), "Android does not ask again by itself")
+    open_step("Lamp. At sunset")
+    reach("Use this phone's location")
+    press("Don’t allow")
+    reach("Open App info")
+    until(lambda: SETTINGS in in_front(), "after a second no, the way there is Android's own page about the app")
+    close_app()
+    by_alarm("18:59:30", lambda: state() == looks["Lamp"])
+    true_color(before)
+
+
+def permissions():
+    fresh()
+    wants = sh(f"dumpsys package {APP}").split("requested permissions:")[1].split("install permissions:")[0]
+    names = {line.split(":")[0].strip() for line in wants.splitlines() if line.strip()}
+    known = {f"android.permission.{name}" for name in (
+        "ACCESS_COARSE_LOCATION", "FOREGROUND_SERVICE", "FOREGROUND_SERVICE_SPECIAL_USE", "PACKAGE_USAGE_STATS", "POST_NOTIFICATIONS",
+        "RECEIVE_BOOT_COMPLETED", "REQUEST_IGNORE_BATTERY_OPTIMIZATIONS", "WRITE_SECURE_SETTINGS"
+    )} | {"moe.shizuku.manager.permission.API_V23"}
+    if names != known:
+        print(f"  new: {sorted(names - known)}, missing: {sorted(known - names)}")
+    check(names == known, "the app asks Android for the approximate location and what it had before, and for nothing else")
+
+
+def update():
+    if not EARLIER.exists():
+        return print(f"  skipped: there is no {EARLIER.name} beside the app")
+    before = fresh(EARLIER)
+    set_clock(today("18:00:00"))
+    looks = learn("Newsprint", "Lamp", "Candle")
+    reach("Schedule")
+    until(lambda: state() == looks["Newsprint"], "at 6 PM the schedule shows Newsprint")
+    close_app()
+    adb("install", "-r", str(APK))
+    check(settled() == looks["Newsprint"], "the look stays through the update")
+    by_alarm("18:59:30", lambda: state() == looks["Lamp"])
+    open_app()
+    for row in ["Newsprint. 7:00 AM", "Lamp. 7:00 PM", "Candle. 10:00 PM"]:
+        show(row)
     true_color(before)
 
 
@@ -603,7 +939,7 @@ def left_alone():
     pick("Newsprint")
     look = settled()
     reach("Apps left alone")
-    allow()
+    press("Allow")
     reach("Open usage access")
     tap("Permit access to app usage data")
     until(lambda: sh(f"appops get {APP} GET_USAGE_STATS").startswith("GET_USAGE_STATS: allow"), "Android's own page gives usage access")
@@ -1218,10 +1554,7 @@ def shizuku_schedule():
         before = settled()
     fast = rate() > 60
     set_clock(today("18:00:00"))
-    looks = {}
-    for mode in ["Newsprint", "Lamp", "Candle"]:
-        pick(mode)
-        looks[mode] = settled()
+    looks = learn("Newsprint", "Lamp", "Candle")
     true_color(before)
     reach("Schedule")
     until(lambda: state() == looks["Newsprint"], "the schedule shows Newsprint")
@@ -1234,8 +1567,8 @@ def shizuku_schedule():
     until(lambda: state() == looks["Lamp"], "Lamp comes by itself, without the 60 Hz that nobody has kept", 20)
     if fast:
         open_app()
-        show("Pick Lamp again to try it with 60 Hz")
-        reach("Lamp", up=True)
+        show("Pick Lamp again to try it with 60 Hz", up=True)
+        pick("Lamp", keep=False)
         tap("Keep")
         for mode in looks:
             looks[mode] |= {PEAK: "60.0", LOW: "60.0"}
@@ -1249,14 +1582,13 @@ def shizuku_schedule():
     kill()
     set_clock(today("22:30:00"))
     until(lambda: (state(), lent()) == (looks["Candle"], (False, {})), "a new clock changes the look to Candle, with all of its gray", 20)
-    set_clock(today("18:59:30"))
-    until(lambda: state() == looks["Newsprint"], "and to Newsprint", 20)
-    kill()
+    dead_before_step("18:59:30")
+    check(state() == looks["Newsprint"], "and to Newsprint")
     until(lambda: (state(), lent()) == lamp, "an alarm changes the look to Lamp at 95 percent gray", 90)
     # As in `schedule`: a restart with the clock ahead keeps Android from saying which app is in front.
     set_clock(int(time.time()))
     reboot()
-    until(lambda: alarms() == 2, "the restart has set the alarms again", 60)
+    until(lambda: len(alarms()) == 2, "the restart has set the alarms again", 60)
     shizuku(True)
     set_clock(today("19:30:00"))
     until(lambda: (state(), lent()) == lamp, "after a restart, Lamp is whole again once Shizuku runs", 60)
@@ -1355,6 +1687,7 @@ def fresh_root(yes=True):
 
 def use_root():
     open_app()
+    show("True color", up=True)
     reach("Use root")
     until(lambda: not find("Use root"), "the app uses root")
 
@@ -1628,21 +1961,19 @@ def root_schedule():
     own = compositor()
     set_clock(today("18:00:00"))
     use_root()
-    for mode in ["Newsprint", "Lamp"]:
-        pick(mode)
+    learn("Newsprint", "Lamp")
     reach("Schedule")
     until(lambda: holds("Newsprint"), "at 6 PM the schedule shows Newsprint's own numbers")
     close_app()
     kill()
-    set_clock(today("18:59:30"))
-    kill()
+    dead_before_step("18:59:30")
     check(holds("Newsprint"), "half a minute before 7 PM they are still there")
     until(lambda: holds("Lamp"), "an alarm sends Lamp's own numbers, with the app not running", 90)
 
     sh(f"appops set {APP} GET_USAGE_STATS allow")
     open_app()
     reach("Apps left alone")
-    allow()
+    press("Allow")
     reach("Choose apps")
     reach("Clock")
     tap("Done")
@@ -1666,6 +1997,43 @@ def root_schedule():
     close_app()
     open_app()
     until(lambda: holds("Lamp"), "with root allowed again, Lamp is on")
+    true_color(before)
+    until(lambda: same(compositor(), own), "Android's own colors are back")
+
+
+@needs_root
+def darkroom_step():
+    before = fresh_root()
+    own = compositor()
+    set_clock(today("21:00:00"))
+    plain, by_settings = learn("Candle")["Candle"], compositor()
+    use_root()
+    learn("Newsprint", "Candle", "Darkroom")
+    reach("Schedule")
+    until(lambda: holds("Lamp"), "at 9 PM the schedule shows Lamp's own numbers")
+    reach("Add a step")
+    reach("Darkroom")
+    wait_for("Darkroom starts at 11:30 PM and lasts until Newsprint at 7:00 AM")
+    done("Darkroom. 11:30 PM")
+    close_app()
+    set_clock(today("23:29:30"))
+    until(lambda: holds("Candle"), "before 11:30 PM the look is Candle")
+    by_alarm("23:29:35", lambda: holds("Darkroom"))
+
+    set_clock(int(time.time()))
+    reboot()
+    set_clock(today("23:45:00"))
+    until(lambda: holds("Darkroom"), "after a restart, Darkroom is on again", 60)
+    by_alarm(int(today("06:59:30")) + 86400, lambda: holds("Newsprint"))
+
+    set_clock(today("23:45:00"))
+    until(lambda: holds("Darkroom"), "at night Darkroom is back")
+    open_app()
+    reach("Stop using root")
+    until(lambda: same(compositor(), by_settings) and state() == plain, "without root, the step before it carries on")
+    show("Darkroom. 11:30 PM. Waits: needs root", up=True)
+    use_root()
+    until(lambda: holds("Darkroom"), "with root again, Darkroom is on")
     true_color(before)
     until(lambda: same(compositor(), own), "Android's own colors are back")
 
@@ -1742,6 +2110,14 @@ ALL = {
     "car-mode": car_mode,
     "restart": restart,
     "schedule": schedule,
+    "edited-time": edited_time,
+    "added-step": added_step,
+    "most-and-least": most_and_least,
+    "waiting-step": waiting_step,
+    "sun-step": sun_step,
+    "refused-place": refused_place,
+    "permissions": permissions,
+    "update": update,
     "left-alone": left_alone,
     "warmth-and-dim": warmth_and_dim,
     "exact-colors": exact_colors,
@@ -1752,6 +2128,7 @@ ALL = {
     "root-question": root_question,
     "root-refused": root_refused,
     "root-schedule": root_schedule,
+    "darkroom-step": darkroom_step,
 }
 # These need Shizuku on the emulator.
 LENT = {

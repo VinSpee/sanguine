@@ -32,11 +32,14 @@ pub trait Moment {
     fn minute(m: Self) -> i64
     /// When the sun rises or sets on `date`, in minutes past midnight. Dates are days from the start of 1970.
     fn sun(m: Self, sun: Sun, date: i64) -> Option<i64>
+    /// What the caller knows, read at another minute.
+    fn at(m: Self, minute: i64) -> Self
 }
 
 /// A bare minute knows no sun times.
 impl Moment for i64 {
     fn minute(m: i64) -> i64 { m }
+    fn at(_m: i64, minute: i64) -> i64 { minute }
     fn sun(_m: i64, _sun: Sun, _date: i64) -> Option<i64> { .None }
 }
 
@@ -46,6 +49,7 @@ pub struct Sky { pub now: i64, pub rises: Vec<i64> = [], pub sets: Vec<i64> = []
 
 impl Moment for Sky {
     fn minute(m: Sky) -> i64 { m.now }
+    fn at(m: Sky, minute: i64) -> Sky { Sky { now: minute, ..m.clone() } }
     /// Every date has a time of its own. With one time for all of them, the change to tomorrow's time would
     /// start a slot again minutes after it started, and end a mode picked in between. A date that nobody
     /// gave a time takes the nearest one within a week.
@@ -104,15 +108,21 @@ pub fn slot_at<T: Moment>(slots: [Slot], now: T) -> Option<Slot> {
     best
 }
 
-/// The minute, counted from the start of 1970, when the next slot starts.
-pub fn next_at<T: Moment>(slots: [Slot], now: T) -> Option<i64> {
-    let best: Option<i64> = .None
+/// The slot that starts next, and when, in minutes from the start of 1970. Of two that start in the same
+/// minute, it is the first in `slots`.
+pub fn next_slot<T: Moment>(slots: [Slot], now: T) -> Option<(Slot, i64)> {
+    let best: Option<(Slot, i64)> = .None
     for s in slots {
         let at = next_start(s, now)
-        let sooner = match best { .Some(b) => at < b, .None => true }
-        if sooner { best = .Some(at) }
+        let sooner = match best { .Some((_, b)) => at < b, .None => true }
+        if sooner { best = .Some((s, at)) }
     }
     best
+}
+
+/// The minute, counted from the start of 1970, when the next slot starts.
+pub fn next_at<T: Moment>(slots: [Slot], now: T) -> Option<i64> {
+    if next_slot(slots, now) is .Some((_, at)) { .Some(at) } else { .None }
 }
 
 /// Whether a slot has started after `at`, up to and including `now`.
@@ -142,9 +152,10 @@ pub fn lasts<T: Moment>(mode: Mode, slots: [Slot], now: T) -> str {
     "${mode.name()} until $end"
 }
 
-/// A change to one slot. `Follow` starts it at sunrise, at sunset, or with `None` at its clock time.
-@derive(Copy, Eq, Show)
-pub enum Edit { Show(Mode), Hour(u16), Minute(u16), Follow(Option<Sun>), Shift(i16), Remove }
+/// A change to one slot. `Follow` starts it at sunrise, at sunset, or with `None` at its clock time. `Shift` is
+/// how far from the sun, and `Move` goes that many minutes on from where the slot starts now, by either.
+@derive(Copy, Eq, Hash, Ord, Show, std.Json)
+pub enum Edit { Show(Mode), Hour(u16), Minute(u16), Follow(Option<Sun>), Shift(i16), Move(i16), Remove }
 
 /// Changes the slot in place `i`. The last slot stays.
 pub fn edit(mut slots: Vec<Slot>, i: u64, change: Edit) {
@@ -157,6 +168,10 @@ pub fn edit(mut slots: Vec<Slot>, i: u64, change: Edit) {
         .Follow(.None) => { s.sun = .None }
         .Follow(.Some(sun)) => { if !(s.sun is .Some(old) && old.sun == sun) { s.sun = .Some(SunStart { sun, shift: 0 }) } }
         .Shift(by) => { if s.sun is .Some(old) { s.sun = .Some(SunStart { shift: std.num.clamp(by, -FAR, FAR), ..old }) } }
+        .Move(by) => match s.sun {
+            .Some(old) => return edit(mut slots, i, .Shift(old.shift + std.num.clamp(by, -FAR, FAR)))
+            .None => { s.minute = ((s.minute.to_i64() + by.to_i64() % DAY + DAY) % DAY).to_u16() }
+        }
         .Remove => {
             if slots.len() > 1 { let _ = slots.remove(i) ?? s }
             return
@@ -167,12 +182,12 @@ pub fn edit(mut slots: Vec<Slot>, i: u64, change: Edit) {
 
 /// Adds a slot at 11:30 PM, or whole hours earlier while another one starts in that minute today. It shows
 /// what the schedule shows then, so nothing changes on the screen until you edit it.
-pub fn add_slot(mut slots: Vec<Slot>, now: Sky) {
+pub fn add_slot<T: Moment>(mut slots: Vec<Slot>, now: T) {
     if slots.len() >= MOST { return }
     let minute: u16 = 1410
     let taken = [s.today(now) for s in slots]
     while taken.contains(minute) { minute -= 60 }
-    let then = Sky { now: now.now / DAY * DAY + minute.to_i64(), ..now.clone() }
+    let then = now.at(now.minute() / DAY * DAY + minute.to_i64())
     if slot_at(slots, then) is .Some(s) { slots.push(Slot { minute, mode: s.mode }) }
 }
 

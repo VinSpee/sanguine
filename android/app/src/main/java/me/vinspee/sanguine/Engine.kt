@@ -57,7 +57,7 @@ object Engine {
     /** The mode that the tile wants the screen to show, or null. */
     var wanted: Int? = null
 
-    /** [about] is the app that the ask is about, if any. [done] gets Blood's last order, on the main thread. */
+    /** [about] is what the ask is about, such as an app. [done] gets Blood's last order, on the main thread. */
     fun ask(context: Context, code: Int, value: Int = 0, about: String = "", done: (JSONObject) -> Unit = {}) {
         val app = context.applicationContext
         if (code != Core.WAKE) taps++

@@ -13,6 +13,9 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
+    <!-- For the steps of the schedule that follow the sun. Android asks when the person taps the button for it. -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+
     <!-- Without these, Android hides Shizuku and the apps to choose from, which are the ones that the phone can open. -->
     <queries>
         <package android:name="moe.shizuku.privileged.api" />
