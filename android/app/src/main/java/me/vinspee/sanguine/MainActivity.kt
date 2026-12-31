@@ -6,6 +6,7 @@ import android.app.Activity
 import android.app.StatusBarManager
 import android.app.StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ADDED
 import android.app.StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED
+import android.app.TimePickerDialog
 import android.content.ActivityNotFoundException
 import android.content.ComponentName
 import android.content.Intent
@@ -57,6 +58,9 @@ class MainActivity : Activity() {
 
     /** The last read gave no location. */
     private var nowhere = false
+
+    /** Android's clock, while it is open for a step or for the end of the schedule. */
+    private var clock: TimePickerDialog? = null
 
     private val front get() = Engine.screen != null
 
@@ -119,6 +123,7 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        clock?.dismiss()
         if (open === this) open = null
     }
 
@@ -247,6 +252,15 @@ class MainActivity : Activity() {
         }
     }
 
+    /** Opens Android's clock at [minute] past midnight, for the step [slot], or for the end of the schedule when it is [END]. */
+    private fun pickTime(slot: Int, minute: Int) {
+        clock?.dismiss()
+        clock = TimePickerDialog(this, { _, hour, min ->
+            val at = hour * 60 + min
+            if (slot == END) Engine.ask(this, Core.ENDS, at) else Engine.ask(this, Core.STARTS, slot, at.toString())
+        }, minute / 60, minute % 60, false).apply { show() }
+    }
+
     private fun onTap(code: Int, value: Int, text: String) {
         when (code) {
             SEND -> startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), null))
@@ -270,6 +284,7 @@ class MainActivity : Activity() {
             STAY -> startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).setData(thisApp))
             SHIZUKU -> Shell.next(this)
             LOCATE -> locate()
+            CLOCK -> pickTime(value, text.toInt())
             Core.FORGET -> {
                 // Or a read that ends now would bring the place back.
                 wantsPlace = false
@@ -292,6 +307,10 @@ class MainActivity : Activity() {
         const val STAY = 24
         const val SHIZUKU = 25
         const val LOCATE = 26
+        const val CLOCK = 27
+
+        /** The end of the schedule in place of a step, 255 in the one byte that Blood writes. */
+        const val END = -1
 
         /** The places in `LOCATING`. */
         const val UNASKED = 0

@@ -1,4 +1,4 @@
-/// What the app shows. Its only state of its own is what the person has opened and a finger on a gray level:
+/// What the app shows. Its only state of its own is what the person has opened and what a finger holds:
 /// every wake sends new `Facts`, and a tap only asks.
 namespace sanguine.android
 
@@ -26,7 +26,10 @@ pub enum Page { Apps(List), Step(u64) }
 /// app, or for the look that is on when `app` is empty, and `Drag` is one that a finger still holds. `Plain`
 /// takes an app's gray away again. `Open` and `Done` are for a page. `Root` starts or stops the use of root.
 /// `Compare` opens the check of what the display counts, and `Count` answers it. `Add` puts a step on the
-/// schedule after so many others, and `Edit` changes one. `Locate` is the next step to the phone's location, and
+/// schedule after so many others, `Edit` changes one, `Fill` adds the looks that it has not and `Endless` takes
+/// its end away. `Clock` opens Android's own clock at `minute` for a step, or for the end of the schedule when
+/// `slot` is `None`. `Lift`, `Carry` and `Drop` are a finger on the handle of a step, `y` down the screen, and
+/// `Settle` is one that Android took away. `Put` is what comes of them. `Locate` is the next step to the phone's location, and
 /// `Forget` stops the use of it.
 @derive(Eq, Show)
 pub enum Msg {
@@ -34,12 +37,23 @@ pub enum Msg {
     Shizuku, Steady(bool), Plain(str), Open(Page), Done, Root(bool), Compare, Count(sanguine.Counts)
     Gray { app: str, to: u8 }
     Drag { app: str, to: u8 }
-    Add(u64), Edit { slot: u64, change: sanguine.Edit }, Locate, Forget
+    Add(u64), Edit { slot: u64, change: sanguine.Edit }, Fill, Endless, Locate, Forget
+    Clock { slot: Option<u64>, minute: u16 }
+    Lift { slot: u64, y: f32 }, Carry(f32), Drop(f32), Settle, Put { slot: u64, to: u64 }
 }
 
 /// An app that the phone can open: its package and its name.
 @derive(Eq, Show, std.Json)
 pub struct App { pub id: str, pub name: str }
+
+/// The look of step `slot` over the step `to`. `held` is while the finger is down, and after that the list keeps
+/// the look there until the next `Facts` have it. `moved` is false for what is still a tap.
+@derive(Copy, Eq, Show)
+pub struct Lifted { pub slot: u64, pub to: u64, pub from: f32, pub y: f32, pub moved: bool = false, pub held: bool = true }
+
+/// Where the row of step `slot` is on the screen.
+@derive(Copy, Eq, Show)
+pub struct Line { pub slot: u64, pub top: f32, pub bottom: f32 }
 
 pub struct Screen {
     pub facts: Option<sanguine.phone.Facts> = .None
@@ -56,6 +70,9 @@ pub struct Screen {
     pub openings: u64 = 0
     /// The level under a finger, until the next `Facts` have it.
     pub drag: Option<sanguine.phone.Tone> = .None
+    /// The look that a finger moves in the schedule, and the rows that it moves over, from the top.
+    pub lifted: Option<Lifted> = .None
+    pub lines: Vec<Line> = []
     /// The check of what the display counts is open again.
     pub comparing: bool = false
     pub asked: Vec<Msg> = []
@@ -206,8 +223,9 @@ priv fn row(s: Screen, f: sanguine.phone.Facts, mut v: ui.View<Msg>, m: sanguine
 
 /// A look with its color and what `say` says about it. The button under the drawing carries the whole sentence
 /// for a screen reader, with `state`. `can` is false for one that waits: this phone cannot show it now, the
-/// person has not kept it yet, or another step starts at the same time.
-pub fn card(s: Screen, mut v: ui.View<Msg>, key: str, ix: u64, m: sanguine.Mode, say: str, on: bool, can: bool, state: u8, move msg: Msg) {
+/// person has not kept it yet, or another step starts at the same time. `read` is the sentence for the reader where
+/// it says more than the drawing.
+pub fn card(s: Screen, mut v: ui.View<Msg>, key: str, ix: u64, m: sanguine.Mode, say: str, on: bool, can: bool, state: u8, move msg: Msg, read: str = "") {
     let c = s.ink()
     let (back, front, quiet) = if on { (c.ink, c.surface, c.surface) } else { (c.surface, if can { c.ink } else { c.muted }, c.muted) }
     v.stack_at(key, ix, ui.Box { w: .Fill, h: .Hug }) { mut v =>
@@ -215,7 +233,7 @@ pub fn card(s: Screen, mut v: ui.View<Msg>, key: str, ix: u64, m: sanguine.Mode,
             bg: .Some(back), pressed_bg: .Some(back), border: .Some(c.ink), border_w: if on || can { 2.0 } else { 1.0 }
             corners: .Sharp, color: .Some(ui.Color.clear()), pressed_color: .Some(ui.Color.clear()), transition: .Snap
         })
-        v.button_box("pick", if say == "" { m.name() } else { "${m.name()}. $say" }, .Fill, .Fill, under, move msg)
+        v.button_box("pick", if read != "" { read } else if say == "" { m.name() } else { "${m.name()}. $say" }, .Fill, .Fill, under, move msg)
         let owner = v.last_id()
         v.describe(state | (if on { ui.SELECTED } else { 0 }), "")
         let over = v.style(ui.Style { pad: ui.Insets.xy(14.0, 12.0), focus_for: owner })
@@ -542,6 +560,21 @@ priv fn looks(s: Screen, f: sanguine.phone.Facts, mut v: ui.View<Msg>) {
     leave(s, f, mut v)
 }
 
+/// The step whose row is at `y`, or the nearest one.
+priv fn Screen.under(s: Screen, y: f32) -> Option<u64> {
+    let out: Option<u64> = .None
+    for l in s.lines { if out is .None || y >= l.top { out = .Some(l.slot) } }
+    out
+}
+
+/// The finger is at `y` now, or the rows have moved under it.
+pub fn Screen.carry(mut s: Screen, y: f32) {
+    if s.lifted is .Some(l) && l.held {
+        let moved = l.moved || (y - l.from).abs() > 8.0
+        s.lifted = .Some(Lifted { y, moved, to: if moved { s.under(y) ?? l.slot } else { l.slot }, ..l })
+    }
+}
+
 priv fn Screen.turn_to(mut s: Screen, page: Page) {
     s.open = .Some(page)
     s.openings += 1
@@ -590,6 +623,15 @@ impl ui.App<Msg> for Screen {
             .Add(count) => {
                 s.turn_to(.Step(count))
                 s.asked.push(.Add(count))
+            }
+            .Lift { slot, y } => { s.lifted = .Some(Lifted { slot, to: slot, from: y, y }) }
+            .Carry(y) => s.carry(y)
+            .Settle => { s.lifted = .None }
+            .Drop(y) => {
+                s.carry(y)
+                let .Some(l) = s.lifted else { return }
+                s.lifted = if l.to == l.slot { .None } else { .Some(Lifted { held: false, ..l }) }
+                if !l.moved { s.turn_to(.Step(l.slot)) } else if l.to != l.slot { s.asked.push(.Put { slot: l.slot, to: l.to }) }
             }
             .Edit { change: .Remove, .. } => {
                 s.open = .None

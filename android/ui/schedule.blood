@@ -43,18 +43,22 @@ priv fn starts(f: sanguine.phone.Facts, slot: sanguine.Slot) -> str {
     "$name, but $time today, because the sun does not ${if s.sun is .Rise { "rise" } else { "set" }}."
 }
 
-/// What the row of step `i` says under its name.
-priv fn row_words(f: sanguine.phone.Facts, i: u64) -> str {
-    let when = starts(f, f.prefs.slots[i])
-    let why = match wait(f, i) {
+/// Why step `i` does not start its look, for its row. Empty where it does.
+priv fn wait_words(f: sanguine.phone.Facts, i: u64) -> str {
+    match wait(f, i) {
         .Some(.Look(.NeedsRoot)) => "Waits: needs root."
         .Some(.Look(.NeedsShizuku)) => "Waits: needs Shizuku to run."
         .Some(.Look(.NeedsNightLight)) => "Waits: needs ${stage_needed(f)}."
         .Some(.Look(.Unkept)) => "Waits: pick it above and keep it once."
         .Some(.Behind(m)) => "Skipped: ${m.name()} starts at the same time."
-        .None => return when
+        .None => ""
     }
-    if when.ends_with(".") { "$when $why" } else { "$when. $why" }
+}
+
+/// When step `i` starts, and `why` it does not.
+priv fn row_words(f: sanguine.phone.Facts, i: u64, why: str) -> str {
+    let when = starts(f, f.prefs.slots[i])
+    if why == "" { when } else if when.ends_with(".") { "$when $why" } else { "$when. $why" }
 }
 
 /// What step `i` does, in one or two sentences.
@@ -63,7 +67,7 @@ priv fn step_words(f: sanguine.phone.Facts, i: u64) -> str {
     let name = slot.mode.name()
     match wait(f, i) {
         .Some(.Look(.NeedsRoot)) => return "$name needs root, so this step waits. The step before it goes on."
-        .Some(.Look(.NeedsShizuku)) => return "$name needs Shizuku to run, so this step waits. The step before it goes on."
+        .Some(.Look(.NeedsShizuku)) => return "$name needs Shizuku to run, so this step waits. The step before it goes on. Shizuku stops when the phone restarts. Start it again, then open Sanguine."
         .Some(.Look(.NeedsNightLight)) => return "$name needs ${stage_needed(f)}, so this step waits. The step before it goes on."
         .Some(.Look(.Unkept)) => return "This step waits until you pick $name under the title Sanguine and keep it once. The step before it goes on."
         .Some(.Behind(m)) => return "${m.name()} starts at the same time, so this step does not start."
@@ -72,10 +76,115 @@ priv fn step_words(f: sanguine.phone.Facts, i: u64) -> str {
     let at = slot.today(f.here())
     let start = if slot.sun is .Some(s) && !slot.by_clock(f.here()) { by_sun(s) } else { "at ${sanguine.clock(at)}" }
     let here = f.here().at(f.now / sanguine.DAY * sanguine.DAY + at.to_i64())
+    // Only the red of Darkroom ends with Shizuku.
+    let red = slot.mode is .Darkroom && f.prefs.exact() is .None
+    let restart = if red { " After a restart of the phone it waits until you start Shizuku again and open Sanguine." } else { "" }
     if sanguine.next_slot(f.slots(), here) is .Some((next, then)) && next != slot {
-        return "$name starts $start and lasts until ${next.mode.name()} at ${sanguine.clock((then % sanguine.DAY).to_u16())}."
+        let time = sanguine.clock((then % sanguine.DAY).to_u16())
+        let end = if ending(f) is .Some(last) && next == last { "the schedule ends" } else { next.mode.name() }
+        return "$name starts $start and lasts until $end at $time.$restart"
     }
-    "$name starts $start and stays on, because no other step starts."
+    "$name starts $start and stays on, because no other step starts.$restart"
+}
+
+/// The end of the schedule as `Facts.slots` has it.
+priv fn ending(f: sanguine.phone.Facts) -> Option<sanguine.Slot> {
+    if f.prefs.ends is .Some(minute) { .Some(sanguine.Slot { minute, mode: .TrueColor }) } else { .None }
+}
+
+/// What the row of the end says.
+priv fn end_words(f: sanguine.phone.Facts, end: sanguine.Slot) -> str {
+    let steps = [s for s in f.prefs.slots if f.skips(s.mode) is .None]
+    if steps.len() == 0 { return "Waits until a step of the schedule can start." }
+    for s in steps { if s.today(f.here()) == end.minute { return "Skipped: ${s.mode.name()} starts at the same time." } }
+    let then = f.here().at(f.now / sanguine.DAY * sanguine.DAY + end.minute.to_i64())
+    let .Some((next, at)) = sanguine.next_slot(steps, then) else { return "" }
+    "The schedule ends. ${next.mode.name()} starts it again at ${sanguine.clock((at % sanguine.DAY).to_u16())}."
+}
+
+/// The handle that a finger moves the look of step `i` by. A screen reader leaves it out: the step's page changes
+/// the look too.
+priv fn handle(s: Screen, mut v: ui.View<Msg>, i: u64) {
+    let c = s.ink()
+    let frame = v.style(ui.Style { bg: .Some(c.surface), border: .Some(c.ink), border_w: 2.0, corners: .Sharp, transition: .Snap })
+    v.col("handle", ui.Box { w: .Fixed { pt: 44.0 }, h: .Fill, min_h: 56.0, gap: 4.0, align: .Center, justify: .Center, style: frame }) { mut v =>
+        v.decorative()
+        for k in 0..3 {
+            v.rect("bar$k", ui.Box { w: .Fixed { pt: 18.0 }, h: .Fixed { pt: 2.0 }, style: v.style(ui.Style { bg: .Some(c.ink), corners: .Sharp, transition: .Snap }) })
+        }
+    }
+    v.on_input { move e =>
+        let y = e.rect.y + e.y
+        match e.kind {
+            .Down { .. } => .Send(.Lift { slot: i, y })
+            .Move => if s.lifted is .Some(l) && l.held { .Send(.Carry(y)) } else { .Pass }
+            .Up { .. } => .Send(.Drop(y))
+            .Cancel => .Send(.Settle)
+            _ => .Pass
+        }
+    }
+}
+
+/// A time that opens Android's clock.
+priv fn time(s: Screen, mut v: ui.View<Msg>, slot: Option<u64>, minute: u16, what: str) {
+    let c = s.ink()
+    v.stack("time", ui.Box { w: .Fixed { pt: 60.0 + 44.0 * s.scale }, h: .Fill, min_h: 56.0 }) { mut v =>
+        let under = v.style(ui.Style {
+            bg: .Some(c.surface), pressed_bg: .Some(c.surface), border: .Some(c.ink), border_w: 2.0
+            corners: .Sharp, color: .Some(ui.Color.clear()), pressed_color: .Some(ui.Color.clear()), transition: .Snap
+        })
+        v.button_box("press", "$what at ${sanguine.clock(minute)}. Change the time", .Fill, .Fill, under, .Clock { slot, minute })
+        let over = v.style(ui.Style { pad: ui.Insets.xy(4.0, 0.0), focus_for: v.last_id() })
+        v.col("face", ui.Box { w: .Fill, h: .Fill, justify: .Center, style: over }) { mut v =>
+            v.decorative()
+            let font = ui.Font { line_height: 24.0 * s.scale, ..ui.Font.aligned(17.0 * s.scale, BODY, .Center) }
+            v.text_box("at", sanguine.clock(minute), .Fill, .Hug, v.style(ui.Style { color: .Some(c.ink), font, transition: .Snap }))
+        }
+    }
+}
+
+/// The id of a step's row, for the host to find where it is.
+pub fn row_id(i: u64) -> ui.Id { page_id().child("looks").child("schedule").child("row").index(i) }
+
+/// The id of the part that scrolls.
+pub fn page_id() -> ui.Id { ui.key("root").child("page") }
+
+/// The steps with the look that a finger moves in its new place.
+priv fn moved(s: Screen, f: sanguine.phone.Facts) -> sanguine.phone.Facts {
+    let g = f.clone()
+    if s.lifted is .Some(l) { sanguine.move_look(mut g.prefs.slots, l.slot, l.to, f.here(), f.prefs.first()) }
+    g
+}
+
+/// The steps in the order of the day, and the end after them.
+priv fn steps(s: Screen, f: sanguine.phone.Facts, mut v: ui.View<Msg>) {
+    let c = s.ink()
+    let order = sanguine.by_time(f.prefs.slots, f.here(), f.prefs.first())
+    for i in order {
+        let slot = f.prefs.slots[i]
+        let under = s.lifted is .Some(l) && l.moved && l.to == i
+        let why = wait_words(f, i)
+        let says = row_words(f, i, why)
+        // The button beside the look has the time.
+        let more = if slot.sun is .None { why } else { says }
+        v.row_at("row", i, ui.Box { w: .Fill, h: .Hug, gap: 6.0, align: .Center }) { mut v =>
+            handle(s, mut v, i)
+            card(s, mut v, "step", i, slot.mode, more, under, why == "", 0, .Open(.Step(i)), "${slot.mode.name()}. $says")
+            time(s, mut v, .Some(i), slot.today(f.here()), "${slot.mode.name()} starts")
+        }
+    }
+    if ending(f) is .Some(end) {
+        let clock: Msg = .Clock { slot: .None, minute: end.minute }
+        v.row("end", ui.Box { w: .Fill, h: .Hug, gap: 6.0, align: .Center }) { mut v =>
+            card(s, mut v, "step", sanguine.MOST, .TrueColor, end_words(f, end), false, true, 0, clock)
+            time(s, mut v, .None, end.minute, "The schedule ends")
+        }
+        button(s, mut v, "endless", "Remove the end", false, .Endless)
+    } else {
+        words(s, mut v, "round", "The last look stays on until the first step of the next day.", 14.0, BODY, c.muted)
+        let first = f.prefs.slots[order[0]].today(f.here())
+        button(s, mut v, "ends", "Set when it ends", false, .Clock { slot: .None, minute: (first + 1380) % 1440 })
+    }
 }
 
 pub fn schedule(s: Screen, f: sanguine.phone.Facts, mut v: ui.View<Msg>) {
@@ -84,10 +193,10 @@ pub fn schedule(s: Screen, f: sanguine.phone.Facts, mut v: ui.View<Msg>) {
     switch(s, mut v, "switch", 0, "Schedule", "Each step starts its look by itself.", on, .Follow)
     if !on { return }
     words(s, mut v, "until", "${f.words()}.", 16.0, BODY, c.ink)
-    for i in sanguine.by_time(f.prefs.slots, f.here()) {
-        card(s, mut v, "step", i, f.prefs.slots[i].mode, row_words(f, i), false, wait(f, i) is .None, 0, .Open(.Step(i)))
-    }
+    words(s, mut v, "how", "Tap a time to change it. Drag a look by its handle to move it to another time. Tap a look to change or remove its step.", 14.0, BODY, c.muted)
+    steps(s, moved(s, f), mut v)
     let count = f.prefs.slots.len()
+    if count < sanguine.MOST && sanguine.looks_left(f.prefs.slots).len() > 0 { button(s, mut v, "fill", "Add every look", false, .Fill) }
     if count < sanguine.MOST { button(s, mut v, "add", "Add a step", false, .Add(count)) }
     else { words(s, mut v, "most", "A schedule has at most ${sanguine.MOST} steps.", 14.0, BODY, c.muted) }
     words(s, mut v, "late", "Android can start a look 10 minutes late, or an hour late while the phone lies idle.", 14.0, BODY, c.muted)
@@ -174,6 +283,7 @@ pub fn step_page(s: Screen, f: sanguine.phone.Facts, mut v: ui.View<Msg>, i: u64
                 button(s, mut v, key, label, on, .Edit { slot: i, change: .Follow(to) }, ui.SELECTABLE | (if on { ui.SELECTED } else { 0 }))
             }
         }
+        button(s, mut v, "clock", "Choose a time", follows is .None, .Clock { slot: .Some(i), minute: slot.today(f.here()) })
         // A step without a sun time starts at its clock time, and these move a sun step only away from the sun.
         if follows is .None || !slot.by_clock(f.here()) { times(s, f, mut v, i) }
         else if f.prefs.place is .Some(_) { words(s, mut v, "none", starts(f, slot), 16.0, BODY, c.ink) }

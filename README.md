@@ -140,7 +140,15 @@ These numbers are for Android's own Night Light. Other phones have other limits,
 
 The first time a mode uses one of these four, the exact colors of a rooted phone or the red from Shizuku, the app asks "Keep this look?" and goes back after 15 seconds without an answer. The Quick Settings tile switches between True color and the last mode, or the mode for the hour while the schedule is on. Hold it to open the app.
 
-Turn on **Schedule** to change the mode by itself. It starts with three steps: Newsprint at 7:00 AM, Lamp at 7:00 PM and Candle at 10:00 PM. Tap a step to change its mode, move its start by 15 minutes or remove it. **Add a step** adds one, up to eight. A mode you pick by hand lasts until the next step starts. Editing the schedule does not end it. Nothing runs in between: Android wakes the app when a step starts, after a restart and when the clock or the time zone changes.
+Turn on **Schedule** to change the mode by itself. It starts with a step for every mode, nearer to amber through the day and then Darkroom: Newsprint at 7:00 AM, Dusk at 4:00 PM, Lamp at 7:00 PM, Candle at 10:00 PM and Darkroom at 11:30 PM.
+
+- To change when a step starts, tap its time and select a new one.
+- To move a mode to another time, drag it by the handle at its left. The times stay where they are, and the modes between move up or down by one.
+- To change a step's mode, make it follow the sun or remove it, tap the mode.
+- To end the schedule each day, tap **Set when it ends** and select a time. From then on the screen is in True color until the next step starts. Without an end, the last mode stays on until the first step of the next day.
+- **Add a step** adds one, up to eight. **Add every look** adds a step for each mode that the schedule does not have. A schedule from an earlier version keeps its steps, so this is how it gets the new ones.
+
+A mode you pick by hand lasts until the next step starts or the schedule ends. Editing the schedule does not end it. Nothing runs in between: Android wakes the app when a step starts, after a restart and when the clock or the time zone changes.
 
 A step waits when its mode cannot start by itself, and its row says why. You may not have picked and kept that mode yet, and nobody may be there to answer when its time comes. Or the phone cannot show it now. The step before it goes on meanwhile.
 
@@ -196,7 +204,7 @@ The first level between no gray and all gray, and the first 60 Hz, ask "Keep thi
 
 For Darkroom, Shizuku starts a small process of Sanguine's own. It lays one clear layer over the screen with a shader that turns every color below it into red. Android documents neither call. The red lasts just as long as that process, also when you close or force stop the app. When Shizuku stops, the process and the red end, and Sanguine puts the rest of Darkroom back. Screenshots and recordings are red too.
 
-Shizuku stops when the phone restarts, and so do the gray levels and the red. Sanguine then uses what it can do alone, and brings them back when Shizuku runs again. A step of the schedule with Darkroom waits until then, and the step before it goes on. What only Shizuku can undo waits for it too: if you pick True color while it is stopped, the app says that a part is still on and puts it back once Shizuku runs. On a phone without a choice of screen colors, that part includes the warmth of Night Light.
+Shizuku stops when the phone restarts, and so do the gray levels and the red. Sanguine then uses what it can do alone, and brings them back when Shizuku runs again. A step of the schedule with Darkroom waits until then, and the step before it goes on: with the starting steps, Candle stays on through the night. Start Shizuku again and open Sanguine, and Darkroom comes on if it is still its time. What only Shizuku can undo waits for it too: if you pick True color while it is stopped, the app says that a part is still on and puts it back once Shizuku runs. On a phone without a choice of screen colors, that part includes the warmth of Night Light.
 
 - On Android 17, Shizuku 13.6.0 [does not find the apps that use it](https://github.com/RikkaApps/Shizuku/issues/2180), so it does not tell Sanguine that it has started. Open Sanguine after you start Shizuku. Otherwise Sanguine finds out the next time that it starts by itself, such as for a step of the schedule.
 - Some makers keep the refresh rate in a setting of their own. Sanguine knows the one on Unihertz phones. While a mode holds 60 Hz, that setting is at 60 Hz too, and True color puts your own choice back. On a phone with another maker's setting, Sanguine does not offer 60 Hz.

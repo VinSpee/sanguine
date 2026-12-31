@@ -117,11 +117,43 @@ test "a new slot starts at 11:30 PM or a free hour before, and changes nothing u
     assert shown(s, at(30, 23, 30)) == .Darkroom
 }
 
+// Source: the ask for a preset day in the Android app, "drag and drop them to move them around". The rule: every
+// start stays, the look goes where it was put, and the others keep their order.
+test "a look that moves to another slot leaves every start and the order of the other looks as they were" {
+    let now = at(29, 12, 0)
+    let looks: [sanguine.Mode; 5] = [.Newsprint, .Dusk, .Lamp, .Candle, .Darkroom]
+    // The order of the day, which is not the order of the list: 7 AM, sunset at 5:02 PM, 8 PM, 11 PM and 1 AM.
+    let places: [u64; 5] = [3, 1, 4, 0, 2]
+    for from in 0u64..5 {
+        for to in 0u64..5 {
+            let slots: Vec<sanguine.Slot> = [sanguine.Slot { minute: 1380, mode: looks[3] }, sunny(0, looks[1], .Set, 0), sanguine.Slot { minute: 60, mode: looks[4] }, sanguine.Slot { minute: 420, mode: looks[0] }, sanguine.Slot { minute: 1200, mode: looks[2] }]
+            let before = slots.clone()
+            sanguine.move_look(mut slots, places[from], places[to], now, 240)
+            assert slots[places[to]].mode == looks[from]
+            let others = [slots[places[i]].mode for i in 0u64..5 if i != to]
+            assert others == [looks[i] for i in 0u64..5 if i != from]
+            for i in 0u64..5 { assert slots[i].minute == before[i].minute && slots[i].sun == before[i].sun }
+        }
+    }
+}
+
+// Source: the ask for a preset day, "preset the schedule with every step". A phone that has a schedule already gets
+// the looks that it lacks, and keeps its own steps.
+test "the looks that are left come at their own times or the next free quarter of an hour, up to 8 slots" {
+    let now = at(29, 12, 0)
+    let slots: Vec<sanguine.Slot> = [sanguine.Slot { minute: 960, mode: .Lamp }, sanguine.Slot { minute: 975, mode: .Newsprint }]
+    sanguine.fill_day(mut slots, now)
+    assert [(s.minute, s.mode) for s in slots] == [(960, .Lamp), (975, .Newsprint), (990, .Dusk), (1320, .Candle), (1410, .Darkroom)]
+    let full = [sanguine.Slot { minute: i * 60, mode: .Lamp } for i in 0u16..7]
+    sanguine.fill_day(mut full, now)
+    assert full.len() == 8 && full[7] == (sanguine.Slot { minute: 420, mode: .Newsprint })
+}
+
 test "a slot can follow the sun, move with it, and go back to its clock time" {
     let s = running(sanguine.start_slots())
     let now = at(29, 12, 0)
-    let titles = [sanguine.Edit.Follow(.Some(.Set)), .Shift(-45), .Follow(.Some(.Set)), .Shift(-200), .Follow(.Some(.Rise)), .Follow(.None), .Shift(15)]
-    let want = ["Sunset, 5:02 PM", "45 min before sunset, 4:17 PM", "45 min before sunset, 4:17 PM", "3 h before sunset, 2:02 PM", "Sunrise, 8:06 AM", "7:00 PM", "7:00 PM"]
+    let titles = [sanguine.Edit.Follow(.Some(.Set)), .Shift(-45), .Follow(.Some(.Set)), .Shift(-200), .Follow(.Some(.Rise)), .Follow(.None), .Shift(15), .Follow(.Some(.Set)), .At(1175)]
+    let want = ["Sunset, 5:02 PM", "45 min before sunset, 4:17 PM", "45 min before sunset, 4:17 PM", "3 h before sunset, 2:02 PM", "Sunrise, 8:06 AM", "7:00 PM", "7:00 PM", "Sunset, 5:02 PM", "7:35 PM"]
     for i in 0..titles.len() {
         s.press(.EditSlot { slot: 1, edit: titles[i] }, now)
         assert s.slots[1].when(now) == want[i]
@@ -134,8 +166,8 @@ test "a slot can follow the sun, move with it, and go back to its clock time" {
 /// The moments of a date that this check visits: around each start that `EDITS` can lead to.
 priv const HOURS: [i64; 16] = [0, 419, 420, 471, 486, 487, 502, 720, 1007, 1008, 1021, 1022, 1023, 1140, 1320, 1410]
 
-priv const EDITS: [sanguine.Edit; 10] = [
-    .Remove, .Show(.Dusk), .Hour(17), .Hour(8), .Follow(.Some(.Rise)), .Follow(.Some(.Set)), .Follow(.None), .Shift(-15), .Shift(15), .Minute(2)
+priv const EDITS: [sanguine.Edit; 11] = [
+    .Remove, .Show(.Dusk), .Hour(17), .Hour(8), .Follow(.Some(.Rise)), .Follow(.Some(.Set)), .Follow(.None), .Shift(-15), .Shift(15), .Minute(2), .At(1008)
 ]
 
 @derive(Copy, Eq, Hash, Ord, Show)
