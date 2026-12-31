@@ -897,9 +897,14 @@ def refused_place():
 def permissions():
     fresh()
     wants = sh(f"dumpsys package {APP}").split("requested permissions:")[1].split("install permissions:")[0]
-    names = {name.split(".")[-1] for name in re.findall(r"android\.permission\.\w+", wants)}
-    check("ACCESS_COARSE_LOCATION" in names, "the app can ask for the approximate location")
-    check(not names & {"INTERNET", "ACCESS_FINE_LOCATION", "ACCESS_BACKGROUND_LOCATION"}, "it cannot ask for the precise one, read it in the background or use the network")
+    names = {line.split(":")[0].strip() for line in wants.splitlines() if line.strip()}
+    known = {f"android.permission.{name}" for name in (
+        "ACCESS_COARSE_LOCATION", "FOREGROUND_SERVICE", "FOREGROUND_SERVICE_SPECIAL_USE", "PACKAGE_USAGE_STATS", "POST_NOTIFICATIONS",
+        "RECEIVE_BOOT_COMPLETED", "REQUEST_IGNORE_BATTERY_OPTIMIZATIONS", "WRITE_SECURE_SETTINGS"
+    )} | {"moe.shizuku.manager.permission.API_V23"}
+    if names != known:
+        print(f"  new: {sorted(names - known)}, missing: {sorted(known - names)}")
+    check(names == known, "the app asks Android for the approximate location and what it had before, and for nothing else")
 
 
 def update():

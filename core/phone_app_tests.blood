@@ -1165,6 +1165,36 @@ test "an update keeps the schedule on, with the steps that it had" {
     assert f.chosen() == .Lamp
 }
 
+// Source: the ask, "make the schedule customizable from within the app": the steps and the place are still there
+// after the app closes. No other setting is at its default, so that a setting that the file leaves out shows too.
+test "the settings read back as they were saved, with every kind of start and with or without a place" {
+    let starts: Vec<Option<sanguine.SunStart>> = [.None]
+    for sun in [sanguine.Sun.Rise, .Set] {
+        for shift in [-180i16, 0, 180] { starts.push(.Some(sanguine.SunStart { sun, shift })) }
+    }
+    let places: [Option<sanguine.Place>; 4] = [
+        .None, .Some(sanguine.Place { north: 423, east: -830 })
+        .Some(sanguine.Place { north: 900, east: 1800 }), .Some(sanguine.Place { north: -900, east: -1800 })
+    ]
+    for place in places {
+        for first in starts {
+            for second in starts {
+                let p = sanguine.phone.Prefs {
+                    pick: .Candle, proven: sanguine.phone.STAGES.to_vec(), chosen: .Some(sanguine.Pick { mode: .Newsprint, at: TODAY })
+                    asks: true, picks: 6, follow: true, place, watch: true, leave: ["photos"], theirs: [.Warmth], root: true
+                    slots: [
+                        sanguine.Slot { minute: 0, mode: .Lamp, sun: first }, sanguine.Slot { minute: 1439, mode: .Darkroom, sun: second }
+                    ]
+                    counts: .Some(.Light), grays: [sanguine.phone.Gray { mode: .Lamp, gray: 50, was: 100 }], steady: true
+                    tones: [sanguine.phone.Tone { app: "maps", gray: 75 }]
+                }
+                let read = try { std.json.decode<sanguine.phone.Prefs>(std.json.encode<sanguine.phone.Prefs>(p))? } catch { std.json.Bad { .. } => sanguine.phone.Prefs {} }
+                assert read == p
+            }
+        }
+    }
+}
+
 // Source: the put-back rule, and the ask for root, by which each mode has its own numbers. The two files are as
 // the version with root and without Shizuku left them with Newsprint on, for a display that counts light.
 test "an update keeps a look made with root, and Shizuku changes nothing about it" {
