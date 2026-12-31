@@ -84,6 +84,7 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         Engine.screen = ::show
+        Shell.find(this)
         sendStanding()
         val mode = Engine.wanted
         Engine.wanted = null

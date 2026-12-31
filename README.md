@@ -136,9 +136,9 @@ From 2027, Google extends [a check of app developers](https://developer.android.
 | Lamp | on | 2596 K | | |
 | Candle | on | 2596 K | level 50 | on |
 
-These numbers are for Android's own Night Light. Other phones have other limits, and the app works out the warmth whose white is nearest to the mode's. Darkroom needs [root](#with-root), because Night Light cannot take away green. Android's own gray is all or nothing, so Dusk has none without Shizuku or root.
+These numbers are for Android's own Night Light. Other phones have other limits, and the app works out the warmth whose white is nearest to the mode's. Darkroom needs [root](#with-root), or [Shizuku](#with-shizuku) on Android 17, because Night Light cannot take away green. Android's own gray is all or nothing, so Dusk has none without Shizuku or root.
 
-The first time a mode uses one of these four, or the exact colors of a rooted phone, the app asks "Keep this look?" and goes back after 15 seconds without an answer. The Quick Settings tile switches between True color and the last mode, or the mode for the hour while the schedule is on. Hold it to open the app.
+The first time a mode uses one of these four, the exact colors of a rooted phone or the red from Shizuku, the app asks "Keep this look?" and goes back after 15 seconds without an answer. The Quick Settings tile switches between True color and the last mode, or the mode for the hour while the schedule is on. Hold it to open the app.
 
 Turn on **Schedule** to change the mode by itself. It starts with three steps: Newsprint at 7:00 AM, Lamp at 7:00 PM and Candle at 10:00 PM. Tap a step to change its mode, move its start by 15 minutes or remove it. **Add a step** adds one, up to eight. A mode you pick by hand lasts until the next step starts. Editing the schedule does not end it. Nothing runs in between: Android wakes the app when a step starts, after a restart and when the clock or the time zone changes.
 
@@ -173,7 +173,7 @@ Some phones multiply color values by the numbers, and others multiply light. And
 
 A restart clears the numbers, and Android replaces them when one of its own color settings changes. Sanguine starts by itself after both and sends them again. True color takes them away and makes Android send its own colors again, also when Sanguine has lost its root access by then.
 
-The schedule and the apps left alone use these colors too. The first look made with root asks "Keep this look?" once more, and the schedule waits for that answer. If root is refused when a step starts, the mode before it stays. A step with Darkroom waits while Sanguine does not use root.
+The schedule and the apps left alone use these colors too. The first look made with root asks "Keep this look?" once more, and the schedule waits for that answer. If root is refused when a step starts, the mode before it stays. A step with Darkroom waits while Sanguine uses neither root nor Shizuku.
 
 - Android decides when Sanguine may start after a change of a color setting. Until then, the screen shows Android's own colors.
 - Sanguine cannot tell when another app replaces the numbers without changing a setting. Open Sanguine to send them again.
@@ -188,13 +188,17 @@ The schedule and the apps left alone use these colors too. The first look made w
 - a steady 60 Hz while a mode is on, on a screen that can go faster.
 - gray for single apps while a mode is on. An app can be grayer than the mode, not less gray. This needs Android 12 or later.
 - a change of warmth with no blink, also on a phone without a choice of screen colors.
+- Darkroom, with the exact red of [the table of modes](#modes). This needs Android 17. Sanguine offers it only when the phone's own compositor says that it takes the red.
 
-On a rooted phone where Sanguine uses root, a mode has its exact gray and warmth already. Shizuku then adds only the steady 60 Hz and the gray for single apps.
+On a rooted phone where Sanguine uses root, a mode has its exact gray and warmth already, and Darkroom needs no Shizuku. Shizuku then adds only the steady 60 Hz and the gray for single apps.
 
 The first level between no gray and all gray, and the first 60 Hz, ask "Keep this look?" too. If you do not keep it, the mode has the gray from before at its next pick, and 60 Hz is off again. The schedule brings a mode without a part that you have not kept yet, and the app says when a new pick would add one.
 
-Shizuku stops when the phone restarts, and so do the gray levels. Sanguine then uses what it can do alone, and brings the levels back when Shizuku runs again. What only Shizuku can undo waits for it too: if you pick True color while it is stopped, the app says that a part is still on and puts it back once Shizuku runs. On a phone without a choice of screen colors, that part includes the warmth of Night Light.
+For Darkroom, Shizuku starts a small process of Sanguine's own. It lays one clear layer over the screen with a shader that turns every color below it into red. Android documents neither call. The red lasts just as long as that process, also when you close or force stop the app. When Shizuku stops, the process and the red end, and Sanguine puts the rest of Darkroom back. Screenshots and recordings are red too.
 
+Shizuku stops when the phone restarts, and so do the gray levels and the red. Sanguine then uses what it can do alone, and brings them back when Shizuku runs again. A step of the schedule with Darkroom waits until then, and the step before it goes on. What only Shizuku can undo waits for it too: if you pick True color while it is stopped, the app says that a part is still on and puts it back once Shizuku runs. On a phone without a choice of screen colors, that part includes the warmth of Night Light.
+
+- On Android 17, Shizuku 13.6.0 [does not find the apps that use it](https://github.com/RikkaApps/Shizuku/issues/2180), so it does not tell Sanguine that it has started. Open Sanguine after you start Shizuku. Otherwise Sanguine finds out the next time that it starts by itself, such as for a step of the schedule.
 - Some makers keep the refresh rate in a setting of their own. Sanguine looks for one, and does not offer 60 Hz on such a phone.
 - Shizuku works for the main user of the phone only.
 ## iPhone and iPad
@@ -224,7 +228,7 @@ tools/android-app.sh                # builds out/sanguine.apk
 
 `tools/prove.sh` changes the colors of the real screen and ends the app in several ways. It checks Night Shift, the theme, the comfort switches and the note itself; watch the screen for the colors.
 
-`tools/android-app.sh` needs the Android SDK with its NDK, and a JDK 17. It signs with your computer's own debug key, so uninstall a downloaded copy before you install one that you built. The app's decisions are in `core/phone.blood` and `core/phone_app.blood` and its screen is in `android/ui`, all in Blood. The Kotlin in `android/app` reads the phone and carries out one step at a time. `tools/android-journey.py` uses the app on an arm64 Android 16 emulator as a person does and reads the settings after each step. It is not part of CI, so run it before you merge a change to the app. To check an update too, put an earlier version that you built in `out/earlier.apk`. Most emulators have no Night Light or Extra dim. `tools/android-stages.sh` turns both on in one with a system image without Google Play:
+`tools/android-app.sh` needs the Android SDK with its NDK, and a JDK 17. It signs with your computer's own debug key, so uninstall a downloaded copy before you install one that you built. The app's decisions are in `core/phone.blood` and `core/phone_app.blood` and its screen is in `android/ui`, all in Blood. The Kotlin in `android/app` reads the phone and carries out one step at a time. `tools/android-journey.py` uses the app on an arm64 Android 16 emulator as a person does and reads the settings after each step. It is not part of CI, so run it before you merge a change to the app. To check an update too, put an earlier version that you built in `out/earlier.apk`. The scenarios for Darkroom through Shizuku need Android 17 and skip themselves on an earlier one. Most emulators have no Night Light or Extra dim. `tools/android-stages.sh` turns both on in one with a system image without Google Play:
 
 ```sh
 emulator -avd <name> -writable-system
