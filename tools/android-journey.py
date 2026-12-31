@@ -558,8 +558,11 @@ def dead_before_step(at):
     """Sets the clock to `at`, in the last minute before a step starts, and kills the app once its alarm is set."""
     now = int(today(at) if isinstance(at, str) else at)
     set_clock(now)
-    # A new clock wakes the app, which sets its alarm last. Killed before that, it would sleep through the start.
-    until(lambda: alarms() == [now - now % 60 + 60] * 2, "the app has set its alarm for the next step", 20)
+    # A new clock wakes the app, which sets its alarms last. Killed before that, it has no alarm for this step, or one
+    # from longer ago. Android may bring an alarm late by most of the time that was left when the app set it, so only
+    # one set in this minute has a window of seconds.
+    fresh_alarm = rf"RTC_WAKEUP #\d+: Alarm\{{.* {APP}\}}\n.*\n.* window=\+\d+s"
+    until(lambda: alarms() == [now - now % 60 + 60] * 2 and re.search(fresh_alarm, sh("dumpsys alarm")), "the app has set its alarm for the next step", 20)
     kill()
 
 
