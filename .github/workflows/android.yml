@@ -38,9 +38,10 @@ jobs:
             out/blood-*
             ~/.cache/blood
           key: blood-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/blood.sh', 'package.lock') }}
-      # The tests that try every order of events end by their own count of states. The largest takes a hosted Mac
-      # longer than the 30 seconds that Blood gives a test.
-      - run: tools/blood.sh test core --release --timeout=120
+      # The tests that try every order of events end by their own count of states, so the limit only ends a test
+      # that hangs. The largest needs 3.7 GB of memory. A hosted Mac has 7 GB for all of them, and there it can
+      # take more than two minutes, against half a minute on a Mac with enough memory.
+      - run: tools/blood.sh test core --release --timeout=300 --slowest 5
 
   apk:
     runs-on: macos-26
