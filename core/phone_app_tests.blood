@@ -1252,7 +1252,7 @@ priv fn updated(move f: sanguine.phone.Facts) -> sanguine.phone.Facts {
 // over a color correction and a theme of the person's own, and an update is one more restart.
 test "an update keeps the look that is on, and it still goes back" {
     let f = EVENING.clone()
-    f.phone.values = [.Some(0), .None, .Some(1), .None, .None, .None, .Some(2), .None, .None, .None, .None, .None, .None, .None, .None]
+    f.phone.values = [.Some(0), .None, .Some(1), .None, .None, .None, .Some(2), .None, .None, .None, .None, .None, .None, .None, .None, .None]
     f.note = sanguine.phone.Note.decode("{\"mode\":\"Candle\",\"trial\":false,\"flip\":\"Done\",\"turned\":null,\"held\":[{\"key\":\"GrayKind\",\"was\":12,\"last\":0,\"next\":0},{\"key\":\"Gray\",\"was\":null,\"last\":1,\"next\":1},{\"key\":\"Theme\",\"was\":1,\"last\":2,\"next\":2}]}", f.stages, .None)
     f.prefs = try { std.json.decode<sanguine.phone.Prefs>("{\"pick\":\"Candle\",\"proven\":[\"Gray\",\"DarkTheme\"]}")? } catch { std.json.Bad { .. } => sanguine.phone.Prefs {} }
     f = updated(f)
@@ -1310,7 +1310,7 @@ test "an update keeps a look made with root, and Shizuku changes nothing about i
     let f = sanguine.phone.Facts { su: true, shizuku: .Ready, ..EVENING.clone() }
     f.stages.level = true
     f.phone.shell = true
-    f.phone.values = [.Some(0), .None, .Some(0), .None, .None, .None, .None, .None, .None, .Some(0), .None, .None, .None, .None, .None]
+    f.phone.values = [.Some(0), .None, .Some(0), .None, .None, .None, .None, .None, .None, .Some(0), .None, .None, .None, .None, .None, .None]
     f.note = sanguine.phone.Note.decode("{\"mode\":\"Newsprint\",\"trial\":false,\"flip\":\"Done\",\"turned\":null,\"held\":[{\"key\":\"GrayKind\",\"was\":null,\"last\":0,\"next\":0},{\"key\":\"Gray\",\"was\":null,\"last\":0,\"next\":0},{\"key\":\"Inversion\",\"was\":null,\"last\":0,\"next\":0},{\"key\":\"Numbers\",\"was\":-1,\"last\":3,\"next\":3}],\"picks\":1}", f.stages, .None)
     f.prefs = try { std.json.decode<sanguine.phone.Prefs>("{\"pick\":\"Newsprint\",\"proven\":[\"Exact\"],\"chosen\":{\"mode\":\"Newsprint\",\"at\":29971440},\"picks\":1,\"follow\":false,\"watch\":false,\"leave\":[\"photos\"],\"theirs\":[],\"root\":true,\"counts\":\"Light\"}")? } catch { std.json.Bad { .. } => sanguine.phone.Prefs {} }
     f = updated(f)
@@ -1326,7 +1326,7 @@ test "a warmth that you changed under a look before an update stays yours when y
     let f = EVENING.clone()
     f.stages = sanguine.phone.tests.STOCK
     f.phone.shell = true
-    f.phone.values = [.Some(0), .Some(3500), .Some(1), .Some(1), .None, .None, .None, .Some(0), .None, .None, .None, .None, .None, .None, .None]
+    f.phone.values = [.Some(0), .Some(3500), .Some(1), .Some(1), .None, .None, .None, .Some(0), .None, .None, .None, .None, .None, .None, .None, .None]
     f.note = sanguine.phone.Note.decode("{\"mode\":\"Lamp\",\"trial\":false,\"flip\":\"Done\",\"turned\":null,\"held\":[{\"key\":\"Gray\",\"was\":0,\"last\":1,\"next\":1},{\"key\":\"Night\",\"was\":0,\"last\":1,\"next\":1},{\"key\":\"Schedule\",\"was\":null,\"last\":0,\"next\":0}]}", f.stages, .None)
     f.prefs = sanguine.phone.Prefs { proven: [.Gray, .NightLight] }
     f = updated(f)
