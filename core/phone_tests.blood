@@ -559,20 +559,39 @@ test "putting back leaves the gray level and the refresh rate as you had them, w
     })
 }
 
-// Source: the ask for Unihertz phones, whose own refresh setting is saved and put back "so 60 Hz holds". The
-// phone starts with each choice of its settings page, and with one that nobody has made.
-test "on a Unihertz phone a look holds 60 Hz through touches, and putting back leaves the rate that you chose" {
+/// A Unihertz phone with each choice of its settings page, and one where nobody has made any.
+priv fn chosen() -> Vec<[Option<i32>; 16]> {
     let start: Vec<[Option<i32>; 16]> = [UNSET]
     for choice in 0i32..=sanguine.phone.SMART { start.push(only([(.Peak, sanguine.phone.SIXTY), (.Low, lowest(choice)), (.Maker, choice)])) }
+    start
+}
+
+// Source: the ask for Unihertz phones, whose own refresh setting is saved and put back "so 60 Hz holds".
+test "on a Unihertz phone a look holds 60 Hz through touches, and putting back leaves the rate that you chose" {
     explore(PutBack {
         keys: [sanguine.phone.Key.Low]
-        start
+        start: chosen()
         looks: [only([(.Peak, sanguine.phone.SIXTY), (.Low, sanguine.phone.SIXTY), (.Maker, 0)]), only([(.Gray, 1)])]
         picks: 3
         changes: 2
         shell: true
         unihertz: true
     })
+}
+
+// Source: the same ask. Darkroom's red and a look made with root have the settings in an order of their own.
+test "on a Unihertz phone Darkroom's red and a look made with root hold 60 Hz too" {
+    for (key, to) in [(sanguine.phone.Key.Red, 1i32), (.Numbers, 6)] {
+        explore(PutBack {
+            keys: [sanguine.phone.Key.Low]
+            start: chosen()
+            looks: [only([(key, to), (.Peak, sanguine.phone.SIXTY), (.Low, sanguine.phone.SIXTY), (.Maker, 0)])]
+            picks: 2
+            changes: 1
+            shell: true
+            unihertz: true
+        })
+    }
 }
 
 /// What a look made of numbers sets on a phone with every stage, but for the theme.
