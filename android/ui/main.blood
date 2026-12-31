@@ -77,6 +77,7 @@ priv fn Host.hear(mut h: Host, code: i32, data: [u8]) {
         let text = try { std.text.from_utf8_slice(data)? } catch { std.Malformed => "" }
         h.screen.facts = sanguine.phone.Facts.decode(text)
         h.screen.drag = .None
+        if h.screen.lifted is .Some(l) && !l.held { h.screen.lifted = .None }
     }
     if code == HERE && data.len() == 7 {
         h.pipe = std.bytes.load_u32_le(data, 0).to_i32()
@@ -110,6 +111,9 @@ priv fn wire(m: sanguine.android.Msg) -> Vec<u8> {
         .Add(count) => [12, count.to_u8(), 0]
         .Edit { slot, change } => texted(13, slot.to_u8(), std.json.encode<sanguine.Edit>(change))
         .Forget => [15, 0, 0]
+        .Put { slot, to } => texted(17, slot.to_u8(), "$to")
+        .Fill => [18, 0, 0]
+        .Endless => [19, 255, 0]
         .Send(text) => texted(20, 0, text)
         .AddTile => [21, 0, 0]
         .Access => [22, 0, 0]
@@ -117,7 +121,8 @@ priv fn wire(m: sanguine.android.Msg) -> Vec<u8> {
         .Stay => [24, 0, 0]
         .Shizuku => [25, 0, 0]
         .Locate => [26, 0, 0]
-        .Drag { .. } | .Open(_) | .Done | .Compare => []
+        .Clock { slot, minute } => texted(27, if slot is .Some(i) { i.to_u8() } else { 255 }, "$minute")
+        .Drag { .. } | .Lift { .. } | .Carry(_) | .Drop(_) | .Settle | .Open(_) | .Done | .Compare => []
     }
 }
 
@@ -125,6 +130,47 @@ priv fn texted(code: u8, value: u8, text: str) -> Vec<u8> {
     let out: Vec<u8> = [code, value, text.len().to_u8()]
     for b in std.bytes.of_str(text) { out.push(b) }
     out
+}
+
+/// Finds the rows of the schedule on the screen, for a finger that moves a look over them.
+priv fn Host.measure(mut h: Host) {
+    let .Some(f) = h.screen.facts else { return }
+    h.screen.lines = []
+    for i in sanguine.by_time(f.prefs.slots, f.here(), f.prefs.first()) {
+        if h.surface.inner.window.rect_of(sanguine.android.row_id(i)) is .Some(r) {
+            h.screen.lines.push(sanguine.android.Line { slot: i, top: r.y, bottom: r.y + r.h })
+        }
+    }
+}
+
+/// How near the edge of the page a held look scrolls it, and by how much in each frame.
+priv const EDGE: f32 = 64.0
+priv const PACE: f32 = 6.0
+
+/// How far the page scrolls in this frame, for a look that is held near its top or its bottom.
+priv fn Host.pull(h: Host) -> f32 {
+    let .Some(l) = h.screen.lifted else { return 0.0 }
+    if !l.held || !l.moved { return 0.0 }
+    let .Some(page) = h.surface.inner.window.rect_of(sanguine.android.page_id()) else { return 0.0 }
+    if l.y < page.y + EDGE { -PACE } else if l.y > page.y + page.h - EDGE { PACE } else { 0.0 }
+}
+
+/// Scrolls for `pull`, but not past the rows of the schedule. The finger may be still, so the look moves on here.
+priv fn Host.scroll(mut h: Host, now_ns: u64) {
+    let by = h.pull()
+    if by == 0.0 || h.screen.lines.len() == 0 { return }
+    let .Some(l) = h.screen.lifted else { return }
+    let last = h.screen.lines[h.screen.lines.len() - 1]
+    if (by < 0.0 && h.screen.lines[0].top > l.y) || (by > 0.0 && last.bottom < l.y) { return }
+    let id = sanguine.android.page_id()
+    for range in h.surface.inner.window.routing.displayed.scrolls {
+        if range.key == id.bits && h.surface.inner.window.eph.scroll_by(id, by, range.most, now_ns) {
+            h.surface.inner.window.scroll_moved = true
+            h.measure()
+            h.screen.carry(l.y)
+            h.surface.inner.window.invalidate()
+        }
+    }
 }
 
 @export("blood_android_event")
@@ -153,16 +199,21 @@ pub fn event(handle: u64, kind: u32, mods: u32, a: i32, b: i32, now_ns: u64, red
         h.spoken = []
     } else if kind == ui.android.EV_ACCESS_ACTION && h.surface.scroll_page(ev) {
     } else if kind == ui.engine.EV_TICK {
+        h.scroll(now_ns)
         h.surface.step(h.screen, handle)
         if h.reads { h.spoken = h.surface.project_reader([]) }
         h.surface.show(handle)
     } else {
+        h.measure()
         ui.android.route(mut h.surface.inner.window, mut h.screen, ev)
     }
     for m in h.screen.asked { let _ = Pipe.put(h.pipe, wire(m)) }
     h.screen.asked = []
     let back = if h.screen.page() is .Some(_) { ui.android.REQ_BACK } else { 0 }
-    let flags = h.surface.requests(0, false) | back
+    // Without this, a finger that moves down from a handle would scroll the page instead.
+    let hold = if h.screen.lifted is .Some(l) && l.held { ui.android.REQ_CAPTURE } else { 0 }
+    let frame = if h.pull() != 0.0 { ui.android.REQ_WANTS_FRAME } else { 0 }
+    let flags = h.surface.requests(0, false) | back | hold | frame
     std.hot.box_put<Host>(handle, move h)
     flags
 }

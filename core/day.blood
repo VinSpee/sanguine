@@ -76,6 +76,17 @@ pub fn start_slots() -> Vec<Slot> {
     ]
 }
 
+/// A slot for every look, nearer to amber through the day, and then Darkroom.
+pub fn whole_day() -> Vec<Slot> {
+    [
+        Slot { minute: 420, mode: .Newsprint }
+        Slot { minute: 960, mode: .Dusk }
+        Slot { minute: 1140, mode: .Lamp }
+        Slot { minute: 1320, mode: .Candle }
+        Slot { minute: 1410, mode: .Darkroom }
+    ]
+}
+
 /// The minute when `slot` starts on `date`. It starts once on every date, so a shift past midnight comes
 /// round to the other end of the same date.
 priv fn start_on<T: Moment>(slot: Slot, now: T, date: i64) -> i64 {
@@ -152,10 +163,11 @@ pub fn lasts<T: Moment>(mode: Mode, slots: [Slot], now: T) -> str {
     "${mode.name()} until $end"
 }
 
-/// A change to one slot. `Follow` starts it at sunrise, at sunset, or with `None` at its clock time. `Shift` is
-/// how far from the sun, and `Move` goes that many minutes on from where the slot starts now, by either.
+/// A change to one slot. `At` starts it at that minute past midnight, whatever it followed before. `Follow`
+/// starts it at sunrise, at sunset, or with `None` at its clock time. `Shift` is how far from the sun, and
+/// `Move` goes that many minutes on from where the slot starts now, by either.
 @derive(Copy, Eq, Hash, Ord, Show, std.Json)
-pub enum Edit { Show(Mode), Hour(u16), Minute(u16), Follow(Option<Sun>), Shift(i16), Move(i16), Remove }
+pub enum Edit { Show(Mode), At(u16), Hour(u16), Minute(u16), Follow(Option<Sun>), Shift(i16), Move(i16), Remove }
 
 /// Changes the slot in place `i`. The last slot stays.
 pub fn edit(mut slots: Vec<Slot>, i: u64, change: Edit) {
@@ -163,6 +175,10 @@ pub fn edit(mut slots: Vec<Slot>, i: u64, change: Edit) {
     let s = slots[i]
     match change {
         .Show(mode) => { s.mode = mode }
+        .At(minute) => {
+            s.minute = minute % 1440
+            s.sun = .None
+        }
         .Hour(h) => { s.minute = h % 24 * 60 + s.minute % 60 }
         .Minute(m) => { s.minute = s.minute / 60 * 60 + m % 60 }
         .Follow(.None) => { s.sun = .None }
@@ -191,6 +207,41 @@ pub fn add_slot<T: Moment>(mut slots: Vec<Slot>, now: T) {
     if slot_at(slots, then) is .Some(s) { slots.push(Slot { minute, mode: s.mode }) }
 }
 
+/// The looks of `whole_day` that `slots` has not.
+pub fn looks_left(slots: [Slot]) -> Vec<Slot> {
+    let have = [s.mode for s in slots]
+    [s for s in whole_day() if !have.contains(s.mode)]
+}
+
+/// Adds `looks_left`, as far as there is room, each at its own time or the next free quarter of an hour.
+pub fn fill_day<T: Moment>(mut slots: Vec<Slot>, now: T) {
+    for s in looks_left(slots) {
+        if slots.len() >= MOST { return }
+        let taken = [t.today(now) for t in slots]
+        let minute = s.minute
+        while taken.contains(minute) { minute = (minute + 15) % 1440 }
+        slots.push(Slot { minute, ..s })
+    }
+}
+
+/// Moves the look of slot `i` to the start of slot `to`. The looks between the two each move one start toward
+/// `i`, in the order of `by_time` from `first`, and every start stays where it is.
+pub fn move_look<T: Moment>(mut slots: Vec<Slot>, i: u64, to: u64, now: T, first: u16) {
+    if i >= slots.len() || to >= slots.len() { return }
+    let places = by_time(slots, now, first)
+    let at = 0u64
+    while places[at] != i { at += 1 }
+    let end = 0u64
+    while places[end] != to { end += 1 }
+    while at != end {
+        let next = if at < end { at + 1 } else { at - 1 }
+        let look = slots[places[at]].mode
+        slots[places[at]].mode = slots[places[next]].mode
+        slots[places[next]].mode = look
+        at = next
+    }
+}
+
 /// When `slot` starts today, in minutes past midnight.
 pub fn Slot.today<T: Moment>(slot: Slot, now: T) -> u16 { (start_on(slot, now, now.minute() / DAY) % DAY).to_u16() }
 
@@ -200,10 +251,11 @@ pub fn Slot.by_clock<T: Moment>(slot: Slot, now: T) -> bool {
     !(slot.sun is .Some(s) && now.sun(s.sun, now.minute() / DAY) is .Some(_))
 }
 
-/// The places in `slots`, in the order of today's starts.
-pub fn by_time<T: Moment>(slots: [Slot], now: T) -> Vec<u64> {
+/// The places in `slots`, in the order of today's starts, for a day that begins at the minute `first`.
+pub fn by_time<T: Moment>(slots: [Slot], now: T, first: u16 = 0) -> Vec<u64> {
     let places = [i for i in 0..slots.len()]
-    places.sort_by { a, b => slots[a].today(now).cmp(slots[b].today(now)) }
+    let past = [(s.today(now) + 1440 - first) % 1440 for s in slots]
+    places.sort_by { a, b => past[a].cmp(past[b]) }
     places
 }
 

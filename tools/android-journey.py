@@ -18,6 +18,8 @@ schedule that the person edits, "make the schedule customizable from within the 
 schedule", and its plan: a start that you move, by the clock or by the sun; steps that you add and remove; a
 step that waits leaves the one before it on; the location only after your tap, only while the app is open and to a
 tenth of a degree, and without one the clock time; no other new permission; an update keeps the first three steps.
+The ask for a preset day: "preset the schedule with every step", "drag and drop them to move them around", "set the
+schedule by selecting a new time" and "set a time that the schedule ends".
 Of every check whose scenario starts with "shizuku", the ask for Shizuku: "grant the tier 1 permission, so
 setup needs no computer; change warmth through the system's own setter, with no gray blink; offer any gray
 level, per app and for the whole screen; hold 60 Hz, noting the earlier values and putting them back;
@@ -710,27 +712,130 @@ def added_step():
     looks = learn("Newsprint", "Lamp", "Candle")
     reach("Schedule")
     reach("Add a step")
-    wait_for("Candle starts at 11:30 PM and lasts until Newsprint at 7:00 AM")
+    # Darkroom has 11:30 PM.
+    wait_for("Candle starts at 10:30 PM and lasts until Newsprint at 7:00 AM")
     reach("Lamp")
-    wait_for("Lamp starts at 11:30 PM and lasts until Newsprint at 7:00 AM")
-    done("Lamp. 11:30 PM")
+    wait_for("Lamp starts at 10:30 PM and lasts until Newsprint at 7:00 AM")
+    done("Lamp. 10:30 PM")
     check(state() == looks["Newsprint"], "a step for later changes nothing now")
     close_app()
-    set_clock(today("23:29:30"))
+    set_clock(today("22:29:30"))
     until(lambda: state() == looks["Candle"], "before the new step, the look is Candle")
-    by_alarm("23:29:35", lambda: state() == looks["Lamp"])
+    by_alarm("22:29:35", lambda: state() == looks["Lamp"])
 
     open_app()
-    open_step("Lamp. 11:30 PM")
+    open_step("Lamp. 10:30 PM")
     reach("Remove this step")
     until(lambda: state() == looks["Candle"], "without the new step, the one before it carries on at once")
     show("Candle. 10:00 PM")
-    check(not find("Lamp. 11:30 PM"), "the step is gone from the schedule")
+    check(not find("Lamp. 10:30 PM"), "the step is gone from the schedule")
     close_app()
-    set_clock(today("23:29:50"))
+    set_clock(today("22:29:50"))
     kill()
     time.sleep(20)
     check(settled() == looks["Candle"], f"at {sh('date +%T')} its time has passed, and the look is still Candle")
+    true_color(before)
+
+
+def dp(n):
+    return round(n * int(sh("wm density").split()[-1]) / 160)
+
+
+def rows():
+    """The steps on the screen, from the top, by their look and their time."""
+    there = sorted((y, words) for words, (_, y), _ in nodes() if re.match(r"[A-Z][a-z]+\. \d+:\d\d [AP]M", words))
+    return [" ".join(words.split(".")[:2]) for _, words in there]
+
+
+def choose_time(button, hour, minute, half):
+    """Selects a time on Android's own clock, by its keyboard."""
+    reach(button)
+    press("Switch to text input mode for the time input")
+    time.sleep(1)
+    sh(f"input text {hour:02d}")
+    time.sleep(0.5)
+    sh(f"input text {minute:02d}")
+    if not find(half):
+        press("AM" if half == "PM" else "PM")
+        press(half)
+    press("OK")
+
+
+def preset_day():
+    """A new phone has every look in its schedule. A drag gives a look another time, and the times stay."""
+    before = fresh()
+    set_clock(today("18:00:00"))
+    looks = learn("Newsprint", "Lamp", "Candle")
+    reach("Schedule")
+    until(lambda: state() == looks["Newsprint"], "at 6 PM the schedule shows Newsprint, because nobody has kept Dusk")
+    show("Darkroom. 11:30 PM")
+    day = ["Newsprint 7:00 AM", "Dusk 4:00 PM", "Lamp 7:00 PM", "Candle 10:00 PM", "Darkroom 11:30 PM"]
+    check(rows()[-3:] == day[-3:], f"the last steps are {rows()}")
+    (_, lamp), (_, candle) = wait_for("Lamp. 7:00 PM"), wait_for("Candle. 10:00 PM")
+    # The handle is the first 44 dp of a row, after the 20 dp beside the page.
+    x = dp(42)
+    sh(f"input swipe {x} {candle} {x} {lamp} 800")
+    show("Candle. 7:00 PM")
+    show("Lamp. 10:00 PM")
+    check(state() == looks["Newsprint"], "the move changes nothing before its time")
+
+    # Held still near the bottom, the look takes the page along.
+    show("Newsprint. 7:00 AM", up=True)
+    _, y = wait_for("Newsprint. 7:00 AM")
+    bottom = int(sh("wm size").split()[-1].split("x")[1]) - dp(48)
+    sh(f"input motionevent DOWN {x} {y}; input motionevent MOVE {x} {(y + bottom) // 2}; input motionevent MOVE {x} {bottom}")
+    time.sleep(4)
+    sh(f"input motionevent UP {x} {bottom}")
+    show("Newsprint. 11:30 PM")
+    show("Dusk. 7:00 AM", up=True)
+    open_app()
+    # A tap on a handle opens the step.
+    _, y = show("Dusk. 7:00 AM", up=True)
+    sh(f"input tap {x} {y}")
+    until(lambda: find("Step") and find("Look"), "a tap on the handle opens the step")
+    tap("Done")
+    true_color(before)
+
+
+def chosen_time():
+    before = fresh()
+    set_clock(today("18:00:00"))
+    looks = learn("Newsprint", "Lamp", "Candle")
+    reach("Schedule")
+    until(lambda: state() == looks["Newsprint"], "at 6 PM the schedule shows Newsprint")
+    choose_time("Lamp starts at 7:00 PM", 6, 40, "PM")
+    show("Lamp. 6:40 PM")
+    open_step("Candle. 10:00 PM")
+    choose_time("Choose a time", 9, 5, "PM")
+    done("Candle. 9:05 PM")
+    close_app()
+    by_alarm("18:39:30", lambda: state() == looks["Lamp"])
+    by_alarm("21:04:30", lambda: state() == looks["Candle"])
+    true_color(before)
+
+
+def end_of_schedule():
+    before = fresh()
+    set_clock(today("18:00:00"))
+    looks = learn("Newsprint", "Lamp", "Candle")
+    reach("Schedule")
+    until(lambda: state() == looks["Newsprint"], "at 6 PM the schedule shows Newsprint")
+    reach("Set when it ends")
+    press("OK")
+    show("True color. The schedule ends. Newsprint starts it again at 7:00 AM")
+    choose_time("The schedule ends at 6:00 AM", 11, 15, "PM")
+    show("The schedule ends at 11:15 PM")
+    close_app()
+    set_clock(today("22:30:00"))
+    until(lambda: state() == looks["Candle"], "before the end, the look is Candle")
+    by_alarm("23:14:30", lambda: state() == before)
+    by_alarm(int(today("06:59:30")) + 86400, lambda: state() == looks["Newsprint"])
+    set_clock(today("23:40:00"))
+    until(lambda: state() == before, "after the end, the screen is in True color")
+    open_app()
+    reach("Remove the end")
+    until(lambda: state() == looks["Candle"], "without an end, the last look goes on through the night")
+    show("Set when it ends")
     true_color(before)
 
 
@@ -738,21 +843,22 @@ def most_and_least():
     before = fresh()
     open_app()
     reach("Schedule")
-    for count in range(4, 9):
+    for count in range(6, 9):
         reach("Add a step")
         until(lambda: find("Step"), f"step {count} has its page")
         reach("Done", up=True)
     show("A schedule has at most 8 steps")
     check(not find("Add a step"), "after eight steps there is no way to add one")
     for count in range(7, 0, -1):
-        rows = [words for words, _, _ in nodes() if re.search(r"\. \d+:\d\d [AP]M", words)]
-        open_step(rows[-1])
+        show("Tap a time to change it", up=True)
+        there = [words for words, _, _ in nodes() if re.search(r"\. \d+:\d\d [AP]M", words)]
+        open_step(there[-1])
         reach("Remove this step")
         until(lambda: not find("Look"), f"{count} steps are left")
-    show("Schedule", up=True)
-    rows = [words for words, _, _ in nodes() if re.search(r"\. \d+:\d\d [AP]M", words)]
-    check(len(rows) == 1, f"one step is left: {rows}")
-    open_step(rows[0])
+    show("Tap a time to change it", up=True)
+    there = [words for words, _, _ in nodes() if re.search(r"\. \d+:\d\d [AP]M", words)]
+    check(len(there) == 1, f"one step is left: {there}")
+    open_step(there[0])
     sh("input swipe 1060 1700 1060 300 500")
     check(not find("Remove this step"), "the last step cannot be removed")
     true_color(before)
@@ -801,7 +907,7 @@ def waiting_step():
         reach("Remove this step")
     show(f"Darkroom. 7:00 AM. Waits: needs {darkroom}")
     close_app()
-    until(lambda: state() == before and not alarms(), "with only a step that waits, the schedule shows True color and sets no alarm")
+    until(lambda: state() == before and not alarms(), "with only steps that wait, the schedule shows True color and sets no alarm")
     true_color(before)
 
 
@@ -938,6 +1044,11 @@ def update():
     open_app()
     for row in ["Newsprint. 7:00 AM", "Lamp. 7:00 PM", "Candle. 10:00 PM"]:
         show(row)
+    reach("Add every look")
+    for row in ["Dusk. 4:00 PM", "Darkroom. 11:30 PM"]:
+        show(row, up=True)
+    until(lambda: not find("Add every look"), "with a step for every look there is none to add")
+    check(state() == looks["Lamp"], "the new steps wait until you keep their looks")
     true_color(before)
 
 
@@ -1721,8 +1832,7 @@ def shizuku_darkroom_step():
     looks = learn("Newsprint", "Candle", "Darkroom")
     reach("Schedule")
     until(lambda: state() == looks["Newsprint"] and not red(), "the schedule shows Newsprint")
-    reach("Add a step")
-    reach("Darkroom")
+    open_step("Darkroom. 11:30 PM")
     wait_for("Darkroom starts at 11:30 PM and lasts until Newsprint at 7:00 AM")
     done("Darkroom. 11:30 PM")
     close_app()
@@ -2221,8 +2331,7 @@ def darkroom_step():
     learn("Newsprint", "Candle", "Darkroom")
     reach("Schedule")
     until(lambda: holds("Lamp"), "at 9 PM the schedule shows Lamp's own numbers")
-    reach("Add a step")
-    reach("Darkroom")
+    open_step("Darkroom. 11:30 PM")
     wait_for("Darkroom starts at 11:30 PM and lasts until Newsprint at 7:00 AM")
     done("Darkroom. 11:30 PM")
     close_app()
@@ -2321,6 +2430,9 @@ ALL = {
     "restart": restart,
     "schedule": schedule,
     "edited-time": edited_time,
+    "preset-day": preset_day,
+    "chosen-time": chosen_time,
+    "end-of-schedule": end_of_schedule,
     "added-step": added_step,
     "most-and-least": most_and_least,
     "waiting-step": waiting_step,

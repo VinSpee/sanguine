@@ -9,14 +9,16 @@ namespace sanguine.phone
 /// root, and `Count` says what the display counts. `Gray` is a gray level in percent for the look that is on,
 /// and `Tone` is one for a single app, or `None` to leave that app's gray alone again. `Add` puts one more
 /// step on the schedule as the one after `after` others, so that a second tap adds no second step. `Edit`
-/// changes or removes a step. `Place` is where the phone is, for the steps that follow the sun, or `None` to
-/// forget it. `Wake` is everything else that starts the app: a time of the schedule, a restart, another app in
-/// front, a change of Android's own color, Shizuku that starts or stops, the end of the 15 seconds.
+/// changes or removes a step. `Put` gives the look of a step to the start of the step `to`, and `Fill` adds the
+/// looks that the schedule has not. `End` is when the schedule ends each day, in minutes past midnight, or `None`
+/// for never. `Place` is where the phone is, for the steps that follow the sun, or `None` to forget it. `Wake`
+/// is everything else that starts the app: a time of the schedule, a restart, another app in front, a change of
+/// Android's own color, Shizuku that starts or stops, the end of the 15 seconds.
 @derive(Eq, Show)
 pub enum Ask {
     Wake, Show(sanguine.Mode), Keep, Tap, Follow, Watch, Leave(str), Root(bool), Count(sanguine.Counts)
     Gray(u8), Steady(bool), Tone { app: str, gray: Option<u8> }
-    Add { after: u64 }, Edit { slot: u64, change: sanguine.Edit }, Place(Option<sanguine.Place>)
+    Add { after: u64 }, Edit { slot: u64, change: sanguine.Edit }, Put { slot: u64, to: u64 }, Fill, End(Option<u16>), Place(Option<sanguine.Place>)
 }
 
 /// How gray a single app is, in percent, on top of what the look does to the whole screen.
@@ -43,8 +45,11 @@ pub struct Prefs {
     /// Goes up with each pick. A note with another number is from before the last pick.
     pub picks: i64 = 0
     pub follow: bool = false
-    /// The steps of the schedule.
+    /// The steps of the schedule. The ones here are for a file from before a person could change them, and
+    /// `Prefs.start` has those of a new phone.
     pub slots: Vec<sanguine.Slot> = sanguine.start_slots()
+    /// The minute past midnight when the schedule ends each day: true color, until the next step starts.
+    pub ends: Option<u16> = .None
     /// Where the phone was when Sanguine last read it, for the steps that follow the sun.
     pub place: Option<sanguine.Place> = .None
     pub watch: bool = false
@@ -61,6 +66,13 @@ pub struct Prefs {
     pub steady: bool = false
     pub tones: Vec<Tone> = []
 }
+
+/// What a phone starts with.
+pub fn Prefs.start() -> Prefs { Prefs { slots: sanguine.whole_day() } }
+
+/// A list of the steps begins after the end of the schedule, or at 4:00 AM without one, so that a step
+/// after midnight stays the last of its evening.
+pub fn Prefs.first(p: Prefs) -> u16 { p.ends ?? 240 }
 
 /// What the numbers of a look count, or `None` for looks made without root.
 pub fn Prefs.exact(p: Prefs) -> Option<sanguine.Counts> { if p.root { .Some(p.counts ?? .Values) } else { .None } }
@@ -308,9 +320,17 @@ pub fn Facts.skips(f: Facts, m: sanguine.Mode) -> Option<Skip> {
     }
 }
 
-/// The steps at work: none while the schedule is off. The step before a skipped one goes on in its place.
+/// The steps at work, and the end of the schedule after them: none while the schedule is off. The step before a
+/// skipped one goes on in its place.
 pub fn Facts.slots(f: Facts) -> Vec<sanguine.Slot> {
-    if f.prefs.follow { [s for s in f.prefs.slots if f.skips(s.mode) is .None] } else { [] }
+    if f.prefs.follow { f.prefs.ended([s for s in f.prefs.slots if f.skips(s.mode) is .None]) } else { [] }
+}
+
+/// `slots` with the end of the schedule. It comes last, because a step in the same minute goes before it. With
+/// no step at all there is nothing to end.
+priv fn Prefs.ended(p: Prefs, move slots: Vec<sanguine.Slot>) -> Vec<sanguine.Slot> {
+    if p.ends is .Some(minute) && slots.len() > 0 { slots.push(sanguine.Slot { minute, mode: .TrueColor }) }
+    slots
 }
 
 /// When the next step at work starts, in local minutes from the start of 1970.
@@ -333,7 +353,7 @@ pub fn Facts.paused(f: Facts) -> bool {
 /// the person to answer now. True color never needs an answer, so a step with it does not count.
 priv fn Facts.hour(f: Facts) -> Option<sanguine.Mode> {
     let slots = f.slots()
-    if [s for s in slots if !(s.mode is .TrueColor)].len() == 0 { slots = [s for s in f.prefs.slots if f.can(s.mode)] }
+    if [s for s in slots if !(s.mode is .TrueColor)].len() == 0 { slots = f.prefs.ended([s for s in f.prefs.slots if f.can(s.mode)]) }
     if sanguine.slot_at(slots, f.here()) is .Some(s) { .Some(s.mode) } else { .None }
 }
 
@@ -533,6 +553,19 @@ pub fn serve(move asked: Ask, seen: Facts) -> Order {
             sanguine.edit(mut slots, slot, change)
             if !waiting && slots != f.prefs.slots { return .Save(f.scheduled(slots, f.prefs.place)) }
         }
+        .Put { slot, to } => {
+            let slots = f.prefs.slots.clone()
+            sanguine.move_look(mut slots, slot, to, f.here(), f.prefs.first())
+            if !waiting && slots != f.prefs.slots { return .Save(f.scheduled(slots, f.prefs.place)) }
+        }
+        .Fill => {
+            let slots = f.prefs.slots.clone()
+            sanguine.fill_day(mut slots, f.here())
+            if !waiting && slots != f.prefs.slots { return .Save(f.scheduled(slots, f.prefs.place)) }
+        }
+        .End(ends) => {
+            if !waiting && ends != f.prefs.ends { return .Save(Prefs { ends, ..f.scheduled(f.prefs.slots.clone(), f.prefs.place) }) }
+        }
         .Place(place) => {
             if !waiting && place != f.prefs.place { return .Save(f.scheduled(f.prefs.slots.clone(), place)) }
         }
@@ -589,7 +622,7 @@ pub fn serve(move asked: Ask, seen: Facts) -> Order {
 }
 
 /// `Facts` as the Kotlin side sends them. `note` and `prefs` are the text of the two files. `about` is what
-/// the ask is about: the package of an app, an `Edit`, or a `Spot`.
+/// the ask is about: the package of an app, an `Edit`, a `Spot`, a minute, or another step.
 @derive(std.Json)
 priv struct Report {
     granted: bool
@@ -630,9 +663,9 @@ priv fn Report.facts(r: Report) -> Option<Facts> {
     let phone = Phone { values: UNSET, turned: r.turned, stale: r.stale, shell: r.shizuku is .Ready, shown: r.shown, usual, fixed }
     for i in 0..KEYS.len() { phone.values[i] = r.values[i] }
     let note = if r.note is .Some(t) { Note.decode(t, r.stages, Phone { shell: false, ..phone }.stuck()) } else { Option<Note>.None }
-    let prefs = Prefs {}
+    let prefs = Prefs.start()
     if r.prefs is .Some(t) {
-        prefs = try { std.json.decode<Prefs>(t)? } catch { std.json.Bad { .. } => Prefs {} }
+        prefs = try { std.json.decode<Prefs>(t)? } catch { std.json.Bad { .. } => Prefs.start() }
     }
     let refused: Option<Key> = if r.refused is .Some(i) && i >= 0 && i < KEYS.len().to_i32() { .Some(KEYS[i.to_u64()]) } else { .None }
     .Some(Facts {
@@ -690,7 +723,9 @@ priv fn Facts.rest(f: Facts) -> Command {
 /// the apps left alone, 6 one app of that list, 7 use root if `value` is 1, 8 the display counts light if
 /// `value` is 1, else color values, 9 gray at `value` percent, 10 hold 60 Hz or not, 11 gray at `value` percent
 /// for an app, where -1 leaves it alone, 12 a step more than `value`, 13 change step `value`, 14 the phone is at
-/// a spot, 15 forget where it is.
+/// a spot, 15 forget where it is, 16 step `value` starts at a minute past midnight, 17 the look of step `value` goes
+/// to the start of another step, 18 add the looks that the schedule has not, 19 the schedule ends at the minute
+/// `value`, where -1 is never.
 pub fn command(code: i32, value: i32, report: str) -> str {
     let r = try { std.json.decode<Report>(report)? } catch { std.json.Bad { .. } => return std.json.encode<Command>(Command { act: "none" }) }
     let .Some(f) = r.facts() else { return std.json.encode<Command>(Command { act: "none" }) }
@@ -713,6 +748,10 @@ pub fn command(code: i32, value: i32, report: str) -> str {
             .Place(.Some(sanguine.Place.near(spot.north, spot.east)))
         } catch { std.json.Bad { .. } => .Wake }
         15 => .Place(.None)
+        16 => try { .Edit { slot: std.num.max(value, 0).to_u64(), change: .At(std.json.decode<u16>(r.about)?) } } catch { std.json.Bad { .. } => .Wake }
+        17 => try { .Put { slot: std.num.max(value, 0).to_u64(), to: std.json.decode<u64>(r.about)? } } catch { std.json.Bad { .. } => .Wake }
+        18 => .Fill
+        19 => .End(if value < 0 { .None } else { .Some((value % 1440).to_u16()) })
         _ => .Wake
     }
     let exact = f.sent() is .Some(_)
