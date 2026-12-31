@@ -43,18 +43,22 @@ priv fn starts(f: sanguine.phone.Facts, slot: sanguine.Slot) -> str {
     "$name, but $time today, because the sun does not ${if s.sun is .Rise { "rise" } else { "set" }}."
 }
 
-/// What the row of step `i` says under its name.
-priv fn row_words(f: sanguine.phone.Facts, i: u64) -> str {
-    let when = starts(f, f.prefs.slots[i])
-    let why = match wait(f, i) {
+/// Why step `i` does not start its look, for its row. Empty where it does.
+priv fn wait_words(f: sanguine.phone.Facts, i: u64) -> str {
+    match wait(f, i) {
         .Some(.Look(.NeedsRoot)) => "Waits: needs root."
         .Some(.Look(.NeedsShizuku)) => "Waits: needs Shizuku to run."
         .Some(.Look(.NeedsNightLight)) => "Waits: needs ${stage_needed(f)}."
         .Some(.Look(.Unkept)) => "Waits: pick it above and keep it once."
         .Some(.Behind(m)) => "Skipped: ${m.name()} starts at the same time."
-        .None => return when
+        .None => ""
     }
-    if when.ends_with(".") { "$when $why" } else { "$when. $why" }
+}
+
+/// When step `i` starts, and `why` it does not.
+priv fn row_words(f: sanguine.phone.Facts, i: u64, why: str) -> str {
+    let when = starts(f, f.prefs.slots[i])
+    if why == "" { when } else if when.ends_with(".") { "$when $why" } else { "$when. $why" }
 }
 
 /// What step `i` does, in one or two sentences.
@@ -103,7 +107,7 @@ priv fn end_words(f: sanguine.phone.Facts, end: sanguine.Slot) -> str {
 priv fn handle(s: Screen, mut v: ui.View<Msg>, i: u64) {
     let c = s.ink()
     let frame = v.style(ui.Style { bg: .Some(c.surface), border: .Some(c.ink), border_w: 2.0, corners: .Sharp, transition: .Snap })
-    v.col("handle", ui.Box { w: .Fixed { pt: 44.0 }, h: .Fixed { pt: 56.0 }, gap: 4.0, align: .Center, justify: .Center, style: frame }) { mut v =>
+    v.col("handle", ui.Box { w: .Fixed { pt: 44.0 }, h: .Fill, min_h: 56.0, gap: 4.0, align: .Center, justify: .Center, style: frame }) { mut v =>
         v.decorative()
         for k in 0..3 {
             v.rect("bar$k", ui.Box { w: .Fixed { pt: 18.0 }, h: .Fixed { pt: 2.0 }, style: v.style(ui.Style { bg: .Some(c.ink), corners: .Sharp, transition: .Snap }) })
@@ -124,14 +128,14 @@ priv fn handle(s: Screen, mut v: ui.View<Msg>, i: u64) {
 /// A time that opens Android's clock.
 priv fn time(s: Screen, mut v: ui.View<Msg>, slot: Option<u64>, minute: u16, what: str) {
     let c = s.ink()
-    v.stack("time", ui.Box { w: .Fixed { pt: 60.0 + 44.0 * s.scale }, h: .Hug, min_h: 56.0 }) { mut v =>
+    v.stack("time", ui.Box { w: .Fixed { pt: 60.0 + 44.0 * s.scale }, h: .Fill, min_h: 56.0 }) { mut v =>
         let under = v.style(ui.Style {
             bg: .Some(c.surface), pressed_bg: .Some(c.surface), border: .Some(c.ink), border_w: 2.0
             corners: .Sharp, color: .Some(ui.Color.clear()), pressed_color: .Some(ui.Color.clear()), transition: .Snap
         })
         v.button_box("press", "$what at ${sanguine.clock(minute)}. Change the time", .Fill, .Fill, under, .Clock { slot, minute })
-        let over = v.style(ui.Style { pad: ui.Insets.xy(4.0, 16.0), focus_for: v.last_id() })
-        v.col("face", ui.Box { w: .Fill, h: .Hug, style: over }) { mut v =>
+        let over = v.style(ui.Style { pad: ui.Insets.xy(4.0, 0.0), focus_for: v.last_id() })
+        v.col("face", ui.Box { w: .Fill, h: .Fill, justify: .Center, style: over }) { mut v =>
             v.decorative()
             let font = ui.Font { line_height: 24.0 * s.scale, ..ui.Font.aligned(17.0 * s.scale, BODY, .Center) }
             v.text_box("at", sanguine.clock(minute), .Fill, .Hug, v.style(ui.Style { color: .Some(c.ink), font, transition: .Snap }))
@@ -159,12 +163,13 @@ priv fn steps(s: Screen, f: sanguine.phone.Facts, mut v: ui.View<Msg>) {
     for i in order {
         let slot = f.prefs.slots[i]
         let under = s.lifted is .Some(l) && l.moved && l.to == i
-        let says = row_words(f, i)
+        let why = wait_words(f, i)
+        let says = row_words(f, i, why)
         // The button beside the look has the time.
-        let more = if slot.sun is .None && wait(f, i) is .None { "" } else { says }
+        let more = if slot.sun is .None { why } else { says }
         v.row_at("row", i, ui.Box { w: .Fill, h: .Hug, gap: 6.0, align: .Center }) { mut v =>
             handle(s, mut v, i)
-            card(s, mut v, "step", i, slot.mode, more, under, wait(f, i) is .None, 0, .Open(.Step(i)), "${slot.mode.name()}. $says")
+            card(s, mut v, "step", i, slot.mode, more, under, why == "", 0, .Open(.Step(i)), "${slot.mode.name()}. $says")
             time(s, mut v, .Some(i), slot.today(f.here()), "${slot.mode.name()} starts")
         }
     }
