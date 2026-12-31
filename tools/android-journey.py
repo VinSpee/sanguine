@@ -554,6 +554,15 @@ def watched():
     return f"{APP}/.Watcher" in sh(f"dumpsys activity services {APP}")
 
 
+def dead_before_step(at):
+    """Sets the clock to `at`, in the last minute before a step starts, and kills the app once its alarm is set."""
+    now = int(today(at) if isinstance(at, str) else at)
+    set_clock(now)
+    # A new clock wakes the app, which sets its alarm last. Killed before that, it would sleep through the start.
+    until(lambda: alarms() == [now - now % 60 + 60] * 2, "the app has set its alarm for the next step", 20)
+    kill()
+
+
 def schedule():
     before = fresh()
     if stages:
@@ -572,8 +581,7 @@ def schedule():
     kill()
     set_clock(today("22:30:00"))
     until(lambda: state() == looks["Candle"], "a new clock changes the look to Candle, with the app not running")
-    set_clock(today("06:59:30"))
-    kill()
+    dead_before_step("06:59:30")
     check(state() == looks["Candle"], "half a minute before 7 AM the look is still Candle")
     until(lambda: state() == looks["Newsprint"], "an alarm changes the look to Newsprint, with the app not running", 90)
     print(f"  the alarm came at {sh('date +%T')}", flush=True)
@@ -626,10 +634,8 @@ def done(row):
 
 
 def by_alarm(at, look):
-    """Lets the clock run up to `at` with the app not running, and answers once the screen is as `look` says."""
-    set_clock(today(at) if isinstance(at, str) else at)
-    time.sleep(2)  # The new clock starts the app, which sets the alarm.
-    kill()
+    """Lets a step start with the app not running, and answers once the screen is as `look` says."""
+    dead_before_step(at)
     check(not look(), f"the look for {at} is not there before its time")
     until(look, f"an alarm brings the look for {at}, with the app not running", 90)
     print(f"  the alarm came at {sh('date +%T')}", flush=True)
@@ -1573,9 +1579,8 @@ def shizuku_schedule():
     kill()
     set_clock(today("22:30:00"))
     until(lambda: (state(), lent()) == (looks["Candle"], (False, {})), "a new clock changes the look to Candle, with all of its gray", 20)
-    set_clock(today("18:59:30"))
-    until(lambda: state() == looks["Newsprint"], "and to Newsprint", 20)
-    kill()
+    dead_before_step("18:59:30")
+    check(state() == looks["Newsprint"], "and to Newsprint")
     until(lambda: (state(), lent()) == lamp, "an alarm changes the look to Lamp at 95 percent gray", 90)
     # As in `schedule`: a restart with the clock ahead keeps Android from saying which app is in front.
     set_clock(int(time.time()))
@@ -1958,8 +1963,7 @@ def root_schedule():
     until(lambda: holds("Newsprint"), "at 6 PM the schedule shows Newsprint's own numbers")
     close_app()
     kill()
-    set_clock(today("18:59:30"))
-    kill()
+    dead_before_step("18:59:30")
     check(holds("Newsprint"), "half a minute before 7 PM they are still there")
     until(lambda: holds("Lamp"), "an alarm sends Lamp's own numbers, with the app not running", 90)
 
