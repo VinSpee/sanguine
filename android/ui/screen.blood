@@ -408,7 +408,7 @@ priv fn leave(s: Screen, f: sanguine.phone.Facts, mut v: ui.View<Msg>) {
     let exact = f.prefs.root
     let by_hand = if exact { "restart the phone and turn off Dark theme" } else { "turn off Color correction, Night Light, Extra dim and Dark theme" }
     let held = if f.note is .Some(n) { [k for k in sanguine.phone.KEYS if n.held[k.index()] is .Some(_)] } else { [] }
-    let rate = if f.rates.hold() is .Can || held.contains(.Peak) || held.contains(.Low) { " Set the refresh rate again too." } else { "" }
+    let rate = if f.rates.hold() is .Can || held.contains(.Peak) || held.contains(.Low) || held.contains(.Maker) { " Set the refresh rate again too." } else { "" }
     let gray = if !exact && (f.levels() || f.tones.len() > 0 || held.contains(.Level)) { " Restart the phone to end part gray." } else { "" }
     words(s, mut v, "leave", "Pick True color before you uninstall Sanguine. Android keeps these settings when an app is gone. To undo them by hand, $by_hand in Android's Settings.$rate$gray", 14.0, BODY, s.ink().muted)
 }

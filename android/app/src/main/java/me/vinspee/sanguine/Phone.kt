@@ -109,10 +109,12 @@ class Phone(private val context: Context) {
             .toString().toByteArray()
     }
 
-    private fun read(key: String): String? = Settings.Secure.getString(resolver, key)
+    private fun read(key: String): String? =
+        if (key == ShellService.MAKER) Settings.Global.getString(resolver, key) else Settings.Secure.getString(resolver, key)
 
     private fun write(key: String, value: String?) {
-        check(Settings.Secure.putString(resolver, key, value)) { key }
+        val done = if (key == ShellService.MAKER) Settings.Global.putString(resolver, key, value) else Settings.Secure.putString(resolver, key, value)
+        check(done) { key }
     }
 
     /** [line] is what the root shell runs for the compositor's numbers. */
@@ -390,6 +392,7 @@ class Phone(private val context: Context) {
             ShellService.PEAK,
             ShellService.LOW,
             RED,
+            ShellService.MAKER,
         )
 
         /** What Android itself was built with. An overlay for this app cannot change these. */

@@ -45,6 +45,8 @@ class ShellService(private val shizuku: Int) : IShell.Stub() {
             .flatMap { run("settings", "list", it).lines() }
             .map { it.substringBefore('=') }
             .filter { "refresh_rate" in it }
+            // Android lists a setting only once it has a value, and the owner may never have picked a rate.
+            .plus(if (run("getprop", "ro.agui.refresh_rate_support").trim() == "yes") listOf(MAKER) else listOf())
             .toTypedArray()
 
     override fun canShowRed() = RedProcess.works()
@@ -74,5 +76,8 @@ class ShellService(private val shizuku: Int) : IShell.Stub() {
     companion object {
         const val PEAK = "peak_refresh_rate"
         const val LOW = "min_refresh_rate"
+
+        /** The refresh rate that the owner of a Unihertz phone chose. */
+        const val MAKER = "agui_force_refresh_rate"
     }
 }
