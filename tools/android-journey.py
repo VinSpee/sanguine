@@ -472,7 +472,9 @@ def kill():
     process = sh(f"pidof {APP}; true")
     gently = f"for i in 1 2 3 4 5 6; do am kill {APP}; sleep 0.5; pidof {APP} >/dev/null || exit 0; done; am crash {APP}"
     sh(f"kill -9 {process} 2>/dev/null; true" if rooted else gently)
-    until(lambda: not process or process != sh(f"pidof {APP}; true"), "the app is dead")
+    # Android notes the end some time after the process is gone. If the app starts in between, Android closes its
+    # screen as that of the process that ended.
+    until(lambda: not process or f" {process}:{APP}/" not in sh("dumpsys activity processes"), "the app is dead")
 
 
 def tap_and_kill(x, y, millis, victim=APP):
