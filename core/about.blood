@@ -3,4 +3,4 @@ namespace sanguine
 
 pub const NAME: str = "Sanguine"
 pub const BUNDLE_ID: str = "local.sanguine.menu"
-pub const VERSION: str = "0.2.0"
+pub const VERSION: str = "0.3.0"
