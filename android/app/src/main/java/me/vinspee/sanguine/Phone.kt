@@ -226,7 +226,7 @@ class Phone(private val context: Context) {
         try {
             if (shizuku.second != null) shell { on = Red.isOn(it) }
         } catch (e: DeadObjectException) {
-            Log.w("Sanguine", "Shizuku stopped, and the red with it", e)
+            Log.w("Sanguine", "Shizuku stopped during the question for the red")
         }
         val file = sinceStart()
         if (on != file.optBoolean(RED)) replace(levels, file.put(RED, on).toString())
