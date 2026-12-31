@@ -201,7 +201,8 @@ priv fn row(s: Screen, f: sanguine.phone.Facts, mut v: ui.View<Msg>, m: sanguine
 }
 
 /// A look with its color and what `say` says about it. The button under the drawing carries the whole sentence
-/// for a screen reader, with `state`. `can` is false for one that this phone cannot show now.
+/// for a screen reader, with `state`. `can` is false for one that waits: this phone cannot show it now, the
+/// person has not kept it yet, or another step starts at the same time.
 pub fn card(s: Screen, mut v: ui.View<Msg>, key: str, ix: u64, m: sanguine.Mode, say: str, on: bool, can: bool, state: u8, move msg: Msg) {
     let c = s.ink()
     let (back, front, quiet) = if on { (c.ink, c.surface, c.surface) } else { (c.surface, if can { c.ink } else { c.muted }, c.muted) }
