@@ -175,6 +175,7 @@ True color puts every setting back the way it was, by the same rule as [on the M
 - From Android 15, usage access is locked for an app that you installed from a downloaded file. To unlock it, open Sanguine's App info in Android's Settings, then the menu at the top, and choose Allow restricted settings.
 - An app left alone can take a second or two to get its colors. While two apps share the screen, only the one you used last counts.
 - If you force Sanguine to stop in Android's Settings, the schedule and the apps left alone stop until you open it again, and the mode stays on the always-on display.
+- Android can end Sanguine by itself, for example when the phone is short of memory. It starts Sanguine again after about a second, or up to half a minute while memory stays short. Until then, a mode that was on stays on the always-on display, and a wake does not bring a mode back. You can also open Sanguine yourself.
 - Without Shizuku or root, Sanguine leaves the warmth alone on a phone whose settings offer no choice of screen colors, because Android does not reliably show one that an app sets there. Every warm mode then has the intensity that you set in Android's own Night Light settings. Newsprint stays plain gray when that is too warm for it.
 - Without root, no mode is warmer than the phone's own Night Light goes, which is 2596 K in Android's numbers.
 
