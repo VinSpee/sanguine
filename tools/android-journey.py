@@ -1346,6 +1346,14 @@ def aod_shizuku():
     time.sleep(3)
     held = compositor()
     sleep_and_wake("half gray", look, held, fades=True)
+    # On Android 17, Shizuku does not tell a running app that it has started, and the service keeps this one running.
+    close_app()
+    shizuku(False)
+    shizuku(True)
+    sh("input keyevent SLEEP")
+    until(lambda: sleeps() and same(compositor(), PLAIN), "Shizuku starts again with the app closed, and the next sleep takes the gray away", 10)
+    sh("input keyevent WAKEUP; wm dismiss-keyguard")
+    until(lambda: state() == look and same(compositor(), held), "the wake brings it back", 10)
     true_color(before)
 
 
