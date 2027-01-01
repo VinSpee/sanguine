@@ -158,7 +158,7 @@ Turn on **Apps left alone** and choose apps to see them in true color while they
 
 While the phone sleeps, Sanguine takes its color filters off, so the always-on display has its own colors. The filters are gray, Night Light, Extra dim, the exact colors of a rooted phone and the red of Darkroom. The dark theme and 60 Hz stay. The mode comes back when the phone wakes, also on the lock screen. A message that lights the display of a sleeping phone does not bring it back. There is no switch for this. A step of the schedule that starts while the phone sleeps shows at the next wake.
 
-Android tells only a running app that the phone falls asleep or wakes. So a small service of Sanguine's runs while a mode or the schedule is on, and ends when you pick True color and the schedule is off. Android 13 and later list it under Active apps. If you press Stop there, the last mode stays as it is, also on the always-on display, until you open Sanguine again.
+Android tells only a running app that the phone falls asleep or wakes. So a small service of Sanguine's runs while a mode or the schedule is on, and ends when you pick True color and the schedule is off. Android 13 and later list it under Active apps. If you press Stop there, the mode stays on the always-on display too, until you open Sanguine again or the phone restarts.
 
 True color puts every setting back the way it was, by the same rule as [on the Mac](#putting-your-settings-back): a setting that something else has changed stays as it is. `core/phone.blood` holds the rule, and `core/phone_tests.blood` and `core/phone_app_tests.blood` run it through every order of steps and stops within the limits in those files. Pick True color before you uninstall the app, because Android keeps the settings.
 

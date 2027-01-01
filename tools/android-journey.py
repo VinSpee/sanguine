@@ -453,6 +453,7 @@ def tile():
     x, y = open_tiles()
     sh(f"input tap {x} {y}")
     until(lambda: state() == look, "the next tap goes back to the look", TILE_BACK)
+    until(serves, "the service starts with it")
     sh(f"input swipe {x} {y} {x} {y} 1000")
     until(lambda: f"{APP}/{APP}.MainActivity" in sh("dumpsys window | grep mCurrentFocus"), "a long press opens the app")
     true_color(before)
@@ -1159,7 +1160,17 @@ def aod_modes():
         pick(mode)
         look = settled()
         time.sleep(3)  # A pick fades the warmth in.
-        sleep_and_wake(mode, look, compositor())
+        held = compositor()
+        sleep_and_wake(mode, look, held)
+    for keys in ["SLEEP WAKEUP SLEEP", "WAKEUP SLEEP WAKEUP"] * 5:
+        sh("; ".join(f"input keyevent {key}" for key in keys.split()))
+        # Android can leave out a press that comes this soon, so only the phone says whether it sleeps now.
+        until(lambda: same(compositor(), PLAIN if sleeps() else held), f"after {keys} Candle is on just if the phone is awake")
+    sh("input keyevent WAKEUP; wm dismiss-keyguard")
+    pick("Lamp")
+    after, now = turn("SLEEP")
+    check(sleeps() and same(now, PLAIN) and after < 1, f"asleep while Lamp still fades in, it has no filter after {after:.2f} s")
+    turn("WAKEUP")
     true_color(before)
 
 
@@ -1180,21 +1191,37 @@ def aod_message():
     true_color(before)
 
 
+def asleep_at(at, mode):
+    """The step at `at` starts while the phone sleeps."""
+    step = [int(today(at))] * 2
+    set_clock(step[0] - 20)
+    until(lambda: alarms() == step, "the app has set its alarm for the next step", 20)
+    turn("SLEEP")
+    until(lambda: alarms() != step, f"{mode}'s time comes while the phone sleeps", 90)
+    check(sleeps(), "the phone still sleeps")
+
+
 @always_on
 def aod_step():
     before = fresh()
     set_clock(today("18:00:00"))
-    looks = learn("Newsprint", "Dusk", "Lamp", "Candle")
+    looks = learn("Newsprint", "Dusk", "Lamp")
     reach("Schedule")
     until(lambda: state() == looks["Dusk"], "at 6 PM the schedule shows Dusk")
     close_app()
-    set_clock(today("18:59:40"))
-    until(lambda: alarms() == [int(today("19:00:00"))] * 2, "the app has set its alarm for the next step", 20)
-    turn("SLEEP")
-    until(lambda: alarms() != [int(today("19:00:00"))] * 2, "Lamp's time comes while the phone sleeps", 90)
-    check(sleeps() and same(compositor(), PLAIN), "no filter is on")
+    asleep_at("19:00:00", "Lamp")
+    check(same(compositor(), PLAIN), "no filter is on")
     turn("WAKEUP")
     until(lambda: state() == looks["Lamp"], "Lamp shows at the wake")
+    set_clock(today("21:59:50"))
+    turn("SLEEP")
+    until(lambda: int(sh("date +%H%M")) >= 2200, "Candle's time comes while the phone sleeps", 20)
+    check(sleeps() and same(compositor(), PLAIN), "no filter is on")
+    turn("WAKEUP")
+    check(settled() == looks["Lamp"], "nobody has kept Candle, so Lamp goes on at the wake")
+    open_app()
+    show("Candle. 10:00 PM. Waits: pick it above and keep it once")
+    check(not find("Keep this look?"), "nobody is asked")
     true_color(before)
 
 
@@ -1228,9 +1255,10 @@ def aod_stop():
         for key, want in [("SLEEP", lambda: sleeps() and same(compositor(), PLAIN)), ("WAKEUP", lambda: state() == look)]:
             sh(f"input keyevent {key} & sleep {stop / 1000}; kill -9 $(pidof {APP}); wait" if rooted else f"input keyevent {key}; sleep {stop / 1000}; am crash {APP}")
             until(want, f"killed {stop} ms after {key}, the app finishes", 60)
+    turn("SLEEP")
     reboot()
     # A restart turns Extra dim off, and for Android that is then how it was before the app.
-    until(lambda: serves() and state() == look | {DIM: "0"}, "after a restart the service runs and Candle is on", 60)
+    until(lambda: serves() and state() == look | {DIM: "0"}, "after a restart out of a sleep the service runs and Candle is on", 60)
     turn("SLEEP")
     until(lambda: same(compositor(), PLAIN), "no filter is on while the phone sleeps")
     turn("WAKEUP")
@@ -1248,6 +1276,20 @@ def aod_service():
     pick("Newsprint")
     until(serves, "the service runs while a mode is on")
     check(not find("Allow") and "POST_NOTIFICATIONS: granted=false" in sh(f"dumpsys package {APP}"), "Sanguine does not ask for notifications")
+    look = settled()
+    sh(f"am stop-app {APP}")  # Stop under Active apps does the same.
+    until(lambda: not serves(), "Stop ends the service")
+    turn("SLEEP")
+    check(state() == look, "the mode then stays on the always-on display")
+    turn("WAKEUP")
+    sh("wm dismiss-keyguard")
+    open_app()
+    until(serves, "the service runs again once the app is open")
+    turn("SLEEP")
+    check(same(compositor(), PLAIN), "no filter is on while the phone sleeps")
+    turn("WAKEUP")
+    sh("wm dismiss-keyguard")
+    until(lambda: state() == look, "the wake brings the mode back")
     true_color(before)
     until(lambda: not serves(), "the service ends with True color")
     reach("Schedule")
@@ -1304,6 +1346,26 @@ def aod_darkroom():
         sh("wm dismiss-keyguard")
         check(there == [1] and only_red(), "the wake brings the red back" + alone)
         check(after < 0.5, f"the red was back {after:.2f} s after the press" + alone)
+    true_color(before)
+
+
+@always_on
+def aod_darkroom_step():
+    before = with_shizuku()
+    if find("Darkroom. Needs root"):
+        return print("  skipped: this emulator's compositor takes no shader from an app")
+    set_clock(today("15:00:00"))
+    looks = learn("Newsprint", "Candle", "Darkroom")
+    reach("Schedule")
+    until(lambda: state() == looks["Newsprint"], "at 3 PM the schedule shows Newsprint")
+    close_app()
+    set_clock(today("23:00:00"))
+    until(lambda: state() == looks["Candle"], "at 11 PM it shows Candle")
+    asleep_at("23:30:00", "Darkroom")
+    check(same(compositor(), PLAIN) and len(set(brightest())) == 1, "no filter is on, and nothing is red")
+    turn("WAKEUP")
+    sh("wm dismiss-keyguard")
+    until(lambda: state() == looks["Darkroom"] and only_red(), "Darkroom shows at the wake")
     true_color(before)
 
 
@@ -2690,6 +2752,7 @@ ALL = {
 LENT = {
     "aod-shizuku": aod_shizuku,
     "aod-darkroom": aod_darkroom,
+    "aod-darkroom-step": aod_darkroom_step,
     "shizuku-setup": shizuku_setup,
     "shizuku-warmth": shizuku_warmth,
     "shizuku-one-warmth": shizuku_one_warmth,
