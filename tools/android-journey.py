@@ -1279,8 +1279,7 @@ def aod_stop():
     def woken():
         # Some seconds after a restart out of a sleep, Android puts the phone back to sleep.
         sh("input keyevent WAKEUP")
-        # A restart turns Extra dim off, and for Android that is then how it was before the app.
-        return serves() and state() == look | {DIM: "0"}
+        return serves() and state() == look
 
     until(woken, "after a restart out of a sleep the service runs and Candle is on", 60)
     turn("SLEEP")
@@ -1288,7 +1287,8 @@ def aod_stop():
     turn("WAKEUP")
     sh("wm dismiss-keyguard")
     until(lambda: state() == look, "the wake brings all of Candle back")
-    true_color(before | {DIM: "0", LEVEL: look[LEVEL]})
+    # After a restart Android no longer knows which app wrote a level that no system app ever set, so that one stays.
+    true_color(before | {LEVEL: look[LEVEL]})
 
 
 @always_on
