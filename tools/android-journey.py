@@ -210,9 +210,10 @@ def pick(mode, keep=True):
     show("True color", up=True)
     reach(mode)
     if keep:
-        until(lambda: find("Keep this look?") or row_on(mode), f"the app answers a tap on {mode}")
-        if find("Keep this look?"):
-            tap("Keep")
+        until(lambda: find("Keep") or row_on(mode), f"the app answers a tap on {mode}")
+        # The question ends after 15 seconds, and on a busy computer each look at the screen takes some of them.
+        if spot := find("Keep"):
+            sh(f"input tap {spot[0]} {spot[1]}")
 
 
 def settled():
