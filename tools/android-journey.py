@@ -1234,7 +1234,7 @@ def aod_step():
     until(lambda: int(sh("date +%H%M")) >= 2200, "Candle's time comes while the phone sleeps", 20)
     check(sleeps() and same(compositor(), PLAIN), "no filter is on")
     turn("WAKEUP")
-    check(settled() == looks["Lamp"], "nobody has kept Candle, so Lamp goes on at the wake")
+    check(settled() == looks["Lamp"], "the wake brings Lamp back, without the Extra dim that nobody has kept")
     open_app()
     show("Candle. 10:00 PM. Waits: pick it above and keep it once")
     check(not find("Keep this look?"), "nobody is asked")
