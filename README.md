@@ -164,6 +164,7 @@ True color puts every setting back the way it was, by the same rule as [on the M
 
 - Android lets no app read Extra dim. Sanguine asks Android to put back the value that you set in Android's Settings or Quick Settings. If another app or `adb` set it, or if you have changed it only once ever, Extra dim goes back to off and its normal level.
 - If you turn off Extra dim while Candle is on, Sanguine cannot tell and still shows Candle. Extra dim comes back at the next wake.
+- On a phone with a screen lock, Android starts Sanguine after a restart only when you first unlock the phone. Until then, a mode that was on also shows on the always-on display. If the phone restarted while it slept, its lock screen has no mode until then.
 - At each wake, the screen shows for a moment before the mode is back. Without Shizuku or root, the screen also turns gray for a moment at a wake to Dusk.
 - Android fades Night Light for 3 seconds. Sanguine ends that fade when the phone falls asleep or wakes. On a phone whose settings offer no choice of screen colors, it cannot do that without Shizuku or root, so the warmth leaves the always-on display after about 3 seconds.
 - On a phone without Night Light or Extra dim, the app leaves that part out and says so. It never writes the settings of a part that Android says is missing, because that can turn the screen black. Samsung phones have a blue light filter of their own instead of Night Light, so no mode is warm there.
