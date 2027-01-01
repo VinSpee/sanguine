@@ -6,8 +6,8 @@ interface IShell {
     void grant() = 1;
     /** Writes a Night Light warmth and shows it at once. */
     void showWarmth(int kelvin) = 2;
-    /** How much color the app `app` keeps, or the whole screen when it is null, in percent. `atOnce` is without a fade. */
-    void setLevel(@nullable String app, int level, boolean atOnce) = 3;
+    /** How much color the app `app` keeps, or the whole screen when it is null, in percent. */
+    void setLevel(@nullable String app, int level) = 3;
     /** Writes `peak_refresh_rate` or `min_refresh_rate`, or unsets it when `hz` is null. */
     void setRate(String name, @nullable String hz) = 4;
     /** The names of this phone's settings that have a refresh rate in their name. */

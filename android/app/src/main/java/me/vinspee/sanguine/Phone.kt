@@ -126,8 +126,8 @@ class Phone(private val context: Context) {
         check(done) { key }
     }
 
-    /** [line] is what the root shell runs for the compositor's numbers. [atOnce] is a gray level without a fade. */
-    fun set(key: Int, value: Int?, line: String, atOnce: Boolean) {
+    /** [line] is what the root shell runs for the compositor's numbers. */
+    fun set(key: Int, value: Int?, line: String) {
         if (key == NUMBERS) {
             Root.send(line)
             sent[KEYS[key]] = checkNotNull(value)
@@ -137,7 +137,7 @@ class Phone(private val context: Context) {
         sent.remove(KEYS[NUMBERS])
         when (KEYS[key]) {
             in HIDDEN -> return setHidden(KEYS[key], checkNotNull(value))
-            LEVEL -> return setScreen(value, atOnce)
+            LEVEL -> return setScreen(value)
             in RATES -> return setRate(KEYS[key], value)
             RED -> return shell { if (value == null) Red.hide(it) else Red.show(it) }
         }
@@ -174,7 +174,7 @@ class Phone(private val context: Context) {
     /** Android knows no app that is gone, and has forgotten its gray. */
     fun setTone(app: String, gray: Int) {
         val there = runCatching { context.packageManager.getPackageInfo(app, 0) }.isSuccess
-        setLevel(app, if (gray == 0) null else gray) { if (there) it.setLevel(app, 100 - gray, false) }
+        setLevel(app, if (gray == 0) null else gray) { if (there) it.setLevel(app, 100 - gray) }
     }
 
     private fun shell(ask: (IShell) -> Unit) {
@@ -201,12 +201,12 @@ class Phone(private val context: Context) {
      * The first level after a restart turns the screen black unless it is 100, which is no gray. Only that
      * one needs it: with Android's animations off, a 100 before a level flashes in full color.
      */
-    private fun setScreen(level: Int?, atOnce: Boolean) {
+    private fun setScreen(level: Int?) {
         if (level != null && !sinceStart().has("primed")) {
-            shell { it.setLevel(null, 100, false) }
+            shell { it.setLevel(null, 100) }
             replace(levels, sinceStart().put("primed", true).toString())
         }
-        setLevel(SCREEN, level) { it.setLevel(null, level ?: 100, atOnce) }
+        setLevel(SCREEN, level) { it.setLevel(null, level ?: 100) }
     }
 
     /** The file first says that nobody knows, because a stop can come before or after Android takes the level. */

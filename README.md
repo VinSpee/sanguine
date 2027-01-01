@@ -166,7 +166,7 @@ True color puts every setting back the way it was, by the same rule as [on the M
 - If you turn off Extra dim while Candle is on, Sanguine cannot tell and still shows Candle. Extra dim comes back at the next wake.
 - On a phone with a screen lock, Android starts Sanguine after a restart only when you first unlock the phone. Until then, a mode that was on also shows on the always-on display. If the phone restarted while it slept, its lock screen has no mode until then.
 - At each wake, the screen shows for a moment before the mode is back. Without Shizuku or root, the screen also turns gray for a moment at a wake to Dusk.
-- Android fades Night Light for 3 seconds. Sanguine ends that fade when the phone falls asleep or wakes. On a phone whose settings offer no choice of screen colors, it cannot do that without Shizuku or root, so the warmth leaves the always-on display after about 3 seconds.
+- Android fades Night Light for 3 seconds. Sanguine ends that fade when the phone falls asleep or wakes. On a phone whose settings offer no choice of screen colors, it cannot do that without Shizuku or root. There the warmth takes about 3 seconds to leave the always-on display, and about 3 seconds to come back at a wake.
 - On a phone without Night Light or Extra dim, the app leaves that part out and says so. It never writes the settings of a part that Android says is missing, because that can turn the screen black. Samsung phones have a blue light filter of their own instead of Night Light, so no mode is warm there.
 - If your phone's theme changes by itself at sunset or on a schedule, Android can hold Candle's dark theme back until the screen next turns off. It does this after a change of that schedule while the screen is on.
 - Without Shizuku or root, the gray blinks once when a mode changes only the warmth. Android shows a new warmth only when gray goes on or off.
@@ -215,7 +215,7 @@ Shizuku stops when the phone restarts, and so do the gray levels and the red. Sa
 
 - On Android 17, Shizuku 13.6.0 [does not find the apps that use it](https://github.com/RikkaApps/Shizuku/issues/2180), so it does not tell Sanguine that it has started. Open Sanguine after you start Shizuku. Otherwise Sanguine finds out the next time that it starts by itself, such as for a step of the schedule.
 - Some makers keep the refresh rate in a setting of their own. Sanguine knows the one on Unihertz phones. While a mode holds 60 Hz, that setting is at 60 Hz too, and True color puts your own choice back. On a phone with another maker's setting, Sanguine does not offer 60 Hz.
-- Android fades a gray level for 3 seconds. So that it is off the always-on display at once, Sanguine stops Android's animations for a tenth of a second when the phone falls asleep or wakes with one on. Another animation on the screen can end early then.
+- Android fades a gray level for 3 seconds, and Sanguine does not end that fade. So a gray between no gray and all gray takes about 3 seconds to leave the always-on display, and about 3 seconds to come back at a wake.
 - Shizuku works for the main user of the phone only.
 ## iPhone and iPad
 

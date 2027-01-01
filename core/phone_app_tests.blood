@@ -1413,14 +1413,10 @@ test "an update keeps the schedule on, with the steps that it had" {
 }
 
 /// What `sanguine.phone.command` answers, on a phone at 8 PM with the two files `prefs` and `note`, or without.
-/// `shell` is whether Shizuku runs.
-priv fn answer(
-    move prefs: Option<str>, code: i32, value: i32, about: str, move note: Option<str> = .None, awake: bool = true
-    shell: bool = false, set: [Option<i32>; 16] = sanguine.phone.UNSET
-) -> Option<Answer> {
+priv fn answer(move prefs: Option<str>, code: i32, value: i32, about: str, move note: Option<str> = .None) -> Option<Answer> {
     let quoted = [if file is .Some(text) { std.json.encode<str>(text) } else { "null" } for file in [prefs, note]]
-    let values = std.text.join([if v is .Some(n) { "$n" } else { "null" } for v in set], ",")
-    let report = "{\"granted\":true,\"stages\":{\"night\":null,\"dim\":null,\"balance\":false,\"level\":$shell,\"tone\":true,\"red\":false},\"values\":[$values],\"turned\":null,\"stale\":false,\"shown\":null,\"shizuku\":\"${if shell { "Ready" } else { "Missing" }}\",\"tones\":[],\"rates\":{\"top\":60,\"names\":null},\"note\":${quoted[1]},\"prefs\":${quoted[0]},\"left\":null,\"refused\":null,\"now\":${TODAY + 1200},\"usage\":false,\"front\":\"\",\"limited\":false,\"about\":${std.json.encode<str>(about)},\"su\":false,\"rooted\":null,\"zone\":[0,0,0],\"awake\":$awake}"
+    let values = std.text.join(["null" for _ in sanguine.phone.KEYS], ",")
+    let report = "{\"granted\":true,\"stages\":{\"night\":null,\"dim\":null,\"balance\":false,\"level\":false,\"tone\":true,\"red\":false},\"values\":[$values],\"turned\":null,\"stale\":false,\"shown\":null,\"shizuku\":\"Missing\",\"tones\":[],\"rates\":{\"top\":60,\"names\":null},\"note\":${quoted[1]},\"prefs\":${quoted[0]},\"left\":null,\"refused\":null,\"now\":${TODAY + 1200},\"usage\":false,\"front\":\"\",\"limited\":false,\"about\":${std.json.encode<str>(about)},\"su\":false,\"rooted\":null,\"zone\":[0,0,0],\"awake\":true}"
     try { .Some(std.json.decode<Answer>(sanguine.phone.command(code, value, report))?) } catch { std.json.Bad { .. } => .None }
 }
 
@@ -1432,7 +1428,7 @@ priv fn saved(prefs: Option<str>, code: i32, value: i32, about: str) -> Option<s
 }
 
 @derive(std.Json)
-priv struct Answer { act: str, key: i32, value: Option<i64>, text: str, stays: bool, at_once: bool }
+priv struct Answer { act: str, text: str, stays: bool }
 
 // Source: the plan for the always-on display. The service "starts at a pick, an app open and a restart" and "ends
 // when True color is picked and the schedule is off".
@@ -1442,27 +1438,6 @@ test "the service runs while a look is on or the schedule is, and only then" {
     assert answer(picked, 0, 0, "", look) is .Some(a) && a.act == "rest" && a.stays
     assert answer(.Some("{\"follow\":true}"), 0, 0, "") is .Some(b) && b.act == "rest" && b.stays
     assert answer(.Some("{\"pick\":\"Newsprint\"}"), 0, 0, "") is .Some(c) && c.act == "rest" && !c.stays
-}
-
-// Source: the plan for the always-on display, where "the filter is gone within 1 second of sleep and back within
-// 0.5 seconds of a wake" in every mode. Android fades to a gray level for 3 seconds.
-test "a gray level shows at once at a sleep and at a wake, and with Android's fade at a pick" {
-    let picked: Option<str> = .Some("{\"pick\":\"Newsprint\",\"proven\":[\"GrayLevel\"],\"chosen\":{\"mode\":\"Newsprint\",\"at\":${TODAY + 1200}},\"picks\":1,\"grays\":[{\"mode\":\"Newsprint\",\"gray\":65,\"was\":100}]}")
-    let (note, set) = (Option<str>.None, sanguine.phone.UNSET)
-    let levels: Vec<(Option<i64>, bool)> = []
-    for awake in [true, false, true] {
-        for _ in 0..30 {
-            let .Some(a) = answer(picked.clone(), 0, 0, "", note.clone(), awake, true, set) else { return assert false }
-            if a.act == "rest" { break }
-            if a.act == "write" { note = .Some(a.text) }
-            if a.act == "set" {
-                set[a.key.to_u64()] = if a.value is .Some(v) { .Some(v.to_i32()) } else { .None }
-                if a.key == sanguine.phone.Key.Level.index().to_i32() { levels.push((a.value, a.at_once)) } else { assert !a.at_once }
-            }
-        }
-    }
-    // Before the pick nobody had set a gray level, so a sleep leaves none.
-    assert levels == [(.Some(35), false), (.None, true), (.Some(35), true)]
 }
 
 priv fn listed(p: sanguine.phone.Prefs) -> Vec<(u16, sanguine.Mode)> { [(p.slots[i].minute, p.slots[i].mode) for i in sanguine.by_time(p.slots, 0i64, p.first())] }

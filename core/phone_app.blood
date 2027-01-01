@@ -708,13 +708,12 @@ pub fn Facts.words(f: Facts) -> str {
 /// An `Order` as the Kotlin side reads it. `exact` is whether to start the app again when Android's own color
 /// changes, and it holds from before the order is carried out. `key` counts from 0 in `KEYS` order. For
 /// `Numbers`, `text` is the line for a root shell. For `tone`, `text` is the app and `value` its gray in
-/// percent. `at_once` is that a gray level shows without Android's fade, which would go on for 3 seconds on the
-/// always-on display. `on` and `name` are what the tile shows. `alarm` is when the next look of the schedule
-/// starts, in local minutes from the start of 1970, and nothing is to start when it is missing. `stays` is
-/// whether the service has to run, which hears the phone fall asleep and wake: while a look is on, or can come
-/// by itself. `watch` is whether it also looks out for the apps left alone, and `words` is what its notification
-/// says. `place` is whether a step at work or waiting follows the sun of a place that the person allowed, so
-/// that the open app reads it again.
+/// percent. `on` and `name` are what the tile shows. `alarm` is when the next look of the schedule starts, in
+/// local minutes from the start of 1970, and nothing is to start when it is missing. `stays` is whether the
+/// service has to run, which hears the phone fall asleep and wake: while a look is on, or can come by itself.
+/// `watch` is whether it also looks out for the apps left alone, and `words` is what its notification says.
+/// `place` is whether a step at work or waiting follows the sun of a place that the person allowed, so that the
+/// open app reads it again.
 @derive(std.Json)
 priv struct Command {
     act: str
@@ -722,7 +721,6 @@ priv struct Command {
     key: i32 = -1
     value: Option<i64> = .None
     text: str = ""
-    at_once: bool = false
     question: bool = false
     on: bool = false
     name: str = ""
@@ -793,7 +791,6 @@ pub fn command(code: i32, value: i32, report: str) -> str {
                 act: "set", exact, key: key.index().to_i32()
                 value: if to is .Some(v) { .Some(v.to_i64()) } else { .None }
                 text: if key is .Numbers { numbers_line(to ?? KEPT) } else { "" }
-                at_once: key is .Level && f.note is .Some(n) && !(n.sleep is .Awake)
             }
             .ShowTheme => Command { act: "theme", exact }
             .ShowWarmth(v) => Command { act: "warmth", exact, key: Key.Warmth.index().to_i32(), value: .Some(v.to_i64()) }

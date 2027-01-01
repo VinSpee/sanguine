@@ -24,7 +24,8 @@ Of every check whose scenario starts with "aod", the ask about the always-on dis
 apply to" it, and its plan: a color filter may be on only while the phone is awake, and a message can turn the
 display on while it sleeps; the dark theme and 60 Hz stay; a step of the schedule shows at the next wake, and no
 question starts; the filter is gone within 1 second of a sleep and back within half a second of a wake; the service
-runs while a mode or the schedule is on, and Sanguine does not ask for notifications because of it.
+runs while a mode or the schedule is on, and Sanguine does not ask for notifications because of it. A later ruling:
+leave Android's animations alone, so a gray between no gray and all gray takes Android's own 3 seconds each way.
 Of every check whose scenario starts with "shizuku", the ask for Shizuku: "grant the tier 1 permission, so
 setup needs no computer; change warmth through the system's own setter, with no gray blink; offer any gray
 level, per app and for the whole screen; hold 60 Hz, noting the earlier values and putting them back;
@@ -64,7 +65,6 @@ STAGE_KEYS = [WARMTH, NIGHT, LEVEL, DIM, SCHEDULE]
 PEAK, LOW = "peak_refresh_rate", "min_refresh_rate"
 RATES = [PEAK, LOW]
 MAKER = "agui_force_refresh_rate"
-SPEED = "animator_duration_scale"
 SHIZUKU = "moe.shizuku.privileged.api"
 SETTINGS = "com.android.settings"
 # What the app says where a look cannot have a warmth of its own.
@@ -1135,8 +1135,9 @@ def turn(key, read=TABLE, parse=lambda line: table(line)):
 
 def sleep_and_wake(name, look, held, fades=False):
     """The phone sleeps and wakes with the look `name` on. `held` is the compositor's table for it. `fades` is that
-    nothing can end Android's fade of Night Light, which takes 3 seconds. Else each change has one second here, which
-    that fade would miss. The goal at a wake is half a second on a phone, but a busy computer slows an emulator."""
+    Android's fade of 3 seconds goes on: that of a gray level, or that of Night Light where nothing can end it. Else
+    each change has one second here, which such a fade would miss. The goal at a wake is half a second on a phone, but
+    a busy computer slows an emulator."""
     limit = 4 if fades else 1
     after, now = turn("SLEEP")
     check(sleeps() and same(now, PLAIN), f"{name}: the always-on display has no filter")
@@ -1341,13 +1342,7 @@ def aod_shizuku():
     look = settled()
     time.sleep(3)
     held = compositor()
-    # To end the fade of the gray level, Sanguine stops Android's animations for a moment.
-    for speed in ["null", "0.5"]:
-        sh(f"settings delete global {SPEED}" if speed == "null" else f"settings put global {SPEED} {speed}")
-        sleep_and_wake("half gray", look, held)
-        now = re.search(r"animator=([0-9.]+)", sh("dumpsys window -a")).group(1)
-        check((sh(f"settings get global {SPEED}"), now) == (speed, "1.0" if speed == "null" else speed), "Android's animations have their own speed again")
-    sh(f"settings delete global {SPEED}")
+    sleep_and_wake("half gray", look, held, fades=True)
     true_color(before)
 
 
