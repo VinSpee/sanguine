@@ -1108,19 +1108,21 @@ def left_alone():
 
 
 TABLE = "dumpsys SurfaceFlinger --comp-displays | grep -m1 colorTransformMatrix"
+RED_LAYERS = f"dumpsys SurfaceFlinger --comp-displays | grep -c 'Output Layer.*{APP}:red'"
 
 
 def sleeps():
     return re.search(r"mWakefulness=(\w+)", sh("dumpsys power")).group(1) in ("Dozing", "Asleep")
 
 
-def turn(key):
-    """Presses the key that puts the phone to sleep or wakes it, and reads the compositor's table for five seconds.
-    Answers how many seconds after the press the table still changed, and the table at the end."""
-    lines = sh(f"date +%s%N; input keyevent {key}; end=$(($(date +%s) + 5)); while [ $(date +%s) -lt $end ]; do {TABLE}; date +%s%N; done").splitlines()
+def turn(key, read=TABLE, parse=lambda line: table(line)):
+    """Presses the key that puts the phone to sleep or wakes it, and reads the compositor for five seconds: its table,
+    or the numbers that `parse` finds in the line that `read` prints. Answers how many seconds after the press they
+    still changed, and what they were at the end."""
+    lines = sh(f"date +%s%N; input keyevent {key}; end=$(($(date +%s) + 5)); while [ $(date +%s) -lt $end ]; do {read}; date +%s%N; done").splitlines()
     began, seen = int(lines[0]), list(zip(lines[1::2], lines[2::2]))
-    last = next((int(at) for line, at in reversed(seen) if not same(table(line), table(seen[-1][0]))), began)
-    return (last - began) / 1e9, table(seen[-1][0])
+    last = next((int(at) for line, at in reversed(seen) if not same(parse(line), parse(seen[-1][0]))), began)
+    return (last - began) / 1e9, parse(seen[-1][0])
 
 
 def sleep_and_wake(name, look, held):
@@ -1288,16 +1290,20 @@ def aod_darkroom():
     pick("Darkroom")
     until(lambda: brightest() == RED, f"white is exactly {RED}")
     look, process = settled(), red()
+    count = lambda line: [int(line)]
     close_app()
     for stopped in [False, True]:
         if stopped:
             kill()
-        turn("SLEEP")
-        check(sleeps() and brightest()[0] == brightest()[1] == brightest()[2], "the always-on display is not red")
+        alone = " with the app not running" * stopped
+        after, there = turn("SLEEP", RED_LAYERS, count)
+        check(sleeps() and there == [0] and len(set(brightest())) == 1, "the always-on display is not red" + alone)
+        check(after < 1, f"the red was gone {after:.2f} s after the press" + alone)
         check(red() == process and state() == look, "the process of the red stays, and every setting of Darkroom too")
-        turn("WAKEUP")
+        after, there = turn("WAKEUP", RED_LAYERS, count)
         sh("wm dismiss-keyguard")
-        until(only_red, "the wake brings the red back" + " with the app not running" * stopped)
+        check(there == [1] and only_red(), "the wake brings the red back" + alone)
+        check(after < 0.5, f"the red was back {after:.2f} s after the press" + alone)
     true_color(before)
 
 

@@ -38,7 +38,8 @@ object RedProcess {
     private const val NAME = "${BuildConfig.APPLICATION_ID}:red"
     private const val START_MILLIS = 5000L
     private const val END_MILLIS = 1000L
-    private const val LOOK_MILLIS = 1000L
+    private const val LOOK_MILLIS = 200L
+    private const val LOOKS = 5
 
     /** The layer's own pixels, and how far they stretch: over 20,000 pixels each way, however the phone is turned. */
     private const val SIDE = 8
@@ -135,8 +136,10 @@ object RedProcess {
         thread { while (true) listen(door.accept()) }
         val allowed = isAllowed()
         while (File(Helper.apk).exists() && File("/proc/$shizuku").exists() && isAllowed() == allowed) {
-            SystemClock.sleep(LOOK_MILLIS)
-            follow()
+            repeat(LOOKS) {
+                SystemClock.sleep(LOOK_MILLIS)
+                follow()
+            }
         }
         Reference.reachabilityFence(shader)
         Reference.reachabilityFence(layer)
@@ -146,7 +149,8 @@ object RedProcess {
     /**
      * Shows [layer] while the phone is awake and hides it while the phone sleeps, so that the always-on display is not
      * red. The first time this also carries out [change]. Android's word about the display comes at once and ahead of a
-     * sleep's broadcast. The answer looks again, in case Android did not say it.
+     * sleep's broadcast, but there is none when the display stays on, as when the person wakes the phone while a message
+     * lights it. So the answer looks again.
      */
     private fun follow(layer: SurfaceControl, change: SurfaceControl.Transaction): () -> Unit {
         Looper.prepareMainLooper()
