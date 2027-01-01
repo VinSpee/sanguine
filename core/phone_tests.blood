@@ -768,30 +768,49 @@ test "while the phone sleeps no gray and no Night Light is on, a wake brings the
     }
 }
 
-test "while the phone sleeps no gray level and no Extra dim is on, and the theme and 60 Hz stay" {
+test "while the phone sleeps no gray level is on, and 60 Hz stays" {
+    for (key, was, look) in [
+        (sanguine.phone.Key.Night, only([(.Night, 1)]), only([(.Gray, 0), (.Night, 1), (.Level, 50)]))
+        (sanguine.phone.Key.Peak, only([(.Peak, 1), (.Low, 0)]), only([(.Gray, 0), (.Level, 50), (.Peak, 2), (.Low, 2)]))
+    ] {
+        explore(PutBack {
+            keys: [key]
+            start: [UNSET, was]
+            looks: [look, only([(.Gray, 0), (.Level, 20)])]
+            picks: 2
+            changes: 1
+            shell: true
+            sleeps: true
+        })
+    }
+}
+
+test "while the phone sleeps no Extra dim is on, and the theme stays" {
     explore(PutBack {
-        keys: [sanguine.phone.Key.Dim, .Night, .Theme]
-        start: [UNSET, only([(.DimLevel, 1), (.Dim, 1), (.Theme, 1), (.Peak, 1), (.Low, 0)])]
+        keys: [sanguine.phone.Key.Dim, .DimLevel, .Theme]
+        start: [UNSET, only([(.DimLevel, 1), (.Dim, 1), (.Theme, 1)])]
         looks: [
-            only([(.Gray, 0), (.Night, 1), (.DimLevel, 2), (.Dim, 1), (.Theme, 2), (.Level, 50), (.Peak, 2), (.Low, 2)])
-            only([(.Gray, 0), (.Night, 1), (.Level, 20)])
+            only([(.Gray, 0), (.Night, 1), (.DimLevel, 2), (.Dim, 1), (.Theme, 2)])
+            only([(.Gray, 0), (.Night, 1)])
         ]
         picks: 2
         changes: 1
-        shell: true
         sleeps: true
     })
 }
 
 test "while the phone sleeps the compositor holds no look's numbers, and a wake brings them back" {
-    explore(PutBack {
-        keys: [sanguine.phone.Key.Gray, .Night]
-        start: [UNSET, only([(.GrayKind, 1), (.Gray, 1), (.Night, 1), (.Balance, 1)])]
-        looks: [exact(6), only([(.GrayKind, 0), (.Warmth, 2), (.Gray, 1), (.Night, 1), (.Schedule, 0)])]
-        picks: 3
-        changes: 1
-        sleeps: true
-    })
+    // Both starts in one run come to more than `max_states`.
+    for start in [UNSET, only([(.GrayKind, 1), (.Gray, 1), (.Night, 1), (.Balance, 1)])] {
+        explore(PutBack {
+            keys: [sanguine.phone.Key.Gray, .Night]
+            start: [start]
+            looks: [exact(6), only([(.GrayKind, 0), (.Warmth, 2), (.Gray, 1), (.Night, 1), (.Schedule, 0)])]
+            picks: 3
+            changes: 1
+            sleeps: true
+        })
+    }
 }
 
 /// Android 16's own numbers, from `config.xml` in its framework: `config_nightDisplayColorTemperature*`
