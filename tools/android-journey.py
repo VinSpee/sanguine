@@ -571,9 +571,15 @@ def serves():
     return f"{APP}/.Watcher" in sh(f"dumpsys activity services {APP}")
 
 
+def category():
+    """The category of the service's notification."""
+    found = re.search(r"foregroundNoti=.*channel=(\w+)", sh(f"dumpsys activity services {APP}"))
+    return found and found.group(1)
+
+
 def watched():
     """Whether the service looks out for the apps left alone too, as its notification says."""
-    return re.search(r"foregroundNoti=.*channel=apps\b", sh(f"dumpsys activity services {APP}")) is not None
+    return category() == "apps"
 
 
 def dead_before_step(at):
@@ -1126,17 +1132,19 @@ def turn(key, read=TABLE, parse=lambda line: table(line)):
     return (last - began) / 1e9, parse(seen[-1][0])
 
 
-def sleep_and_wake(name, look, held):
-    """The phone sleeps and wakes with the look `name` on. `held` is the compositor's table for it."""
+def sleep_and_wake(name, look, held, fades=False):
+    """The phone sleeps and wakes with the look `name` on. `held` is the compositor's table for it. `fades` is that
+    nothing can end Android's fade of Night Light, which takes 3 seconds."""
+    gone, back = (4, 4) if fades else (1, 0.5)
     after, now = turn("SLEEP")
     check(sleeps() and same(now, PLAIN), f"{name}: the always-on display has no filter")
-    check(after < 1, f"{name}: the filter was gone {after:.2f} s after the press")
+    check(after < gone, f"{name}: the filter was gone {after:.2f} s after the press")
     rest = state()
     check(all(rest[k] == look[k] for k in [THEME, "theme", *RATES]), "the theme and the refresh rate stay")
     after, now = turn("WAKEUP")
     sh("wm dismiss-keyguard")
     check(not sleeps() and same(now, held), f"{name}: the wake brings it back")
-    check(after < 0.5, f"{name}: it was whole {after:.2f} s after the press")
+    check(after < back, f"{name}: it was whole {after:.2f} s after the press")
     until(lambda: state() == look, "every setting is as the mode has it")
 
 
@@ -1156,21 +1164,27 @@ def always_on(scenario):
 @always_on
 def aod_modes():
     before = fresh()
+    held = {}
     for mode in ["Newsprint", "Dusk", "Lamp", "Candle"]:
         pick(mode)
         look = settled()
         time.sleep(3)  # A pick fades the warmth in.
-        held = compositor()
-        sleep_and_wake(mode, look, held)
+        held[mode] = compositor()
+        sleep_and_wake(mode, look, held[mode], fades=one_warmth and look[NIGHT] == "1")
     for keys in ["SLEEP WAKEUP SLEEP", "WAKEUP SLEEP WAKEUP"] * 5:
         sh("; ".join(f"input keyevent {key}" for key in keys.split()))
         # Android can leave out a press that comes this soon, so only the phone says whether it sleeps now.
-        until(lambda: same(compositor(), PLAIN if sleeps() else held), f"after {keys} Candle is on just if the phone is awake")
+        until(lambda: same(compositor(), PLAIN if sleeps() else held["Candle"]), f"after {keys} Candle is on just if the phone is awake")
     sh("input keyevent WAKEUP; wm dismiss-keyguard")
-    pick("Lamp")
+    true_color(before)
+    tap("Lamp")
+    time.sleep(0.5)
+    check(not same(compositor(), held["Lamp"]), "Lamp still fades in")
     after, now = turn("SLEEP")
-    check(sleeps() and same(now, PLAIN) and after < 1, f"asleep while Lamp still fades in, it has no filter after {after:.2f} s")
+    check(sleeps() and same(now, PLAIN) and after < (4 if one_warmth else 1), f"asleep in the middle of that, the phone has no filter after {after:.2f} s")
     turn("WAKEUP")
+    sh("wm dismiss-keyguard")
+    check(same(compositor(), held["Lamp"]), "the wake brings Lamp back")
     true_color(before)
 
 
@@ -1275,6 +1289,7 @@ def aod_service():
     check(not serves(), "no service runs in True color")
     pick("Newsprint")
     until(serves, "the service runs while a mode is on")
+    until(lambda: category() == "sleep", "its notification has a category of its own")
     check(not find("Allow") and "POST_NOTIFICATIONS: granted=false" in sh(f"dumpsys package {APP}"), "Sanguine does not ask for notifications")
     look = settled()
     sh(f"am stop-app {APP}")  # Stop under Active apps does the same.
