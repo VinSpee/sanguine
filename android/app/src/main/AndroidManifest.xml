@@ -7,10 +7,13 @@
     <!-- Android lets an app that nobody has opened for a week have one alarm a day. The person can lift that. -->
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
-    <!-- For the apps left alone. The person gives the first one in Android's Settings, under Usage access. -->
-    <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" tools:ignore="ProtectedPermissions" />
+    <!-- For the service that takes the color filters off while the phone sleeps. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+
+    <!-- For the apps left alone. The person gives the first one in Android's Settings, under Usage access. -->
+    <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" tools:ignore="ProtectedPermissions" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <!-- For the steps of the schedule that follow the sun. Android asks when the person taps the button for it. -->
@@ -75,7 +78,7 @@
         <service android:name=".Watcher" android:exported="false" android:foregroundServiceType="specialUse">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="Puts the screen's own colors back while an app that the user chose is in front." />
+                android:value="Keeps the color filters that the user chose off the always-on display, and puts the screen's own colors back while an app that the user chose is in front." />
         </service>
 
         <!-- Shizuku finds an app by this name. The permission keeps every other app out. -->

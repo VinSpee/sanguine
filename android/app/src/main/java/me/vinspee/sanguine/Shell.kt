@@ -80,6 +80,7 @@ object Shell {
             came.countDown()
         }
         val state = state(context)
+        if (state == State.Stopped) find(context)
         if (state != State.Ready) return state to null
         val shell = service?.takeIf { it.asBinder().pingBinder() } ?: start(context)
         return if (shell == null) State.Stopped to null else state to shell
@@ -109,15 +110,17 @@ object Shell {
 
     /**
      * Shizuku sends itself to the apps that it finds when it starts. On Android 17 it finds none
-     * (https://github.com/RikkaApps/Shizuku/issues/2180), so an app that ran by then would not hear of it. But Shizuku's
-     * own app passes it on to anyone who asks like this, for its command line.
+     * (https://github.com/RikkaApps/Shizuku/issues/2180), and [Watcher] keeps this app running, so it would not hear of
+     * it. But Shizuku's own app passes it on to anyone who asks like this, for its command line. If the question starts
+     * that app, it may have nothing to pass on yet, and the next run asks again.
      */
-    fun find(context: Context) {
-        if (Shizuku.pingBinder() || !installed(context)) return
+    private fun find(context: Context) {
         val answer = object : Binder() {
             override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean {
                 if (code != FIRST_CALL_TRANSACTION) return super.onTransact(code, data, reply, flags)
-                data.readStrongBinder()?.let { Shizuku.onBinderReceived(it, BuildConfig.APPLICATION_ID) }
+                // Just after Shizuku stops, its app can still pass on the one that is gone. The library would keep that
+                // and then fail to take the next.
+                data.readStrongBinder()?.takeIf { it.pingBinder() }?.let { Shizuku.onBinderReceived(it, BuildConfig.APPLICATION_ID) }
                 return true
             }
         }

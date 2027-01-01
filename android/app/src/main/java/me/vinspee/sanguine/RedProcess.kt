@@ -1,16 +1,20 @@
 package me.vinspee.sanguine
 
 import android.annotation.TargetApi
+import android.content.Context
 import android.content.pm.PackageManager.PERMISSION_GRANTED
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.PorterDuff
 import android.hardware.HardwareBuffer
+import android.hardware.display.DisplayManager
 import android.media.ImageReader
 import android.net.LocalServerSocket
 import android.net.LocalSocket
 import android.net.LocalSocketAddress
 import android.os.IBinder
+import android.os.Looper
+import android.os.PowerManager
 import android.os.Process
 import android.os.SystemClock
 import android.view.SurfaceControl
@@ -24,9 +28,9 @@ import rikka.shizuku.ShizukuProvider
 /**
  * Darkroom's red, over the whole screen, in a process of its own that Android's shell user runs and that also outlives
  * the app's. Android takes the layer and its shader away when the process ends, however it ends. So there is nothing
- * to turn on: the red is there just while this process runs.
+ * to turn on: the red is there just while this process runs and the phone is awake.
  *
- * The process answers at a socket for as long as the red is on the screen, and ends when it gets a byte there.
+ * The process answers at a socket for as long as it holds the red, and ends when it gets a byte there.
  * [isOn], [show], [hide] and [awaitEnd] are for the other processes of the shell user.
  */
 @TargetApi(37)
@@ -34,7 +38,8 @@ object RedProcess {
     private const val NAME = "${BuildConfig.APPLICATION_ID}:red"
     private const val START_MILLIS = 5000L
     private const val END_MILLIS = 1000L
-    private const val LOOK_MILLIS = 1000L
+    private const val LOOK_MILLIS = 200L
+    private const val LOOKS = 5
 
     /** The layer's own pixels, and how far they stretch: over 20,000 pixels each way, however the phone is turned. */
     private const val SIDE = 8
@@ -124,15 +129,53 @@ object RedProcess {
         val change = SurfaceControl.Transaction()
         change.javaClass.getMethod("setLayerStack", SurfaceControl::class.java, Int::class.java).invoke(change, layer, 0)
         postProcess(change.javaClass).invoke(change, layer, shader, null, SAMPLE_BEHIND)
-        change.setLayer(layer, Int.MAX_VALUE).setBuffer(layer, clear()).setScale(layer, SCALE, SCALE).setVisibility(layer, true).apply()
+        change.setLayer(layer, Int.MAX_VALUE).setBuffer(layer, clear()).setScale(layer, SCALE, SCALE)
+        val follow = follow(layer, change)
         // Not before the red is there, because this is what says so.
         val door = LocalServerSocket(NAME)
         thread { while (true) listen(door.accept()) }
         val allowed = isAllowed()
-        while (File(Helper.apk).exists() && File("/proc/$shizuku").exists() && isAllowed() == allowed) SystemClock.sleep(LOOK_MILLIS)
+        while (File(Helper.apk).exists() && File("/proc/$shizuku").exists() && isAllowed() == allowed) {
+            repeat(LOOKS) {
+                SystemClock.sleep(LOOK_MILLIS)
+                follow()
+            }
+        }
         Reference.reachabilityFence(shader)
         Reference.reachabilityFence(layer)
         exitProcess(0)
+    }
+
+    /**
+     * Shows [layer] while the phone is awake and hides it while the phone sleeps, so that the always-on display is not
+     * red. The first time this also carries out [change]. Android's word about the display comes at once and ahead of a
+     * sleep's broadcast, but there is none when the display stays on, as when the person wakes the phone while a message
+     * lights it. So the answer looks again.
+     */
+    private fun follow(layer: SurfaceControl, change: SurfaceControl.Transaction): () -> Unit {
+        Looper.prepareMainLooper()
+        // The one way to a context in a process that is no app's.
+        val threads = Class.forName("android.app.ActivityThread")
+        val thread = threads.getDeclaredConstructor().apply { isAccessible = true }.newInstance()
+        val context = threads.getMethod("getSystemContext").invoke(thread) as Context
+        val power = context.getSystemService(PowerManager::class.java)
+        var shown: Boolean? = null
+        val look = {
+            synchronized(layer) {
+                val awake = power.isInteractive
+                if (awake != shown) change.setVisibility(layer, awake).apply()
+                shown = awake
+            }
+        }
+        val told = object : DisplayManager.DisplayListener {
+            override fun onDisplayAdded(id: Int) = Unit
+            override fun onDisplayRemoved(id: Int) = Unit
+            override fun onDisplayChanged(id: Int) = look()
+        }
+        val events = DisplayManager.EVENT_TYPE_DISPLAY_CHANGED or DisplayManager.EVENT_TYPE_DISPLAY_STATE
+        context.getSystemService(DisplayManager::class.java).registerDisplayListener(Runnable::run, events, told)
+        look()
+        return look
     }
 
     /** Android keeps what the person told Shizuku about the app. */

@@ -44,6 +44,11 @@ object Engine {
      */
     @Volatile private var refusal: Pair<Int?, Boolean?> = null to null
 
+    /** Whether the phone was awake in the last report that Blood decided on, or null before the first one. */
+    @Volatile
+    var awake: Boolean? = null
+        private set
+
     /** The open screen, which gets the last report of a run, unless the person has asked for something since. */
     var screen: ((ByteArray) -> Unit)? = null
 
@@ -113,6 +118,7 @@ object Engine {
                 refused = key
             }
             val report = phone.report(left(), refused, rooted, themed, about)
+            awake = phone.awake
             val next = Core.next(ask, value, report)
             if (next == null) {
                 Log.w("Sanguine", "Blood gave no answer")

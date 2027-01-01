@@ -53,18 +53,26 @@ class Phone(private val context: Context) {
     private val usage = Front.isAllowed(context)
     private val front = if (usage) Front.app(context) else ""
 
-    /** The warmth that this run last showed as the shell user, and null once it wrote one in the plain way. */
+    /**
+     * The warmth that this run last showed as the shell user, and null once it wrote one in the plain way or turned
+     * Night Light on or off.
+     */
     private var shown: Int? = null
 
     private var shizuku = Shell.take(context, sinceStart().optBoolean(RED))
 
     private val granted get() = context.checkSelfPermission(WRITE_SECURE_SETTINGS) == PERMISSION_GRANTED
 
+    /** Whether the phone was awake in the last [report]. */
+    var awake = true
+        private set
+
     /**
      * `Facts` for Blood. [themed] is that this run has already asked Android to take over the theme, and [about] is
      * what the ask is about.
      */
     fun report(left: Int?, refused: Int?, rooted: Boolean?, themed: Boolean, about: String): ByteArray {
+        awake = power.isInteractive
         // First, because these can find out that Shizuku is gone.
         val rates = rates()
         val stages = JSONObject(STAGES.toString()).put(RED, canShowRed())
@@ -106,6 +114,7 @@ class Phone(private val context: Context) {
             .put("front", front)
             .put("limited", !power.isIgnoringBatteryOptimizations(context.packageName))
             .put("about", about)
+            .put("awake", awake || Watcher.refused)
             .toString().toByteArray()
     }
 
@@ -135,7 +144,7 @@ class Phone(private val context: Context) {
         val before = read(TURNED)
         val old = read(KEYS[key])
         if (KEYS[key] in GRAY) writeAndWait(KEYS[key], value?.toString()) else write(KEYS[key], value?.toString())
-        if (KEYS[key] == WARMTH && value != null) shown = null
+        if ((KEYS[key] == WARMTH && value != null) || KEYS[key] == NIGHT) shown = null
         // Blood asks only for a change. Without this, it would ask for one that Android ignores again and again.
         check(read(KEYS[key]) != old) { "${KEYS[key]} stays $old" }
         // Off and never set are one state to Android, which then notes no time.

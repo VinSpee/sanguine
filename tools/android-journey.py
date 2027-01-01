@@ -4,22 +4,28 @@
     tools/android-journey.py emulator-5554 [scenario ...]
 
 It installs out/sanguine.apk and changes the emulator's color and theme settings, so it refuses a real
-phone. On an emulator that tools/android-stages.sh has prepared it also checks warmth and dimness; on one
-that has Shizuku from tools/android-shizuku.sh, what Sanguine does as the shell user; and on one that
+phone. On an emulator that tools/android-stages.sh has prepared it also checks warmth, dimness and the always-on
+display; on one that has Shizuku from tools/android-shizuku.sh, what Sanguine does as the shell user; and on one that
 tools/android-root.sh has prepared, the looks made with root. It needs adb, ffmpeg and Google's Android CLI
 (`android`).
 
 Source of every check: the ask for the Android app. The grant, gray, the dark theme, the tile and putting
 back; "Keep this look?" for 15 seconds; no write to a stage the phone lacks; a changed setting belongs to
 whoever changed it; a stop between any two steps loses nothing. The ask for the schedule and the apps
-left alone: alarms and no service for the schedule, set again after a restart and a change of the clock or
-the time zone; the tile between True color and the hour's look; True color while a listed app is in front. The ask for a
+left alone: alarms for the schedule, set again after a restart and a change of the clock or the time zone; the
+tile between True color and the hour's look; True color while a listed app is in front. The ask for a
 schedule that the person edits, "make the schedule customizable from within the app" and "add dark room to the
 schedule", and its plan: a start that you move, by the clock or by the sun; steps that you add and remove; a
 step that waits leaves the one before it on; the location only after your tap, only while the app is open and to a
 tenth of a degree, and without one the clock time; no other new permission; an update keeps the first three steps.
 The ask for a preset day: "preset the schedule with every step", "drag and drop them to move them around", "set the
 schedule by selecting a new time" and "set a time that the schedule ends".
+Of every check whose scenario starts with "aod", the ask about the always-on display, "I want to not have filters
+apply to" it, and its plan: a color filter may be on only while the phone is awake, and a message can turn the
+display on while it sleeps; the dark theme and 60 Hz stay; a step of the schedule shows at the next wake, and no
+question starts; the filter is gone within 1 second of a sleep and back within half a second of a wake; the service
+runs while a mode or the schedule is on, and Sanguine does not ask for notifications because of it. A later ruling:
+leave Android's animations alone, so a gray between no gray and all gray takes Android's own 3 seconds each way.
 Of every check whose scenario starts with "shizuku", the ask for Shizuku: "grant the tier 1 permission, so
 setup needs no computer; change warmth through the system's own setter, with no gray blink; offer any gray
 level, per app and for the whole screen; hold 60 Hz, noting the earlier values and putting them back;
@@ -204,9 +210,10 @@ def pick(mode, keep=True):
     show("True color", up=True)
     reach(mode)
     if keep:
-        until(lambda: find("Keep this look?") or row_on(mode), f"the app answers a tap on {mode}")
-        if find("Keep this look?"):
-            tap("Keep")
+        until(lambda: find("Keep") or row_on(mode), f"the app answers a tap on {mode}")
+        # The question ends after 15 seconds, and on a busy computer each look at the screen takes some of them.
+        if spot := find("Keep"):
+            sh(f"input tap {spot[0]} {spot[1]}")
 
 
 def settled():
@@ -447,6 +454,7 @@ def tile():
     x, y = open_tiles()
     sh(f"input tap {x} {y}")
     until(lambda: state() == look, "the next tap goes back to the look", TILE_BACK)
+    until(serves, "the service starts with it")
     sh(f"input swipe {x} {y} {x} {y} 1000")
     until(lambda: f"{APP}/{APP}.MainActivity" in sh("dumpsys window | grep mCurrentFocus"), "a long press opens the app")
     true_color(before)
@@ -559,8 +567,20 @@ def alarms():
     return [int(at) // 1000 for at in re.findall(rf"RTC_WAKEUP #\d+: Alarm\{{.* origWhen (\d+) .* {APP}\}}", sh("dumpsys alarm"))]
 
 
-def watched():
+def serves():
+    """Whether the service runs that hears the phone fall asleep and wake."""
     return f"{APP}/.Watcher" in sh(f"dumpsys activity services {APP}")
+
+
+def category():
+    """The category of the service's notification."""
+    found = re.search(r"foregroundNoti=.*channel=(\w+)", sh(f"dumpsys activity services {APP}"))
+    return found and found.group(1)
+
+
+def watched():
+    """Whether the service looks out for the apps left alone too, as its notification says."""
+    return category() == "apps"
 
 
 def dead_before_step(at):
@@ -597,7 +617,7 @@ def schedule():
     check(state() == looks["Candle"], "half a minute before 7 AM the look is still Candle")
     until(lambda: state() == looks["Newsprint"], "an alarm changes the look to Newsprint, with the app not running", 90)
     print(f"  the alarm came at {sh('date +%T')}", flush=True)
-    check(not watched(), "no service runs for the schedule")
+    check(serves() and not watched(), "the service runs for the schedule, and looks out for no app")
 
     sh(f"cmd statusbar add-tile {TILE}")
     x, y = open_tiles()
@@ -1027,11 +1047,11 @@ def permissions():
     names = {line.split(":")[0].strip() for line in wants.splitlines() if line.strip()}
     known = {f"android.permission.{name}" for name in (
         "ACCESS_COARSE_LOCATION", "FOREGROUND_SERVICE", "FOREGROUND_SERVICE_SPECIAL_USE", "PACKAGE_USAGE_STATS", "POST_NOTIFICATIONS",
-        "RECEIVE_BOOT_COMPLETED", "REQUEST_IGNORE_BATTERY_OPTIMIZATIONS", "WRITE_SECURE_SETTINGS"
+        "RECEIVE_BOOT_COMPLETED", "REQUEST_IGNORE_BATTERY_OPTIMIZATIONS", "WAKE_LOCK", "WRITE_SECURE_SETTINGS"
     )} | {"moe.shizuku.manager.permission.API_V23"}
     if names != known:
         print(f"  new: {sorted(names - known)}, missing: {sorted(known - names)}")
-    check(names == known, "the app asks Android for the approximate location and what it had before, and for nothing else")
+    check(names == known, "the app has the permissions that it needs, and no other")
 
 
 def update():
@@ -1092,6 +1112,306 @@ def left_alone():
     until(lambda: state() == look, "Newsprint is on")
     reach("Apps left alone")
     until(lambda: not watched(), "without the switch nothing watches")
+    true_color(before)
+
+
+TABLE = "dumpsys SurfaceFlinger --comp-displays | grep -m1 colorTransformMatrix"
+RED_LAYERS = f"dumpsys SurfaceFlinger --comp-displays | grep -c 'Output Layer.*{APP}:red'"
+
+
+def sleeps():
+    return re.search(r"mWakefulness=(\w+)", sh("dumpsys power")).group(1) in ("Dozing", "Asleep")
+
+
+def turn(key, read=TABLE, parse=lambda line: table(line)):
+    """Presses the key that puts the phone to sleep or wakes it, and reads the compositor for five seconds: its table,
+    or the numbers that `parse` finds in the line that `read` prints. Answers how many seconds after the press they
+    still changed, and what they were at the end."""
+    lines = sh(f"date +%s%N; input keyevent {key}; end=$(($(date +%s) + 5)); while [ $(date +%s) -lt $end ]; do {read}; date +%s%N; done").splitlines()
+    began, seen = int(lines[0]), list(zip(lines[1::2], lines[2::2]))
+    last = next((int(at) for line, at in reversed(seen) if not same(parse(line), parse(seen[-1][0]))), began)
+    return (last - began) / 1e9, parse(seen[-1][0])
+
+
+def sleep_and_wake(name, look, held, fades=False):
+    """The phone sleeps and wakes with the look `name` on. `held` is the compositor's table for it. `fades` is that
+    Android's fade of 3 seconds goes on: that of a gray level, or that of Night Light where nothing can end it. Else
+    each change has one second here, which such a fade would miss. The goal at a wake is half a second on a phone, but
+    a busy computer slows an emulator."""
+    limit = 4 if fades else 1
+    after, now = turn("SLEEP")
+    check(sleeps() and same(now, PLAIN), f"{name}: the always-on display has no filter")
+    check(after < limit, f"{name}: the filter was gone {after:.2f} s after the press")
+    rest = state()
+    check(all(rest[k] == look[k] for k in [THEME, "theme", *RATES]), "the theme and the refresh rate stay")
+    after, now = turn("WAKEUP")
+    sh("wm dismiss-keyguard")
+    check(not sleeps() and same(now, held), f"{name}: the wake brings it back")
+    check(after < limit, f"{name}: it was whole {after:.2f} s after the press")
+    until(lambda: state() == look, "every setting is as the mode has it")
+
+
+PLAIN = [1, 0, 0, 0, 1, 0, 0, 0, 1]
+
+
+def always_on(scenario):
+    def run():
+        if not stages:
+            return print("  skipped: this emulator has no always-on display")
+        sh("settings put secure doze_always_on 1")
+        scenario()
+
+    return run
+
+
+@always_on
+def aod_modes():
+    before = fresh()
+    held = {}
+    for mode in ["Newsprint", "Dusk", "Lamp", "Candle"]:
+        pick(mode)
+        look = settled()
+        time.sleep(3)  # A pick fades the warmth in.
+        held[mode] = compositor()
+        sleep_and_wake(mode, look, held[mode], fades=one_warmth and look[NIGHT] == "1")
+    for keys in ["SLEEP WAKEUP SLEEP", "WAKEUP SLEEP WAKEUP"] * 5:
+        sh("; ".join(f"input keyevent {key}" for key in keys.split()))
+        # Android can leave out a press that comes this soon, so only the phone says whether it sleeps now.
+        until(lambda: same(compositor(), PLAIN if sleeps() else held["Candle"]), f"after {keys} Candle is on just if the phone is awake")
+    sh("input keyevent WAKEUP; wm dismiss-keyguard")
+    # Presses this fast can leave Android's notification shade over the app, unseen, where it takes every touch until
+    # the phone sleeps and wakes once in full.
+    sleep_and_wake("Candle", look, held["Candle"], fades=one_warmth and look[NIGHT] == "1")
+    true_color(before)
+    tap("Lamp")
+    time.sleep(0.5)
+    check(not same(compositor(), held["Lamp"]), "Lamp still fades in")
+    after, now = turn("SLEEP")
+    check(sleeps() and same(now, PLAIN) and after < (4 if one_warmth else 1), f"asleep in the middle of that, the phone has no filter after {after:.2f} s")
+    turn("WAKEUP")
+    sh("wm dismiss-keyguard")
+    check(same(compositor(), held["Lamp"]), "the wake brings Lamp back")
+    true_color(before)
+
+
+@always_on
+def aod_message():
+    """A message lights the display while the phone sleeps."""
+    before = fresh()
+    pick("Candle")
+    look = settled()
+    close_app()
+    turn("SLEEP")
+    sh("cmd notification post -t Hello message 'A message'")
+    until(lambda: "pulse" in sh("dumpsys activity service com.android.systemui/.doze.DozeService").lower(), "the message lights the display")
+    for _ in range(10):
+        check(sleeps() and same(compositor(), PLAIN), "the phone sleeps, and no filter is on")
+    turn("WAKEUP")
+    until(lambda: state() == look, "the wake brings Candle back")
+    true_color(before)
+
+
+def asleep_at(at, mode):
+    """The step at `at` starts while the phone sleeps."""
+    step = [int(today(at))] * 2
+    set_clock(step[0] - 20)
+    until(lambda: alarms() == step, "the app has set its alarm for the next step", 20)
+    turn("SLEEP")
+    until(lambda: alarms() != step, f"{mode}'s time comes while the phone sleeps", 90)
+    check(sleeps(), "the phone still sleeps")
+
+
+@always_on
+def aod_step():
+    before = fresh()
+    set_clock(today("18:00:00"))
+    looks = learn("Newsprint", "Dusk", "Lamp")
+    reach("Schedule")
+    until(lambda: state() == looks["Dusk"], "at 6 PM the schedule shows Dusk")
+    close_app()
+    asleep_at("19:00:00", "Lamp")
+    check(same(compositor(), PLAIN), "no filter is on")
+    turn("WAKEUP")
+    until(lambda: state() == looks["Lamp"], "Lamp shows at the wake")
+    set_clock(today("21:59:50"))
+    turn("SLEEP")
+    until(lambda: int(sh("date +%H%M")) >= 2200, "Candle's time comes while the phone sleeps", 20)
+    check(sleeps() and same(compositor(), PLAIN), "no filter is on")
+    turn("WAKEUP")
+    check(settled() == looks["Lamp"], "the wake brings Lamp back, without the Extra dim that nobody has kept")
+    open_app()
+    show("Candle. 10:00 PM. Waits: pick it above and keep it once")
+    check(not find("Keep this look?"), "nobody is asked")
+    true_color(before)
+
+
+@always_on
+def aod_question():
+    before = fresh()
+    pick("Lamp", keep=False)
+    until(lambda: find("Keep this look?"), "the first gray look asks")
+    turn("SLEEP")
+    check(sleeps() and state() == before, "when the phone falls asleep, the look goes back at once")
+    turn("WAKEUP")
+    sh("wm dismiss-keyguard")
+    until(lambda: find("Lamp") and not find("Keep this look?"), "nobody is asked after the wake")
+    check(state() == before, "the screen is in True color")
+
+
+@always_on
+def aod_stop():
+    """The app is killed while the phone falls asleep or wakes, and the phone restarts."""
+    before = fresh()
+    pick("Candle")
+    look = settled()
+    close_app()
+    for stop in [0, 20, 50, 100, 200]:
+        for key, want in [("SLEEP", lambda: sleeps() and same(compositor(), PLAIN)), ("WAKEUP", lambda: state() == look)]:
+            sh("input keyevent WAKEUP; wm dismiss-keyguard")
+            # Android starts a service again 1 second after its process ended, or up to 30 seconds after it when memory is
+            # low. After a second crash within a minute it waits half an hour. That count starts over with a new service.
+            sh(f"am force-stop {APP}")
+            open_app()
+            until(lambda: serves() and state() == look, "the service runs")
+            close_app()
+            if key == "WAKEUP":
+                sh("input keyevent SLEEP")
+                until(lambda: sleeps() and same(compositor(), PLAIN), "no filter is on while the phone sleeps")
+            sh(f"input keyevent {key} & sleep {stop / 1000}; kill -9 $(pidof {APP}); wait" if rooted else f"input keyevent {key}; sleep {stop / 1000}; am crash {APP}")
+            until(want, f"killed {stop} ms after {key}, the app finishes", 60)
+    turn("SLEEP")
+    reboot()
+
+    def woken():
+        # Some seconds after a restart out of a sleep, Android puts the phone back to sleep.
+        sh("input keyevent WAKEUP")
+        return serves() and state() == look
+
+    until(woken, "after a restart out of a sleep the service runs and Candle is on", 60)
+    turn("SLEEP")
+    until(lambda: same(compositor(), PLAIN), "no filter is on while the phone sleeps")
+    turn("WAKEUP")
+    sh("wm dismiss-keyguard")
+    until(lambda: state() == look, "the wake brings all of Candle back")
+    # After a restart Android no longer knows which app wrote a level that no system app ever set, so that one stays.
+    true_color(before | {LEVEL: look[LEVEL]})
+
+
+@always_on
+def aod_service():
+    before = fresh()
+    open_app()
+    wait_for("Newsprint")
+    check(not serves(), "no service runs in True color")
+    pick("Newsprint")
+    until(serves, "the service runs while a mode is on")
+    until(lambda: category() == "sleep", "its notification has a category of its own")
+    check(not find("Allow") and "POST_NOTIFICATIONS: granted=false" in sh(f"dumpsys package {APP}"), "Sanguine does not ask for notifications")
+    look = settled()
+    sh(f"am stop-app {APP}")  # Stop under Active apps does the same.
+    until(lambda: not serves(), "Stop ends the service")
+    turn("SLEEP")
+    check(state() == look, "the mode then stays on the always-on display")
+    turn("WAKEUP")
+    sh("wm dismiss-keyguard")
+    open_app()
+    until(serves, "the service runs again once the app is open")
+    turn("SLEEP")
+    check(same(compositor(), PLAIN), "no filter is on while the phone sleeps")
+    turn("WAKEUP")
+    sh("wm dismiss-keyguard")
+    until(lambda: state() == look, "the wake brings the mode back")
+    true_color(before)
+    until(lambda: not serves(), "the service ends with True color")
+    reach("Schedule")
+    until(serves, "the service runs while the schedule is on")
+    reach("Schedule")
+    until(lambda: find("Schedule") and state()[THEME] is not None, "the schedule is off")
+    true_color(before)
+    until(lambda: not serves(), "the service ends with the schedule and True color")
+
+
+@always_on
+def aod_shizuku():
+    before = with_shizuku()
+    pick("Lamp")
+    pick("Dusk")
+    until(lambda: find("Gray at 50 percent") and lent()[0], "Dusk is half gray")
+    if rate() > 60:
+        reach("Hold 60 Hz")
+        until(lambda: find("Keep this look?"), "the first 60 Hz asks")
+        tap("Keep")
+        until(lambda: rate() == 60, "the screen holds 60 Hz")
+    look = settled()
+    time.sleep(3)
+    held = compositor()
+    sleep_and_wake("half gray", look, held, fades=True)
+    # On Android 17, Shizuku does not tell a running app that it has started, and the service keeps this one running.
+    close_app()
+    shizuku(False)
+    shizuku(True)
+    sh("input keyevent SLEEP")
+    until(lambda: sleeps() and same(compositor(), PLAIN), "Shizuku starts again with the app closed, and the next sleep takes the gray away", 10)
+    sh("input keyevent WAKEUP; wm dismiss-keyguard")
+    until(lambda: state() == look and same(compositor(), held), "the wake brings it back", 10)
+    true_color(before)
+
+
+@always_on
+def aod_darkroom():
+    before = with_shizuku()
+    if find("Darkroom. Needs root"):
+        return print("  skipped: this emulator's compositor takes no shader from an app")
+    pick("Darkroom")
+    until(lambda: brightest() == RED, f"white is exactly {RED}")
+    look, process = settled(), red()
+    count = lambda line: [int(line)]
+    close_app()
+    for stopped in [False, True]:
+        if stopped:
+            kill()
+        alone = " with the app not running" * stopped
+        after, there = turn("SLEEP", RED_LAYERS, count)
+        check(sleeps() and there == [0] and len(set(brightest())) == 1, "the always-on display is not red" + alone)
+        check(after < 1, f"the red was gone {after:.2f} s after the press" + alone)
+        check(red() == process and state() == look, "the process of the red stays, and every setting of Darkroom too")
+        after, there = turn("WAKEUP", RED_LAYERS, count)
+        sh("wm dismiss-keyguard")
+        check(there == [1] and only_red(), "the wake brings the red back" + alone)
+        check(after < 0.5, f"the red was back {after:.2f} s after the press" + alone)
+    true_color(before)
+
+
+@always_on
+def aod_darkroom_step():
+    before = with_shizuku()
+    if find("Darkroom. Needs root"):
+        return print("  skipped: this emulator's compositor takes no shader from an app")
+    set_clock(today("15:00:00"))
+    looks = learn("Newsprint", "Candle", "Darkroom")
+    reach("Schedule")
+    until(lambda: state() == looks["Newsprint"], "at 3 PM the schedule shows Newsprint")
+    close_app()
+    set_clock(today("23:00:00"))
+    until(lambda: state() == looks["Candle"], "at 11 PM it shows Candle")
+    asleep_at("23:30:00", "Darkroom")
+    check(same(compositor(), PLAIN) and len(set(brightest())) == 1, "no filter is on, and nothing is red")
+    turn("WAKEUP")
+    sh("wm dismiss-keyguard")
+    until(lambda: state() == looks["Darkroom"] and only_red(), "Darkroom shows at the wake")
+    true_color(before)
+
+
+@always_on
+def aod_root():
+    if not manager:
+        return print("  skipped: this emulator has no root manager")
+    before = fresh_root()
+    use_root()
+    for mode in MODES:
+        pick(mode)
+        until(lambda: holds(mode), f"{mode}: the compositor holds the mode's own nine numbers")
+        sleep_and_wake(mode, settled(), numbers(mode))
     true_color(before)
 
 
@@ -1967,9 +2287,6 @@ def light(percent):
     return 100 * (v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4)
 
 
-TABLE = "dumpsys SurfaceFlinger --comp-displays | grep -m1 colorTransformMatrix"
-
-
 def table(line):
     """Android's color table: how much of drawn red, green and blue goes into each."""
     n = [float(v) for v in re.findall(r"-?\d+\.\d+", line)]
@@ -2446,6 +2763,13 @@ ALL = {
     "permissions": permissions,
     "update": update,
     "left-alone": left_alone,
+    "aod-modes": aod_modes,
+    "aod-message": aod_message,
+    "aod-step": aod_step,
+    "aod-question": aod_question,
+    "aod-stop": aod_stop,
+    "aod-service": aod_service,
+    "aod-root": aod_root,
     "warmth-and-dim": warmth_and_dim,
     "exact-colors": exact_colors,
     "sent-again": sent_again,
@@ -2459,6 +2783,9 @@ ALL = {
 }
 # These need Shizuku on the emulator.
 LENT = {
+    "aod-shizuku": aod_shizuku,
+    "aod-darkroom": aod_darkroom,
+    "aod-darkroom-step": aod_darkroom_step,
     "shizuku-setup": shizuku_setup,
     "shizuku-warmth": shizuku_warmth,
     "shizuku-one-warmth": shizuku_one_warmth,

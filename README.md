@@ -127,7 +127,7 @@ The permission stays through updates and ends when you uninstall the app. You ca
 
 From 2027, Google extends [a check of app developers](https://developer.android.com/blog/posts/android-developer-verification-2027) to every way of installing on phones that it certifies. Sanguine is not registered for it. To install or update Sanguine by opening the file, you then need [Google's advanced flow](https://support.google.com/android/answer/17588095), which has a 24-hour wait. The setup page and the two lines above do not need it.
 
-[Without root](#with-root), a mode is made only from settings that Android has itself. Android keeps them when the app is closed and when the phone restarts, except Extra dim, which it turns off at each restart.
+[Without root](#with-root), a mode is made only from settings that Android has itself. Android keeps them when the app is closed and when the phone restarts, except Extra dim, which it turns off at each restart. In Candle it comes back at the next wake.
 
 | Mode | Gray | Night Light | Extra dim | Dark theme |
 | --- | --- | --- | --- | --- |
@@ -148,7 +148,7 @@ Turn on **Schedule** to change the mode by itself. It starts with a step for eve
 - To end the schedule each day, tap **Set when it ends** and select a time. From then on the screen is in True color until the next step starts. Without an end, the last mode stays on until the first step of the next day.
 - **Add a step** adds one, up to eight. **Add every look** adds a step for each mode that the schedule does not have. A schedule from an earlier version keeps its steps, so this is how it gets the new ones.
 
-A mode you pick by hand lasts until the next step starts or the schedule ends. Editing the schedule does not end it. Nothing runs in between: Android wakes the app when a step starts, after a restart and when the clock or the time zone changes.
+A mode you pick by hand lasts until the next step starts or the schedule ends. Editing the schedule does not end it. Android wakes the app when a step starts, after a restart and when the clock or the time zone changes.
 
 A step waits when its mode cannot start by itself, and its row says why. You may not have picked and kept that mode yet, and nobody may be there to answer when its time comes. Or the phone cannot show it now. The step before it goes on meanwhile.
 
@@ -156,10 +156,17 @@ A step can also start at sunrise or sunset, or up to 3 hours before or after. Fo
 
 Turn on **Apps left alone** and choose apps to see them in true color while they are in front. This needs Android's usage access, which tells Sanguine which app is in front. Sanguine keeps no record of it. A notification stays there meanwhile, with a button for True color.
 
+While the phone sleeps, Sanguine takes its color filters off, so the always-on display has its own colors. The filters are gray, Night Light, Extra dim, the exact colors of a rooted phone and the red of Darkroom. The dark theme and 60 Hz stay. The mode comes back when the phone wakes, also on the lock screen. A message that lights the display of a sleeping phone does not bring it back. There is no switch for this. A step of the schedule that starts while the phone sleeps shows at the next wake.
+
+Android tells only a running app that the phone falls asleep or wakes. So a small service of Sanguine's runs while a mode or the schedule is on, and ends when you pick True color and the schedule is off. Android 13 and later list it under Active apps. If you press Stop there, the mode stays on the always-on display too, until you open Sanguine again or the phone restarts.
+
 True color puts every setting back the way it was, by the same rule as [on the Mac](#putting-your-settings-back): a setting that something else has changed stays as it is. `core/phone.blood` holds the rule, and `core/phone_tests.blood` and `core/phone_app_tests.blood` run it through every order of steps and stops within the limits in those files. Pick True color before you uninstall the app, because Android keeps the settings.
 
 - Android lets no app read Extra dim. Sanguine asks Android to put back the value that you set in Android's Settings or Quick Settings. If another app or `adb` set it, or if you have changed it only once ever, Extra dim goes back to off and its normal level.
-- If you turn off Extra dim while Candle is on, Sanguine cannot tell and still shows Candle.
+- If you turn off Extra dim while Candle is on, Sanguine cannot tell and still shows Candle. Extra dim comes back at the next wake.
+- On a phone with a screen lock, Android starts Sanguine after a restart only when you first unlock the phone. Until then, a mode that was on also shows on the always-on display. If the phone restarted while it slept, its lock screen has no mode until then.
+- At each wake, the screen shows for a moment before the mode is back. Without Shizuku or root, the screen also turns gray for a moment at a wake to Dusk.
+- Android fades Night Light for 3 seconds. Sanguine ends that fade when the phone falls asleep or wakes. On a phone whose settings offer no choice of screen colors, it cannot do that without Shizuku or root. There the warmth takes about 3 seconds to leave the always-on display, and about 3 seconds to come back at a wake.
 - On a phone without Night Light or Extra dim, the app leaves that part out and says so. It never writes the settings of a part that Android says is missing, because that can turn the screen black. Samsung phones have a blue light filter of their own instead of Night Light, so no mode is warm there.
 - If your phone's theme changes by itself at sunset or on a schedule, Android can hold Candle's dark theme back until the screen next turns off. It does this after a change of that schedule while the screen is on.
 - Without Shizuku or root, the gray blinks once when a mode changes only the warmth. Android shows a new warmth only when gray goes on or off.
@@ -167,7 +174,8 @@ True color puts every setting back the way it was, by the same rule as [on the M
 - If you do not open Sanguine for 8 days, Android 13 and later let the schedule start only one mode a day, unless the phone is charging. Choose **Let it run in the background** under the schedule to keep them all.
 - From Android 15, usage access is locked for an app that you installed from a downloaded file. To unlock it, open Sanguine's App info in Android's Settings, then the menu at the top, and choose Allow restricted settings.
 - An app left alone can take a second or two to get its colors. While two apps share the screen, only the one you used last counts.
-- If you force Sanguine to stop in Android's Settings, the schedule and the apps left alone stop until you open it again.
+- If you force Sanguine to stop in Android's Settings, the schedule and the apps left alone stop until you open it again, and the mode stays on the always-on display.
+- Android can end Sanguine by itself, for example when the phone is short of memory. It starts Sanguine again after about a second, or up to half a minute while memory stays short. Until then, a mode that was on stays on the always-on display, and a wake does not bring a mode back. You can also open Sanguine yourself.
 - Without Shizuku or root, Sanguine leaves the warmth alone on a phone whose settings offer no choice of screen colors, because Android does not reliably show one that an app sets there. Every warm mode then has the intensity that you set in Android's own Night Light settings. Newsprint stays plain gray when that is too warm for it.
 - Without root, no mode is warmer than the phone's own Night Light goes, which is 2596 K in Android's numbers.
 
@@ -179,7 +187,7 @@ Sanguine first turns off Android's own gray, Night Light, Extra dim, color inver
 
 Some phones multiply color values by the numbers, and others multiply light. Android does not say which. While a mode with full gray is on, the app shows three squares and asks which side is as bright as the middle one. Your answer picks the right numbers for the phone, and the squares go away. **Compare the squares again** brings them back.
 
-A restart clears the numbers, and Android replaces them when one of its own color settings changes. Sanguine starts by itself after both and sends them again. True color takes them away and makes Android send its own colors again, also when Sanguine has lost its root access by then.
+A restart clears the numbers, and Android replaces them when one of its own color settings changes. Sanguine starts by itself after both and sends them again. True color takes them away and makes Android send its own colors again, also when Sanguine has lost its root access by then. A phone that sleeps has Android's own colors too, and Sanguine sends the numbers again at each wake.
 
 The schedule and the apps left alone use these colors too. The first look made with root asks "Keep this look?" once more, and the schedule waits for that answer. If root is refused when a step starts, the mode before it stays. A step with Darkroom waits while Sanguine uses neither root nor Shizuku.
 
@@ -202,12 +210,13 @@ On a rooted phone where Sanguine uses root, a mode has its exact gray and warmth
 
 The first level between no gray and all gray, and the first 60 Hz, ask "Keep this look?" too. If you do not keep it, the mode has the gray from before at its next pick, and 60 Hz is off again. The schedule brings a mode without a part that you have not kept yet, and the app says when a new pick would add one.
 
-For Darkroom, Shizuku starts a small process of Sanguine's own. It lays one clear layer over the screen with a shader that turns every color below it into red. Android documents neither call. The red lasts just as long as that process, also when you close or force stop the app. When Shizuku stops, the process and the red end, and Sanguine puts the rest of Darkroom back. Screenshots and recordings are red too.
+For Darkroom, Shizuku starts a small process of Sanguine's own. It lays one clear layer over the screen with a shader that turns every color below it into red. Android documents neither call. The process hides the red while the phone sleeps. Otherwise the red lasts just as long as that process, also when you close or force stop the app. When Shizuku stops, the process and the red end, and Sanguine puts the rest of Darkroom back. Screenshots and recordings are red too.
 
 Shizuku stops when the phone restarts, and so do the gray levels and the red. Sanguine then uses what it can do alone, and brings them back when Shizuku runs again. A step of the schedule with Darkroom waits until then, and the step before it goes on: with the starting steps, Candle stays on through the night. Start Shizuku again and open Sanguine, and Darkroom comes on if it is still its time. What only Shizuku can undo waits for it too: if you pick True color while it is stopped, the app says that a part is still on and puts it back once Shizuku runs. On a phone without a choice of screen colors, that part includes the warmth of Night Light.
 
-- On Android 17, Shizuku 13.6.0 [does not find the apps that use it](https://github.com/RikkaApps/Shizuku/issues/2180), so it does not tell Sanguine that it has started. Open Sanguine after you start Shizuku. Otherwise Sanguine finds out the next time that it starts by itself, such as for a step of the schedule.
+- On Android 17, Shizuku 13.6.0 [does not find the apps that use it](https://github.com/RikkaApps/Shizuku/issues/2180), so it does not tell Sanguine that it has started. Open Sanguine after you start Shizuku. Otherwise Sanguine finds out the next time that the phone sleeps and wakes, or at a step of the schedule.
 - Some makers keep the refresh rate in a setting of their own. Sanguine knows the one on Unihertz phones. While a mode holds 60 Hz, that setting is at 60 Hz too, and True color puts your own choice back. On a phone with another maker's setting, Sanguine does not offer 60 Hz.
+- Android fades a gray level for 3 seconds, and Sanguine does not end that fade. So a gray between no gray and all gray takes about 3 seconds to leave the always-on display, and about 3 seconds to come back at a wake.
 - Shizuku works for the main user of the phone only.
 ## iPhone and iPad
 
@@ -236,7 +245,7 @@ tools/android-app.sh                # builds out/sanguine.apk
 
 `tools/prove.sh` changes the colors of the real screen and ends the app in several ways. It checks Night Shift, the theme, the comfort switches and the note itself; watch the screen for the colors.
 
-`tools/android-app.sh` needs the Android SDK with its NDK, and a JDK 17. It signs with your computer's own debug key, so uninstall a downloaded copy before you install one that you built. The app's decisions are in `core/phone.blood` and `core/phone_app.blood` and its screen is in `android/ui`, all in Blood. The Kotlin in `android/app` reads the phone and carries out one step at a time. `tools/android-journey.py` uses the app on an arm64 Android 16 emulator as a person does and reads the settings after each step. It is not part of CI, so run it before you merge a change to the app. To check an update too, put an earlier version that you built in `out/earlier.apk`. The scenarios for Darkroom through Shizuku need Android 17 and skip themselves on an earlier one. Most emulators have no Night Light or Extra dim. `tools/android-stages.sh` turns both on in one with a system image without Google Play:
+`tools/android-app.sh` needs the Android SDK with its NDK, and a JDK 17. It signs with your computer's own debug key, so uninstall a downloaded copy before you install one that you built. The app's decisions are in `core/phone.blood` and `core/phone_app.blood` and its screen is in `android/ui`, all in Blood. The Kotlin in `android/app` reads the phone and carries out one step at a time. `tools/android-journey.py` uses the app on an arm64 Android 16 emulator as a person does and reads the settings after each step. It is not part of CI, so run it before you merge a change to the app. To check an update too, put an earlier version that you built in `out/earlier.apk`. The scenarios for Darkroom through Shizuku need Android 17 and skip themselves on an earlier one. Most emulators have no Night Light, Extra dim or always-on display. `tools/android-stages.sh` turns all three on in one with a system image without Google Play:
 
 ```sh
 emulator -avd <name> -writable-system
