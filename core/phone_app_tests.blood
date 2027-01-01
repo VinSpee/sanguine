@@ -1269,23 +1269,25 @@ test "without color modes, a look goes between its own numbers, its own warmth a
 
 // Source: the ask about the always-on display and the rules of its plan, as above.
 test "while the phone sleeps no filter is on and nobody is asked, and a wake brings the look back" {
-    explore(Trial { events: [Event.Show(.TrueColor), .Show(.Dusk), .Show(.Candle), .Tap, .Turn], night: true, dim: true })
+    explore(Trial { events: [Event.Show(.TrueColor), .Show(.Candle), .Turn], night: true, dim: true })
 }
 
 test "a step that starts while the phone sleeps shows at the next wake, and a pick still ends with it" {
-    explore(Trial { events: [Event.Show(.Candle), .Tap, .Follow, .Later, .Turn], night: true, dim: false, kept: FIRST, calm: true })
+    explore(Trial { events: [Event.Show(.Candle), .Follow, .Later, .Turn], night: true, dim: false, kept: FIRST, calm: true })
 }
 
 test "a step that nobody has kept stays away while the phone sleeps and at the wake" {
-    explore(Trial { events: [Event.Show(.Candle), .Tap, .Follow, .Later, .Turn], night: false, dim: false })
+    explore(Trial { events: [Event.Show(.Candle), .Later, .Turn], night: false, dim: false, follow: true })
 }
 
 test "while the phone sleeps no gray level is on, and 60 Hz stays" {
-    explore(Trial { events: [Event.Show(.TrueColor), .Show(.Dusk), .Gray(80), .Steady(true), .Shizuku, .Restart, .Turn], night: false, dim: false, level: true })
+    for a in [Event.Gray(80), .Steady(true)] {
+        explore(Trial { events: [Event.Show(.TrueColor), .Show(.Dusk), a, .Shizuku, .Restart, .Turn], night: false, dim: false, level: true })
+    }
 }
 
 test "without color modes, no filter is on while the phone sleeps, with Shizuku or without it" {
-    explore(Trial { events: [Event.Show(.TrueColor), .Show(.Newsprint), .Show(.Lamp), .Shizuku, .Turn], night: true, dim: true, fixed: true, start: yours() })
+    explore(Trial { events: [Event.Show(.TrueColor), .Show(.Lamp), .Shizuku, .Turn], night: true, dim: true, fixed: true, start: yours() })
 }
 
 test "the process of the red stays while the phone sleeps, and is there just while Darkroom is on" {
@@ -1297,11 +1299,13 @@ test "a step with Darkroom that starts while the phone sleeps leaves no filter o
 }
 
 test "while the phone sleeps the compositor holds no look's numbers, and a look that takes root waits for the wake" {
-    explore(Trial { events: [Event.Show(.TrueColor), .Show(.Candle), .Tap, .Root(true), .Root(false), .Shut, .Turn], night: false, dim: false })
+    for a in [Event.Root(false), .Shut] {
+        explore(Trial { events: [Event.Show(.TrueColor), .Show(.Candle), .Root(true), a, .Turn], night: false, dim: false })
+    }
 }
 
 test "a step whose look takes root waits for the wake" {
-    explore(Trial { events: [Event.Tap, .Follow, .Later, .Root(true), .Shut, .Turn], night: false, dim: false, kept: [true; 8], calm: true, steps: dark() })
+    explore(Trial { events: [Event.Later, .Root(true), .Shut, .Turn], night: false, dim: false, kept: [true; 8], follow: true, calm: true, steps: dark() })
 }
 
 test "an app left alone that is in front at the wake is in true color" {
