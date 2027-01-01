@@ -127,7 +127,7 @@ The permission stays through updates and ends when you uninstall the app. You ca
 
 From 2027, Google extends [a check of app developers](https://developer.android.com/blog/posts/android-developer-verification-2027) to every way of installing on phones that it certifies. Sanguine is not registered for it. To install or update Sanguine by opening the file, you then need [Google's advanced flow](https://support.google.com/android/answer/17588095), which has a 24-hour wait. The setup page and the two lines above do not need it.
 
-[Without root](#with-root), a mode is made only from settings that Android has itself. Android keeps them when the app is closed and when the phone restarts, except Extra dim, which it turns off at each restart.
+[Without root](#with-root), a mode is made only from settings that Android has itself. Android keeps them when the app is closed and when the phone restarts, except Extra dim, which it turns off at each restart. In Candle it comes back at the next wake.
 
 | Mode | Gray | Night Light | Extra dim | Dark theme |
 | --- | --- | --- | --- | --- |
