@@ -53,7 +53,10 @@ class Phone(private val context: Context) {
     private val usage = Front.isAllowed(context)
     private val front = if (usage) Front.app(context) else ""
 
-    /** The warmth that this run last showed as the shell user, and null once it wrote one in the plain way. */
+    /**
+     * The warmth that this run last showed as the shell user, and null once it wrote one in the plain way or turned
+     * Night Light on or off.
+     */
     private var shown: Int? = null
 
     private var shizuku = Shell.take(context, sinceStart().optBoolean(RED))
@@ -106,6 +109,7 @@ class Phone(private val context: Context) {
             .put("front", front)
             .put("limited", !power.isIgnoringBatteryOptimizations(context.packageName))
             .put("about", about)
+            .put("awake", power.isInteractive || Watcher.refused)
             .toString().toByteArray()
     }
 
@@ -117,8 +121,8 @@ class Phone(private val context: Context) {
         check(done) { key }
     }
 
-    /** [line] is what the root shell runs for the compositor's numbers. */
-    fun set(key: Int, value: Int?, line: String) {
+    /** [line] is what the root shell runs for the compositor's numbers. [atOnce] is a gray level without a fade. */
+    fun set(key: Int, value: Int?, line: String, atOnce: Boolean) {
         if (key == NUMBERS) {
             Root.send(line)
             sent[KEYS[key]] = checkNotNull(value)
@@ -128,14 +132,14 @@ class Phone(private val context: Context) {
         sent.remove(KEYS[NUMBERS])
         when (KEYS[key]) {
             in HIDDEN -> return setHidden(KEYS[key], checkNotNull(value))
-            LEVEL -> return setScreen(value)
+            LEVEL -> return setScreen(value, atOnce)
             in RATES -> return setRate(KEYS[key], value)
             RED -> return shell { if (value == null) Red.hide(it) else Red.show(it) }
         }
         val before = read(TURNED)
         val old = read(KEYS[key])
         if (KEYS[key] in GRAY) writeAndWait(KEYS[key], value?.toString()) else write(KEYS[key], value?.toString())
-        if (KEYS[key] == WARMTH && value != null) shown = null
+        if ((KEYS[key] == WARMTH && value != null) || KEYS[key] == NIGHT) shown = null
         // Blood asks only for a change. Without this, it would ask for one that Android ignores again and again.
         check(read(KEYS[key]) != old) { "${KEYS[key]} stays $old" }
         // Off and never set are one state to Android, which then notes no time.
@@ -165,7 +169,7 @@ class Phone(private val context: Context) {
     /** Android knows no app that is gone, and has forgotten its gray. */
     fun setTone(app: String, gray: Int) {
         val there = runCatching { context.packageManager.getPackageInfo(app, 0) }.isSuccess
-        setLevel(app, if (gray == 0) null else gray) { if (there) it.setLevel(app, 100 - gray) }
+        setLevel(app, if (gray == 0) null else gray) { if (there) it.setLevel(app, 100 - gray, false) }
     }
 
     private fun shell(ask: (IShell) -> Unit) {
@@ -192,12 +196,12 @@ class Phone(private val context: Context) {
      * The first level after a restart turns the screen black unless it is 100, which is no gray. Only that
      * one needs it: with Android's animations off, a 100 before a level flashes in full color.
      */
-    private fun setScreen(level: Int?) {
+    private fun setScreen(level: Int?, atOnce: Boolean) {
         if (level != null && !sinceStart().has("primed")) {
-            shell { it.setLevel(null, 100) }
+            shell { it.setLevel(null, 100, false) }
             replace(levels, sinceStart().put("primed", true).toString())
         }
-        setLevel(SCREEN, level) { it.setLevel(null, level ?: 100) }
+        setLevel(SCREEN, level) { it.setLevel(null, level ?: 100, atOnce) }
     }
 
     /** The file first says that nobody knows, because a stop can come before or after Android takes the level. */

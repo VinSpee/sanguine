@@ -1,7 +1,8 @@
 #!/bin/sh
-# Turns on Night Light and Extra dim in a plain Android 16 emulator, whose own build has neither. Then
-# tools/android-journey.py can check warmth and dimness there. The emulator needs an image without Google
-# Play, and the flag -writable-system or the root manager of tools/android-root.sh.
+# Turns on Night Light, Extra dim and the always-on display in a plain Android 16 or 17 emulator, whose own
+# build has none of them. Then tools/android-journey.py can check warmth, dimness and the sleeping phone there.
+# The emulator needs an image without Google Play, and the flag -writable-system or the root manager of
+# tools/android-root.sh.
 #
 #     tools/android-stages.sh emulator-5554             a phone with a choice of screen colors
 #     tools/android-stages.sh emulator-5554 one-warmth  a phone without, where only Shizuku can change the warmth
@@ -30,6 +31,8 @@ cat >"$work/res/values/values.xml" <<XML
     <bool name="config_nightDisplayAvailable">true</bool>
     <bool name="config_reduceBrightColorsAvailable">true</bool>
     <integer-array name="config_availableColorModes">$modes</integer-array>
+    <string name="config_dozeComponent">com.android.systemui/com.android.systemui.doze.DozeService</string>
+    <bool name="config_dozeAlwaysOnDisplayAvailable">true</bool>
 </resources>
 XML
 "$tools/aapt2" compile --dir "$work/res" -o "$work/res.zip"
@@ -68,4 +71,5 @@ else
 fi
 restart
 [ "$(adb shell cmd overlay lookup android android:bool/config_nightDisplayAvailable)" = true ]
-echo "Night Light and Extra dim are on in $serial"
+[ "$(adb shell cmd overlay lookup android android:bool/config_dozeAlwaysOnDisplayAvailable)" = true ]
+echo "Night Light, Extra dim and the always-on display are there in $serial"

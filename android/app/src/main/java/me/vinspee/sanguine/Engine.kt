@@ -138,7 +138,7 @@ object Engine {
                         if (order.getBoolean("question")) startQuestion(app)
                     }
                     "erase" -> phone.eraseNote()
-                    "set" -> phone.set(order.getInt("key"), if (order.isNull("value")) null else order.getInt("value"), order.getString("text"))
+                    "set" -> phone.set(order.getInt("key"), if (order.isNull("value")) null else order.getInt("value"), order.getString("text"), order.getBoolean("at_once"))
                     "theme" -> {
                         themed = true
                         phone.showTheme()

@@ -2,6 +2,7 @@
 <resources>
     <string name="name">Sanguine</string>
     <string name="apps">Apps left alone</string>
+    <string name="sleep">Always-on display</string>
     <string name="true_color">True color</string>
     <color name="ground">#F2F1EE</color>
     <item name="screen" type="id" />

@@ -28,10 +28,11 @@ class ShellService(private val shizuku: Int) : IShell.Stub() {
 
     /**
      * Android takes the lowest level that any caller gave an app, so Sanguine gives its own name and takes
-     * nothing away from another one.
+     * nothing away from another one. Only the whole screen's level fades.
      */
-    override fun setLevel(app: String?, level: Int) {
+    override fun setLevel(app: String?, level: Int, atOnce: Boolean) {
         if (app != null) run("cmd", "color_display", "set-layer-saturation", "$level", BuildConfig.APPLICATION_ID, app)
+        else if (atOnce) run("sh", "-c", "cmd color_display set-saturation $level && { $END_FADE; }")
         else run("cmd", "color_display", "set-saturation", "$level")
     }
 
@@ -76,6 +77,16 @@ class ShellService(private val shizuku: Int) : IShell.Stub() {
     companion object {
         const val PEAK = "peak_refresh_rate"
         const val LOW = "min_refresh_rate"
+
+        /**
+         * Android fades a level in and out for 3 seconds, and ends that at once while the speed of its animations is 0.
+         * One process does all of this, because it goes on when Sanguine or Shizuku ends in the middle. Android keeps the
+         * last speed when nobody has set one any more, so 1, which it starts with, has to get there first.
+         */
+        private const val END_FADE = "speed=animator_duration_scale; was=\$(settings get global \$speed); " +
+            "case \$was in 0|0.0) exit;; null) to=1;; *) to=\$was;; esac; " +
+            "settings put global \$speed 0; sleep 0.1; settings put global \$speed \$to; " +
+            "if [ \$was = null ]; then sleep 0.1; settings delete global \$speed; fi"
 
         /** The refresh rate that the owner of a Unihertz phone chose. */
         const val MAKER = "agui_force_refresh_rate"

@@ -150,7 +150,9 @@ priv fn Rates.maker(r: Rates) -> bool {
 /// `sanguine.Here`. `usage` is whether Android says which app is in front, and `front` is its package, or empty.
 /// `limited` is that Android holds alarms back when the person has not opened the app for a while. `su` is
 /// whether the phone has a root manager, and `rooted` is its answer to `AskRoot` in this run. `tones` are the
-/// single apps that Sanguine asked Android to make gray since the last restart, which forgets them.
+/// single apps that Sanguine asked Android to make gray since the last restart, which forgets them. `awake` is
+/// false only while the phone sleeps and Sanguine's service runs, which hears it wake: without the service
+/// nothing would bring the color filters back. The display can be on while the phone sleeps.
 @derive(Eq, Show)
 pub struct Facts {
     pub granted: bool
@@ -170,6 +172,7 @@ pub struct Facts {
     pub tones: Vec<Toned> = []
     pub rates: Rates = Rates { top: 60, names: .None }
     pub zone: [i32; 3] = [0; 3]
+    pub awake: bool = true
 }
 
 /// `gray` is `UNSURE` from when Sanguine asks for a level until Android has answered.
@@ -195,6 +198,16 @@ pub enum Order {
 
 /// The phone's root manager has just said no.
 pub fn Facts.shut_out(f: Facts) -> bool { f.rooted == .Some(false) || f.refused == .Some(.Numbers) }
+
+/// What the next note says of the color filters. No order of events may leave one on while the phone sleeps.
+priv fn Facts.sleep(f: Facts) -> Sleep {
+    if !f.awake { .Asleep } else if f.note is .Some(n) && n.sleep is .Asleep { .Woken } else { .Awake }
+}
+
+/// The phone fell asleep or woke, and the look that is on does not follow yet.
+priv fn Facts.turns(f: Facts) -> bool {
+    f.note is .Some(n) && !(n.mode is .TrueColor) && (n.sleep is .Asleep) == f.awake
+}
 
 /// The look that is on, if any. A look on its way out is not on.
 pub fn Facts.on(f: Facts) -> sanguine.Mode {
@@ -442,7 +455,7 @@ priv fn Facts.theirs(f: Facts) -> Vec<Key> {
     if n.picks != f.prefs.picks { return out }
     for k in KEYS {
         let now = f.phone.get(k)
-        let want = n.want[k.index()]
+        let want = n.sets()[k.index()]
         let taken = if n.held[k.index()] is .Some(_) { !n.owns(k, f.phone) } else { want is .Some(_) && want != now }
         if taken && !out.contains(k) { out.push(k) }
     }
@@ -452,7 +465,7 @@ priv fn Facts.theirs(f: Facts) -> Vec<Key> {
 priv fn Facts.show(f: Facts, m: sanguine.Mode) -> Order {
     let asks = f.prefs.asks && !(m is .TrueColor)
     let want = if asks && f.look(m) is .Sets(all) { f.prefs.spared(all) } else { f.alone(m) }
-    match pick(m, asks, want, f.note, f.phone) {
+    match pick(m, asks, want, f.note, f.phone, f.sleep()) {
         .Some(n) => .Do { step: .Write(Note { picks: f.prefs.picks, ..n }), question: asks }
         .None => .Rest
     }
@@ -593,19 +606,27 @@ pub fn serve(move asked: Ask, seen: Facts) -> Order {
     // `next` drops from the note what something else has changed, so that is saved first.
     let theirs = f.theirs()
     if theirs != f.prefs.theirs || f.prefs != seen.prefs { return .Save(Prefs { theirs, ..f.prefs.clone() }) }
+    // A question that nobody can see, or see any more, has no answer to wait for.
+    if !f.awake && (waiting || f.prefs.asks) { return .Save(f.dropped()) }
     if waiting {
-        // A question that nobody can see any more has no answer to wait for, and neither has one about a red that
-        // ended with Shizuku.
+        // Neither has one about a red that ended with Shizuku.
         if f.left is .None || f.look(f.on()) is .NeedsShizuku { return .Save(f.dropped()) }
     } else {
         let m = if f.paused() { sanguine.Mode.TrueColor } else { f.chosen() }
         let old = f.note is .Some(n) && n.picks != f.prefs.picks
-        if old || m != f.on() || f.numbers(m) != f.sent() {
+        let other = old || m != f.on() || (f.numbers(m) != f.sent() && !f.turns())
+        // A root manager can ask the person, so a look that takes root waits until the phone wakes.
+        if other && (f.awake || !f.needs_root(m)) {
             if !f.needs_root(m) || f.rooted == .Some(true) { return f.show(m) }
             if f.rooted is .None { return .AskRoot }
             // After a no, what is on stays on. A pick from an earlier run that never got under way does not wait
             // for root, because the look on the screen may be one that nobody kept.
             if old { return .Save(f.dropped()) }
+        }
+        if f.turns() && f.note is .Some(n) {
+            let asks = f.awake && f.needs_root(n.mode)
+            if asks && f.rooted is .None { return .AskRoot }
+            if !asks || f.rooted == .Some(true) { return .Do { step: .Write(n.retune(f.alone(n.mode), f.phone, f.sleep())), question: false } }
         }
     }
     if next(f.note, f.phone) is .Some(step) { return .Do { step, question: false } }
@@ -615,7 +636,7 @@ pub fn serve(move asked: Ask, seen: Facts) -> Order {
     let stays = f.shut_out() && f.sent() is .Some(_)
     if !waiting && !stays && f.note is .Some(n) && !(n.mode is .TrueColor) && !f.needs_root(n.mode) {
         let want = f.alone(n.mode)
-        if want != n.want { return .Do { step: .Write(n.retune(want, f.phone)), question: false } }
+        if want != n.want { return .Do { step: .Write(n.retune(want, f.phone, f.sleep())), question: false } }
     }
     if f.phone.shell && f.tone() is .Some(t) { return .Tone(t) }
     .Rest
@@ -646,6 +667,7 @@ priv struct Report {
     su: bool
     rooted: Option<bool>
     zone: Vec<i32>
+    awake: bool
 }
 
 /// Where Android says that the phone is, in degrees.
@@ -672,6 +694,7 @@ priv fn Report.facts(r: Report) -> Option<Facts> {
         granted: r.granted, stages: r.stages, phone, note, prefs, left: r.left, refused
         now: r.now, usage: r.usage, front: r.front.clone(), limited: r.limited, su: r.su, rooted: r.rooted
         shizuku: r.shizuku, tones: r.tones.clone(), rates: r.rates.clone(), zone: [r.zone[0], r.zone[1], r.zone[2]]
+        awake: r.awake
     })
 }
 
@@ -685,10 +708,13 @@ pub fn Facts.words(f: Facts) -> str {
 /// An `Order` as the Kotlin side reads it. `exact` is whether to start the app again when Android's own color
 /// changes, and it holds from before the order is carried out. `key` counts from 0 in `KEYS` order. For
 /// `Numbers`, `text` is the line for a root shell. For `tone`, `text` is the app and `value` its gray in
-/// percent. `on` and `name` are what the tile shows. `alarm` is when the next look of the schedule starts, in
-/// local minutes from the start of 1970, and nothing is to start when it is missing. `watch` is whether to look
-/// out for the apps left alone, and `words` is what the notification says meanwhile. `place` is whether a step
-/// at work or waiting follows the sun of a place that the person allowed, so that the open app reads it again.
+/// percent. `at_once` is that a gray level shows without Android's fade, which would go on for 3 seconds on the
+/// always-on display. `on` and `name` are what the tile shows. `alarm` is when the next look of the schedule
+/// starts, in local minutes from the start of 1970, and nothing is to start when it is missing. `stays` is
+/// whether the service has to run, which hears the phone fall asleep and wake: while a look is on, or can come
+/// by itself. `watch` is whether it also looks out for the apps left alone, and `words` is what its notification
+/// says. `place` is whether a step at work or waiting follows the sun of a place that the person allowed, so
+/// that the open app reads it again.
 @derive(std.Json)
 priv struct Command {
     act: str
@@ -696,10 +722,12 @@ priv struct Command {
     key: i32 = -1
     value: Option<i64> = .None
     text: str = ""
+    at_once: bool = false
     question: bool = false
     on: bool = false
     name: str = ""
     alarm: Option<i64> = .None
+    stays: bool = false
     watch: bool = false
     words: str = ""
     place: bool = false
@@ -707,13 +735,15 @@ priv struct Command {
 
 priv fn Facts.rest(f: Facts) -> Command {
     let paused = f.paused()
+    let stays = f.granted && (f.prefs.follow || !(f.on() is .TrueColor && f.chosen() is .TrueColor))
     Command {
         act: "rest"
         exact: f.sent() is .Some(_)
         on: paused || !(f.on() is .TrueColor)
         name: if paused { "App left alone" } else { f.on().name() }
         alarm: f.alarm()
-        watch: f.granted && f.usage && f.prefs.watch && f.prefs.leave.len() > 0
+        stays
+        watch: stays && f.usage && f.prefs.watch && f.prefs.leave.len() > 0
         words: f.words()
         place: f.prefs.follow && f.prefs.place is .Some(_) && [s for s in f.prefs.slots if s.sun is .Some(_)].len() > 0
     }
@@ -763,6 +793,7 @@ pub fn command(code: i32, value: i32, report: str) -> str {
                 act: "set", exact, key: key.index().to_i32()
                 value: if to is .Some(v) { .Some(v.to_i64()) } else { .None }
                 text: if key is .Numbers { numbers_line(to ?? KEPT) } else { "" }
+                at_once: key is .Level && f.note is .Some(n) && !(n.sleep is .Awake)
             }
             .ShowTheme => Command { act: "theme", exact }
             .ShowWarmth(v) => Command { act: "warmth", exact, key: Key.Warmth.index().to_i32(), value: .Some(v.to_i64()) }
