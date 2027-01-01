@@ -1260,13 +1260,18 @@ def aod_stop():
     look = settled()
     close_app()
     for stop in [0, 20, 50, 100, 200]:
-        # Android starts a service again 1 second after its process was killed, and each time within a minute it waits
-        # four times as long. That count starts over with a new service.
-        sh(f"am force-stop {APP}")
-        open_app()
-        until(lambda: serves() and state() == look, "the service runs")
-        close_app()
         for key, want in [("SLEEP", lambda: sleeps() and same(compositor(), PLAIN)), ("WAKEUP", lambda: state() == look)]:
+            sh("input keyevent WAKEUP; wm dismiss-keyguard")
+            # Android starts a service again 1 second after its process was killed, and up to 30 seconds after it when
+            # memory is low. Another time within a minute it waits four times as long. That count starts over with a new
+            # service.
+            sh(f"am force-stop {APP}")
+            open_app()
+            until(lambda: serves() and state() == look, "the service runs")
+            close_app()
+            if key == "WAKEUP":
+                turn("SLEEP")
+                check(same(compositor(), PLAIN), "no filter is on while the phone sleeps")
             sh(f"input keyevent {key} & sleep {stop / 1000}; kill -9 $(pidof {APP}); wait" if rooted else f"input keyevent {key}; sleep {stop / 1000}; am crash {APP}")
             until(want, f"killed {stop} ms after {key}, the app finishes", 60)
     turn("SLEEP")
