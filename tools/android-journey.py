@@ -1179,6 +1179,9 @@ def aod_modes():
         # Android can leave out a press that comes this soon, so only the phone says whether it sleeps now.
         until(lambda: same(compositor(), PLAIN if sleeps() else held["Candle"]), f"after {keys} Candle is on just if the phone is awake")
     sh("input keyevent WAKEUP; wm dismiss-keyguard")
+    # Presses this fast can leave Android's notification shade over the app, unseen, where it takes every touch until
+    # the phone sleeps and wakes once in full.
+    sleep_and_wake("Candle", look, held["Candle"], fades=one_warmth and look[NIGHT] == "1")
     true_color(before)
     tap("Lamp")
     time.sleep(0.5)
