@@ -63,11 +63,16 @@ class Phone(private val context: Context) {
 
     private val granted get() = context.checkSelfPermission(WRITE_SECURE_SETTINGS) == PERMISSION_GRANTED
 
+    /** Whether the phone was awake in the last [report]. */
+    var awake = true
+        private set
+
     /**
      * `Facts` for Blood. [themed] is that this run has already asked Android to take over the theme, and [about] is
      * what the ask is about.
      */
     fun report(left: Int?, refused: Int?, rooted: Boolean?, themed: Boolean, about: String): ByteArray {
+        awake = power.isInteractive
         // First, because these can find out that Shizuku is gone.
         val rates = rates()
         val stages = JSONObject(STAGES.toString()).put(RED, canShowRed())
@@ -109,7 +114,7 @@ class Phone(private val context: Context) {
             .put("front", front)
             .put("limited", !power.isIgnoringBatteryOptimizations(context.packageName))
             .put("about", about)
-            .put("awake", power.isInteractive || Watcher.refused)
+            .put("awake", awake || Watcher.refused)
             .toString().toByteArray()
     }
 

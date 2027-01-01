@@ -27,8 +27,6 @@ class Watcher : Service() {
     private val power by lazy { getSystemService(PowerManager::class.java) }
     private val displays by lazy { getSystemService(DisplayManager::class.java) }
 
-    /** Whether the phone was awake when the last run started. */
-    private var awake = true
     private var seen: String? = null
     private var told: Triple<String, Boolean, Boolean>? = null
 
@@ -77,8 +75,7 @@ class Watcher : Service() {
             displays.registerDisplayListener(display, Handler(Looper.getMainLooper()))
         }
         // After Android has stopped the process and started this again, nothing has asked Blood yet.
-        if (last == null) Engine.ask(this, Core.WAKE) else update()
-        turn()
+        if (last == null) turn() else update()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, id: Int) = START_STICKY
@@ -91,10 +88,12 @@ class Watcher : Service() {
         poll(false)
     }
 
+    /**
+     * Starts a run if the phone is not as Blood last had it. A run that this already started may not have seen the
+     * same: the phone can turn twice before it looks.
+     */
     private fun turn() {
-        val now = power.isInteractive
-        if (now == awake) return
-        awake = now
+        if (power.isInteractive == Engine.awake) return
         // The processor can stop as the phone falls asleep, in the middle of the run.
         val lock = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "sanguine:turn").apply { setReferenceCounted(false) }
         lock.acquire(RUN_MILLIS)
@@ -109,6 +108,7 @@ class Watcher : Service() {
         if (now != told) getSystemService(NotificationManager::class.java).notify(NOTE, note())
         told = now
         poll(order.getBoolean("watch") && order.getBoolean("on") && power.isInteractive)
+        turn()
     }
 
     /** On the worker's own thread, so that no look is in the middle of asking for the next one. */
