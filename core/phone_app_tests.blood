@@ -1295,7 +1295,7 @@ test "the process of the red stays while the phone sleeps, and is there just whi
 }
 
 test "a step with Darkroom that starts while the phone sleeps leaves no filter on" {
-    explore(Trial { events: [Event.Tap, .Follow, .Later, .Shizuku, .Turn], night: false, dim: false, red: true, kept: [true; 8], calm: true, steps: dark() })
+    explore(Trial { events: [Event.Tap, .Later, .Shizuku, .Turn], night: false, dim: false, red: true, kept: [true; 8], follow: true, calm: true, steps: dark() })
 }
 
 test "while the phone sleeps the compositor holds no look's numbers, and a look that takes root waits for the wake" {

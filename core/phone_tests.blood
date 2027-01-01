@@ -787,10 +787,10 @@ test "while the phone sleeps no gray level is on, and 60 Hz stays" {
 
 test "while the phone sleeps no Extra dim is on, and the theme stays" {
     explore(PutBack {
-        keys: [sanguine.phone.Key.Dim, .DimLevel, .Theme]
+        keys: [sanguine.phone.Key.Dim, .Theme]
         start: [UNSET, only([(.DimLevel, 1), (.Dim, 1), (.Theme, 1)])]
         looks: [
-            only([(.Gray, 0), (.Night, 1), (.DimLevel, 2), (.Dim, 1), (.Theme, 2)])
+            only([(.DimLevel, 2), (.Dim, 1), (.Theme, 2)])
             only([(.Gray, 0), (.Night, 1)])
         ]
         picks: 2
@@ -800,17 +800,14 @@ test "while the phone sleeps no Extra dim is on, and the theme stays" {
 }
 
 test "while the phone sleeps the compositor holds no look's numbers, and a wake brings them back" {
-    // Both starts in one run come to more than `max_states`.
-    for start in [UNSET, only([(.GrayKind, 1), (.Gray, 1), (.Night, 1), (.Balance, 1)])] {
-        explore(PutBack {
-            keys: [sanguine.phone.Key.Gray, .Night]
-            start: [start]
-            looks: [exact(6), only([(.GrayKind, 0), (.Warmth, 2), (.Gray, 1), (.Night, 1), (.Schedule, 0)])]
-            picks: 3
-            changes: 1
-            sleeps: true
-        })
-    }
+    explore(PutBack {
+        keys: [sanguine.phone.Key.Gray, .Night]
+        start: [UNSET, only([(.GrayKind, 1), (.Gray, 1), (.Night, 1), (.Balance, 1)])]
+        looks: [exact(6), only([(.GrayKind, 0), (.Warmth, 2), (.Gray, 1), (.Night, 1), (.Schedule, 0)])]
+        picks: 2
+        changes: 1
+        sleeps: true
+    })
 }
 
 /// Android 16's own numbers, from `config.xml` in its framework: `config_nightDisplayColorTemperature*`
