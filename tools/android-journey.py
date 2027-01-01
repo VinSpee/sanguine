@@ -1262,22 +1262,27 @@ def aod_stop():
     for stop in [0, 20, 50, 100, 200]:
         for key, want in [("SLEEP", lambda: sleeps() and same(compositor(), PLAIN)), ("WAKEUP", lambda: state() == look)]:
             sh("input keyevent WAKEUP; wm dismiss-keyguard")
-            # Android starts a service again 1 second after its process was killed, and up to 30 seconds after it when
-            # memory is low. Another time within a minute it waits four times as long. That count starts over with a new
-            # service.
+            # Android starts a service again 1 second after its process ended, or up to 30 seconds after it when memory is
+            # low. After a second crash within a minute it waits half an hour. That count starts over with a new service.
             sh(f"am force-stop {APP}")
             open_app()
             until(lambda: serves() and state() == look, "the service runs")
             close_app()
             if key == "WAKEUP":
-                turn("SLEEP")
-                check(same(compositor(), PLAIN), "no filter is on while the phone sleeps")
+                sh("input keyevent SLEEP")
+                until(lambda: sleeps() and same(compositor(), PLAIN), "no filter is on while the phone sleeps")
             sh(f"input keyevent {key} & sleep {stop / 1000}; kill -9 $(pidof {APP}); wait" if rooted else f"input keyevent {key}; sleep {stop / 1000}; am crash {APP}")
             until(want, f"killed {stop} ms after {key}, the app finishes", 60)
     turn("SLEEP")
     reboot()
-    # A restart turns Extra dim off, and for Android that is then how it was before the app.
-    until(lambda: serves() and state() == look | {DIM: "0"}, "after a restart out of a sleep the service runs and Candle is on", 60)
+
+    def woken():
+        # Some seconds after a restart out of a sleep, Android puts the phone back to sleep.
+        sh("input keyevent WAKEUP")
+        # A restart turns Extra dim off, and for Android that is then how it was before the app.
+        return serves() and state() == look | {DIM: "0"}
+
+    until(woken, "after a restart out of a sleep the service runs and Candle is on", 60)
     turn("SLEEP")
     until(lambda: same(compositor(), PLAIN), "no filter is on while the phone sleeps")
     turn("WAKEUP")
