@@ -112,7 +112,7 @@ object Shell {
      * Shizuku sends itself to the apps that it finds when it starts. On Android 17 it finds none
      * (https://github.com/RikkaApps/Shizuku/issues/2180), and [Watcher] keeps this app running, so it would not hear of
      * it. But Shizuku's own app passes it on to anyone who asks like this, for its command line. If the question starts
-     * that app, it has nothing to pass on yet, and the next run asks again.
+     * that app, it may have nothing to pass on yet, and the next run asks again.
      */
     private fun find(context: Context) {
         val answer = object : Binder() {
