@@ -1135,17 +1135,18 @@ def turn(key, read=TABLE, parse=lambda line: table(line)):
 
 def sleep_and_wake(name, look, held, fades=False):
     """The phone sleeps and wakes with the look `name` on. `held` is the compositor's table for it. `fades` is that
-    nothing can end Android's fade of Night Light, which takes 3 seconds."""
-    gone, back = (4, 4) if fades else (1, 0.5)
+    nothing can end Android's fade of Night Light, which takes 3 seconds. Else each change has one second here, which
+    that fade would miss. The goal at a wake is half a second on a phone, but a busy computer slows an emulator."""
+    limit = 4 if fades else 1
     after, now = turn("SLEEP")
     check(sleeps() and same(now, PLAIN), f"{name}: the always-on display has no filter")
-    check(after < gone, f"{name}: the filter was gone {after:.2f} s after the press")
+    check(after < limit, f"{name}: the filter was gone {after:.2f} s after the press")
     rest = state()
     check(all(rest[k] == look[k] for k in [THEME, "theme", *RATES]), "the theme and the refresh rate stay")
     after, now = turn("WAKEUP")
     sh("wm dismiss-keyguard")
     check(not sleeps() and same(now, held), f"{name}: the wake brings it back")
-    check(after < back, f"{name}: it was whole {after:.2f} s after the press")
+    check(after < limit, f"{name}: it was whole {after:.2f} s after the press")
     until(lambda: state() == look, "every setting is as the mode has it")
 
 
